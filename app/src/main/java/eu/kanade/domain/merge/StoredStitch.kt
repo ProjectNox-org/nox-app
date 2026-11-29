@@ -14,7 +14,7 @@ fun <T> renderStoredStitch(chapters: List<T>, stitch: List<ChapterUnit>, id: (T)
         .mapNotNull(available::get)
         .toList()
     val stitchedIds = stitched.mapTo(HashSet(), id)
-    // Keep chapters that the stored stitch does not know about (new member, unfavorited copy,
+    // Keep chapters that the stored stitch does not know about (new member, changed pool,
     // reconciliation pending) instead of silently dropping them from the list.
     return stitched + chapters.filterNot { id(it) in stitchedIds }
 }

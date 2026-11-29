@@ -641,18 +641,31 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
 
     private suspend fun backfillMediaTypes() {
         val favorites = getLibraryManga.await()
+        var groupTypes: Map<Long, ContentType>? = null
         val typed = favorites.mapNotNull { item ->
-            val source = sourceManager.get(item.manga.source) ?: return@mapNotNull null
-            if (source is StubSource) return@mapNotNull null
-            item.manga.id to when {
-                source is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
-                source is eu.kanade.tachiyomi.novelsource.NovelSource ||
-                    source is eu.kanade.tachiyomi.source.INovelSource -> ContentType.NOVEL
-                else -> ContentType.MANGA
+            val source = sourceManager.get(item.manga.source)
+            val type = if (source == null || source is StubSource) {
+                // An uninstalled source cannot type the entry; the stored merge group can.
+                val stored = groupTypes ?: storedGroupTypes().also { groupTypes = it }
+                stored[item.id] ?: return@mapNotNull null
+            } else {
+                when {
+                    source is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
+                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                        source is eu.kanade.tachiyomi.source.INovelSource -> ContentType.NOVEL
+                    else -> ContentType.MANGA
+                }
             }
+            item.manga.id to type
         }.toMap()
         if (typed.isNotEmpty()) entryMediaTypeRepository.setAll(typed)
     }
+
+    /** Media type of every entry that is still stored in a merge group, across all content types. */
+    private suspend fun storedGroupTypes(): Map<Long, ContentType> =
+        listOf(ContentType.MANGA, ContentType.NOVEL, ContentType.ANIME).flatMap { type ->
+            mergeGroupRepository.getAllMemberships(type).keys.map { it to type }
+        }.toMap()
 
     private fun getFavoritesFlow(mediaFlow: Flow<String>): Flow<List<LibraryItem>> {
         val downloadChanges = combine(
@@ -677,10 +690,15 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                 preferences.filterDownloaded != TriState.DISABLED ||
                 preferences.globalFilterDownloaded
             val storedTypes = entryMediaTypeRepository.all().toMutableMap()
+            var groupTypes: Map<Long, ContentType>? = null
             val missingTypes = libraryManga.mapNotNull { item ->
                 if (item.id in storedTypes) return@mapNotNull null
-                val source = sourceManager.get(item.manga.source) ?: return@mapNotNull null
-                if (source is StubSource) return@mapNotNull null
+                val source = sourceManager.get(item.manga.source)
+                if (source == null || source is StubSource) {
+                    // An uninstalled source cannot type the entry; the stored merge group can.
+                    val stored = groupTypes ?: storedGroupTypes().also { groupTypes = it }
+                    return@mapNotNull stored[item.id]?.let { item.id to it }
+                }
                 val type = when {
                     source is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
                     source is eu.kanade.tachiyomi.novelsource.NovelSource ||
@@ -1079,14 +1097,8 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         if (ids.size < 2) return
         val selected = state.value.selectedManga
         val first = selected.firstOrNull() ?: return
-        val src = sourceManager.get(first.source)
-        val contentType = when {
-            src is eu.kanade.tachiyomi.animesource.AnimeSource -> tachiyomi.domain.merge.model.ContentType.ANIME
-            src is eu.kanade.tachiyomi.novelsource.NovelSource || src is eu.kanade.tachiyomi.source.INovelSource -> tachiyomi.domain.merge.model.ContentType.NOVEL
-            else -> tachiyomi.domain.merge.model.ContentType.MANGA
-        }
         viewModelScope.launchIO {
-            mangaMergeManager.merge(contentType, ids)
+            mangaMergeManager.merge(mergeContentTypeOf(first), ids)
             clearSelection()
         }
     }
@@ -1096,17 +1108,26 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         if (ids.isEmpty()) return
         val selected = state.value.selectedManga
         val first = selected.firstOrNull() ?: return
-        val src = sourceManager.get(first.source)
-        val contentType = when {
-            src is eu.kanade.tachiyomi.animesource.AnimeSource -> tachiyomi.domain.merge.model.ContentType.ANIME
-            src is eu.kanade.tachiyomi.novelsource.NovelSource || src is eu.kanade.tachiyomi.source.INovelSource -> tachiyomi.domain.merge.model.ContentType.NOVEL
-            else -> tachiyomi.domain.merge.model.ContentType.MANGA
-        }
         viewModelScope.launchIO {
-            mangaMergeManager.unmerge(contentType, ids)
+            mangaMergeManager.unmerge(mergeContentTypeOf(first), ids)
             clearSelection()
         }
     }
+
+    /**
+     * The persisted media type or the stored group type is authoritative; the live source is only
+     * a fallback, because it resolves to null once its extension was uninstalled.
+     */
+    private suspend fun mergeContentTypeOf(manga: Manga): ContentType =
+        entryMediaTypeRepository.get(manga.id)
+            ?: mangaMergeManager.groupContentType(manga.id)
+            ?: when (val source = sourceManager.get(manga.source)) {
+                is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
+                is eu.kanade.tachiyomi.novelsource.NovelSource,
+                is eu.kanade.tachiyomi.source.INovelSource,
+                -> ContentType.NOVEL
+                else -> ContentType.MANGA
+            }
 
     fun toggleSelection(category: Category, manga: LibraryManga) {
         mutableState.update { state ->

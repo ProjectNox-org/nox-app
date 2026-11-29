@@ -1,7 +1,6 @@
 package tachiyomi.data.merge
 
 import app.cash.sqldelight.async.coroutines.awaitAsList
-import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import app.cash.sqldelight.coroutines.asFlow
 import kotlinx.coroutines.flow.Flow
@@ -64,26 +63,16 @@ class MergedChapterUnitRepositoryImpl(
         ownerIds: Set<Long>,
     ): Map<Long, List<DownloadUnitRow>> {
         if (ownerIds.isEmpty()) return emptyMap()
-        val memberCount = queries.mergedLibraryMemberCount().awaitAsOne()
-        val readAll = ownerIds.size >= memberCount * READ_ALL_SHARE
-        return downloadUnitRows(ownerIds, readAll).groupBy { it.groupId }
+        // Always filter by owner IDs; scanning every unit of every group first scales with the
+        // whole library instead of with the requested entries.
+        return downloadUnitRows(ownerIds).groupBy { it.groupId }
     }
 
-    internal suspend fun downloadUnitRows(
-        ownerIds: Set<Long>,
-        readAll: Boolean,
-    ): List<DownloadUnitRow> =
-        if (readAll) {
-            downloadUnitsQuery(null).awaitAsList().filter { it.ownerId in ownerIds }
-        } else {
-            ownerIds.chunked(MAX_IDS_PER_QUERY).flatMap { downloadUnitsQuery(it).awaitAsList() }
-        }
+    internal suspend fun downloadUnitRows(ownerIds: Set<Long>): List<DownloadUnitRow> =
+        ownerIds.chunked(MAX_IDS_PER_QUERY).flatMap { downloadUnitsQuery(it).awaitAsList() }
 
-    private fun downloadUnitsQuery(ownerIds: Collection<Long>?) =
-        when (ownerIds) {
-            null -> queries.downloadUnitsByGroup(::mangaDownloadUnit)
-            else -> queries.downloadUnitsOfOwners(ownerIds, ::mangaDownloadUnit)
-        }
+    private fun downloadUnitsQuery(ownerIds: Collection<Long>) =
+        queries.downloadUnitsOfOwners(ownerIds, ::mangaDownloadUnit)
 
     private fun mangaDownloadUnit(
         groupId: Long,
@@ -160,7 +149,6 @@ class MergedChapterUnitRepositoryImpl(
     }
 
     private companion object {
-        const val READ_ALL_SHARE = 0.3
         const val MAX_IDS_PER_QUERY = 500
     }
 }
