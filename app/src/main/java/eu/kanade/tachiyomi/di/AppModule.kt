@@ -156,6 +156,13 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory { LocalEpisodeThumbnailManager(app, get()) }
         addSingletonFactory { StorageManager(app, get()) }
         addSingletonFactory { eu.kanade.tachiyomi.data.telegram.TelegramCloudManager(app) }
+        addSingletonFactory {
+            eu.kanade.tachiyomi.data.telegram.drive.TelegramDriveManager(
+                app,
+                get(),
+                eu.kanade.tachiyomi.data.telegram.drive.TelegramDriveRepository(get()),
+            )
+        }
 
         addSingletonFactory { MpvConfig(app, get(), get()) }
         addSingletonFactory { AudioManager(app) }
