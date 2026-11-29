@@ -67,6 +67,8 @@ import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.merge.MergedChapterUnitRepository
 import tachiyomi.domain.merge.MergedGroupCounts
 import tachiyomi.domain.merge.model.ContentType
+import tachiyomi.domain.manga.repository.EntryMediaTypeRepository
+import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracksPerManga
 import tachiyomi.domain.track.model.Track
@@ -106,6 +108,7 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
     private val mangaGroupCategories: eu.kanade.domain.manga.MangaGroupCategories by injectLazy()
     private val mergedChapterUnitRepository: MergedChapterUnitRepository by injectLazy()
     private val mergeGroupRepository: tachiyomi.domain.merge.MergeGroupRepository by injectLazy()
+    private val entryMediaTypeRepository: EntryMediaTypeRepository by injectLazy()
     private val getManga: GetManga by injectLazy()
     private val uiPreferences: eu.kanade.domain.ui.UiPreferences by injectLazy()
 
@@ -128,6 +131,9 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             // library snapshot is computed, so merged titles never render in a broken state.
             runCatching { mergeGroupRepository.repairGroups() }
                 .onFailure { logcat(LogPriority.ERROR, it) { "Failed to repair merge groups" } }
+
+            runCatching { backfillMediaTypes() }
+                .onFailure { logcat(LogPriority.ERROR, it) { "Failed to backfill entry media types" } }
 
             combine(
                 state.map { it.searchQuery }.distinctUntilChanged().debounce(0.25.seconds),
@@ -615,15 +621,37 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
     private fun getMediaDownloadCount(
         manga: Manga,
         source: eu.kanade.tachiyomi.source.Source = sourceManager.getOrStub(manga.source),
+        storedType: ContentType? = null,
     ): Int {
         return when {
-            source is eu.kanade.tachiyomi.source.INovelSource ->
+            storedType == ContentType.NOVEL || source is eu.kanade.tachiyomi.source.INovelSource ->
                 eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.getDownloadCount(manga.id)
-            source is eu.kanade.tachiyomi.animesource.AnimeSource ->
+            storedType == ContentType.ANIME || source is eu.kanade.tachiyomi.animesource.AnimeSource ->
                 animeDownloadManager.getDownloadCount(manga)
             else ->
                 downloadManager.getDownloadCount(manga)
         }
+    }
+
+    private fun ContentType.toBucket(): String = when (this) {
+        ContentType.ANIME -> "Anime"
+        ContentType.NOVEL -> "Novel"
+        else -> "Manga"
+    }
+
+    private suspend fun backfillMediaTypes() {
+        val favorites = getLibraryManga.await()
+        val typed = favorites.mapNotNull { item ->
+            val source = sourceManager.get(item.manga.source) ?: return@mapNotNull null
+            if (source is StubSource) return@mapNotNull null
+            item.manga.id to when {
+                source is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
+                source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                    source is eu.kanade.tachiyomi.source.INovelSource -> ContentType.NOVEL
+                else -> ContentType.MANGA
+            }
+        }.toMap()
+        if (typed.isNotEmpty()) entryMediaTypeRepository.setAll(typed)
     }
 
     private fun getFavoritesFlow(mediaFlow: Flow<String>): Flow<List<LibraryItem>> {
@@ -648,6 +676,23 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             val needsDownloadCount = preferences.downloadBadge ||
                 preferences.filterDownloaded != TriState.DISABLED ||
                 preferences.globalFilterDownloaded
+            val storedTypes = entryMediaTypeRepository.all().toMutableMap()
+            val missingTypes = libraryManga.mapNotNull { item ->
+                if (item.id in storedTypes) return@mapNotNull null
+                val source = sourceManager.get(item.manga.source) ?: return@mapNotNull null
+                if (source is StubSource) return@mapNotNull null
+                val type = when {
+                    source is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
+                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                        source is eu.kanade.tachiyomi.source.INovelSource -> ContentType.NOVEL
+                    else -> ContentType.MANGA
+                }
+                item.id to type
+            }.toMap()
+            if (missingTypes.isNotEmpty()) {
+                entryMediaTypeRepository.setAll(missingTypes)
+                storedTypes.putAll(missingTypes)
+            }
             val currentSourceIds = sources.map { it.id }
             if (currentSourceIds != sourceMetaSnapshot) {
                 sourceMetaSnapshot = currentSourceIds
@@ -669,9 +714,19 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                         mediaBucket = bucket,
                     )
                 }
-                if (meta.mediaBucket != targetBucket) return@mapNotNull null
+                val storedType = storedTypes[manga.id]
+                val bucket = if (meta.source is StubSource && storedType != null) {
+                    storedType.toBucket()
+                } else {
+                    meta.mediaBucket
+                }
+                if (bucket != targetBucket) return@mapNotNull null
 
-                val dlCount = if (needsDownloadCount) getMediaDownloadCount(manga.manga, meta.source) else 0
+                val dlCount = if (needsDownloadCount) {
+                    getMediaDownloadCount(manga.manga, meta.source, storedType)
+                } else {
+                    0
+                }
                 val isLocalManga = manga.manga.isLocal()
                 LibraryItem(
                     libraryManga = manga,
