@@ -52,6 +52,7 @@ fun MangaToolbar(
     onClickMigrate: (() -> Unit)?,
     onClickManageMergeSources: (() -> Unit)? = null,
     onClickEditNotes: () -> Unit,
+    onClickEditInfo: (() -> Unit)? = null,
     automaticTranslationEnabled: Boolean,
     onClickToggleAutomaticTranslation: (() -> Unit)? = null,
     onClickExportEpub: (() -> Unit)? = null,
@@ -217,6 +218,14 @@ fun MangaToolbar(
                             onClick = onClickEditNotes,
                         ),
                     )
+                    if (onClickEditInfo != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(MR.strings.action_edit_info),
+                                onClick = onClickEditInfo,
+                            ),
+                        )
+                    }
                     if (onClickExportEpub != null) {
                         add(
                             AppBar.OverflowAction(

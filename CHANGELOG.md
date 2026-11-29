@@ -3,6 +3,34 @@
 Este arquivo contém somente as mudanças importantes para quem usa o aplicativo.
 O workflow de lançamento lê automaticamente a seção correspondente à versão publicada.
 
+## 0.2.9
+
+🇧🇷 **Português (Brasil)**
+
+### ✨ Novidades
+- Bypass Cloudflare via Solverr/Byparr/FlareSolverr (configurável em Avançado → Rede).
+- Tela de erros de atualização com repetição individual.
+- Abertura automática de webtoons/manhwas no leitor vertical.
+- Categorias ocultas, biblioteca em lista única e agrupamento dinâmico por fonte, autor, status ou tag.
+- Banner de progresso para atualização, sincronização e backup.
+- Sugestões de outras fontes e perfil de gosto nas recomendações.
+- Buscas salvas como chips na tela da fonte.
+- Edição de informações da obra e preenchimento do título pelo tracker.
+
+---
+
+🇺🇸 **English**
+
+### ✨ Features
+- Cloudflare bypass through Solverr/Byparr/FlareSolverr (Advanced → Network).
+- Update errors screen with per-entry retry.
+- Automatic webtoon/manhwa vertical reader.
+- Hidden library categories, single-list library and dynamic grouping by source, author, status or tag.
+- Progress banner for updates, sync and backup.
+- Cross-source suggestions and a taste profile for recommendations.
+- Saved searches as chips on the source screen.
+- Edit entry information and fill the title from a tracker.
+
 ## 0.2.8
 
 🇧🇷 **Português (Brasil)**

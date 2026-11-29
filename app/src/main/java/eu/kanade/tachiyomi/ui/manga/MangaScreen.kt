@@ -238,6 +238,7 @@ class MangaScreen(
             onSelectMergeSource = viewModel::selectMergeSource.takeIf { successState.isMerged },
             onSplitMergeSource = { sourceId: Long -> viewModel.splitMergeSources(listOf(sourceId)) }.takeIf { successState.isMerged },
             onRecommendationClick = { navigator.push(MangaScreen(it.id)) },
+            onEditInfoClicked = { navigator.push(EditMangaInfoScreen(successState.manga.id)) },
             onExportEpubClicked = if (isNovel) {
                 {
                     context.toast("Gerando EPUB...")

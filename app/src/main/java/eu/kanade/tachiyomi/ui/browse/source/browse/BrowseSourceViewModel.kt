@@ -16,6 +16,8 @@ import androidx.paging.cachedIn
 import androidx.paging.filter
 import androidx.paging.map
 import eu.kanade.core.preference.asState
+import eu.kanade.domain.feed.SavedSearch
+import eu.kanade.domain.feed.SavedSearchPreferences
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.source.interactor.GetIncognitoState
 import eu.kanade.domain.source.service.SourcePreferences
@@ -78,6 +80,7 @@ class BrowseSourceViewModel(
     private val updateManga: UpdateManga = Injekt.get(),
     private val addTracks: AddTracks = Injekt.get(),
     private val networkToLocalManga: tachiyomi.domain.manga.interactor.NetworkToLocalManga = Injekt.get(),
+    private val savedSearchPreferences: SavedSearchPreferences = Injekt.get(),
     getIncognitoState: GetIncognitoState = Injekt.get(),
 ) : StateViewModel<BrowseSourceViewModel.State>(
     State(Listing.valueOf(listingQuery), showHub = listingQuery == null),
@@ -104,6 +107,9 @@ class BrowseSourceViewModel(
 
     /** True when the screen was opened straight from the source list and should start on the hub. */
     val openedOnHub: Boolean = listingQuery == null
+
+    private val _savedSearches = MutableStateFlow(savedSearchPreferences.forSource(sourceId))
+    val savedSearches: StateFlow<List<SavedSearch>> = _savedSearches.asStateFlow()
 
     private val _hub = MutableStateFlow<HubState>(HubState.Idle)
     val hub: StateFlow<HubState> = _hub.asStateFlow()
@@ -175,6 +181,19 @@ class BrowseSourceViewModel(
 
     fun backToHub() {
         mutableState.update { it.copy(showHub = true) }
+    }
+
+    fun saveCurrentSearch(name: String) {
+        val query = (state.value.listing as? Listing.Search)?.query?.takeIf { it.isNotBlank() }
+            ?: state.value.toolbarQuery?.takeIf { it.isNotBlank() }
+            ?: return
+        savedSearchPreferences.add(sourceId, name, query)
+        _savedSearches.value = savedSearchPreferences.forSource(sourceId)
+    }
+
+    fun removeSavedSearch(id: String) {
+        savedSearchPreferences.remove(id)
+        _savedSearches.value = savedSearchPreferences.forSource(sourceId)
     }
 
     /**

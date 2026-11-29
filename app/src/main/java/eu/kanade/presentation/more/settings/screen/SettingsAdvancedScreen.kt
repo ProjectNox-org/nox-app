@@ -280,6 +280,31 @@ object SettingsAdvancedScreen : SearchableSettings {
                         context.toast(MR.strings.requires_app_restart)
                     },
                 ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = networkPreferences.solverrEnabled,
+                    title = stringResource(MR.strings.pref_solverr_enabled),
+                    subtitle = stringResource(MR.strings.pref_solverr_enabled_summary),
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = networkPreferences.solverrUrl,
+                    title = stringResource(MR.strings.pref_solverr_url),
+                    subtitle = stringResource(MR.strings.pref_solverr_url_summary),
+                    onValueChanged = {
+                        val valid = it.isBlank() || it.trim().startsWith("http://") || it.trim().startsWith("https://")
+                        if (!valid) context.toast(MR.strings.pref_solverr_url_invalid)
+                        valid
+                    },
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = networkPreferences.solverrTimeoutSeconds,
+                    entries = mapOf(
+                        30 to "30 s",
+                        60 to "60 s",
+                        90 to "90 s",
+                        120 to "120 s",
+                    ),
+                    title = stringResource(MR.strings.pref_solverr_timeout),
+                ),
             ),
         )
     }
@@ -290,10 +315,16 @@ object SettingsAdvancedScreen : SearchableSettings {
     ): Preference.PreferenceGroup {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
+        val navigator = LocalNavigator.currentOrThrow
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_library),
             preferenceItems = listOf(
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.pref_update_errors),
+                    subtitle = stringResource(MR.strings.pref_update_errors_summary),
+                    onClick = { navigator.push(eu.kanade.tachiyomi.ui.library.UpdateErrorsScreen()) },
+                ),
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_refresh_library_covers),
                     onClick = { MetadataUpdateJob.startNow(context) },

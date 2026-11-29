@@ -54,6 +54,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.library.model.LibraryDisplayMode
+import tachiyomi.domain.library.model.LibraryGrouping
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.sort
@@ -149,9 +150,25 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                     mangaMergeManager.membershipChanges(),
                     libraryPreferences.seriesMergingEnabled.changes(),
                     mergedChapterUnitRepository.getGroupCountsAsFlow(ContentType.MANGA),
-                ) { prefs, memberships, enabled, groupCounts -> MergeFlowInputs(prefs, memberships, enabled, groupCounts) },
+                    combine(
+                        libraryPreferences.libraryGrouping.changes(),
+                        libraryPreferences.hiddenCategories.changes(),
+                        libraryPreferences.singleListLibrary.changes(),
+                    ) { grouping, hidden, singleList -> Triple(grouping, hidden, singleList) },
+                ) { prefs, memberships, enabled, groupCounts, viewPrefs ->
+                    MergeFlowInputs(
+                        prefs,
+                        memberships,
+                        enabled,
+                        groupCounts,
+                        viewPrefs.first,
+                        viewPrefs.second,
+                        viewPrefs.third,
+                    )
+                },
             ) { searchQuery, categories, favorites, (tracksMap, trackingFilters), mergeInputs ->
-                val (itemPreferences, memberships, mergingEnabled, groupCounts) = mergeInputs
+                val (itemPreferences, memberships, mergingEnabled, groupCounts, grouping, hiddenCategories, singleList) = mergeInputs
+                val visibleCategories = categories.filterNot { it.id.toString() in hiddenCategories }
                 val showSystemCategory = favorites.isEmpty() || favorites.any { it.libraryManga.categories.contains(0) }
                 val mergedAwareFavorites = if (mergingEnabled && memberships.isNotEmpty()) {
                     val itemsByGroup = favorites.filter { it.id in memberships }.groupBy { memberships[it.id]!! }
@@ -226,7 +243,7 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                 LibraryData(
                     isInitialized = true,
                     showSystemCategory = showSystemCategory,
-                    categories = categories,
+                    categories = visibleCategories,
                     favorites = filteredFavorites,
                     tracksMap = mergedTracksMap,
                     loggedInTrackerIds = trackingFilters.keys,
@@ -250,7 +267,12 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                 .distinctUntilChanged()
                 .map { data ->
                     data.favorites
-                        .applyGrouping(data.categories, data.showSystemCategory)
+                        .applyGrouping(
+                            categories = data.categories,
+                            showSystemCategory = data.showSystemCategory,
+                            grouping = libraryPreferences.libraryGrouping.get(),
+                            singleList = libraryPreferences.singleListLibrary.get(),
+                        )
                         .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds)
                 }
                 .collectLatest {
@@ -376,7 +398,17 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
     private fun List<LibraryItem>.applyGrouping(
         categories: List<Category>,
         showSystemCategory: Boolean,
+        grouping: LibraryGrouping = LibraryGrouping.NONE,
+        singleList: Boolean = false,
     ): Map<Category, List</* LibraryItem */ Long>> {
+        if (grouping != LibraryGrouping.NONE) {
+            return dynamicGrouping(grouping)
+        }
+        if (singleList) {
+            return mapOf(
+                Category(id = Category.UNCATEGORIZED_ID, name = "Todos", order = 0, flags = 0) to map { it.id },
+            )
+        }
         val groupCache = mutableMapOf</* Category */ Long, MutableList</* LibraryItem */ Long>>()
         forEach { item ->
             item.libraryManga.categories.forEach { categoryId ->
@@ -385,6 +417,49 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         }
         return categories.filter { showSystemCategory || !it.isSystemCategory }
             .associateWith { groupCache[it.id]?.toList().orEmpty() }
+    }
+
+    private fun List<LibraryItem>.dynamicGrouping(
+        grouping: LibraryGrouping,
+    ): Map<Category, List<Long>> {
+        val groups = LinkedHashMap<String, MutableList<Long>>()
+        forEach { item ->
+            val keys = when (grouping) {
+                LibraryGrouping.SOURCE -> listOf(item.sourceName.ifBlank { "Fonte local" })
+                LibraryGrouping.AUTHOR -> listOf(
+                    item.libraryManga.manga.author?.takeIf { it.isNotBlank() } ?: "Sem autor",
+                )
+                LibraryGrouping.STATUS -> listOf(statusLabel(item.libraryManga.manga.status))
+                LibraryGrouping.TAG -> item.libraryManga.manga.genre.orEmpty()
+                    .filter { it.isNotBlank() }
+                    .ifEmpty { listOf("Sem tags") }
+                LibraryGrouping.NONE -> emptyList()
+            }
+            keys.distinct().forEach { key ->
+                groups.getOrPut(key) { mutableListOf() }.add(item.id)
+            }
+        }
+        return groups.entries
+            .sortedBy { it.key.lowercase() }
+            .mapIndexed { index, (name, ids) ->
+                Category(
+                    id = -(index + 1).toLong(),
+                    name = name,
+                    order = index.toLong(),
+                    flags = 0L,
+                ) to ids.toList()
+            }
+            .toMap(LinkedHashMap())
+    }
+
+    private fun statusLabel(status: Long): String = when (status.toInt()) {
+        1 -> "Em andamento"
+        2 -> "Concluído"
+        3 -> "Licenciado"
+        4 -> "Publicação finalizada"
+        5 -> "Cancelado"
+        6 -> "Em hiato"
+        else -> "Desconhecido"
     }
 
     private fun Map<Category, List</* LibraryItem */ Long>>.applySort(
@@ -1075,6 +1150,9 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         val memberships: Map<Long, Long>,
         val mergingEnabled: Boolean,
         val groupCounts: Map<Long, MergedGroupCounts>,
+        val grouping: LibraryGrouping,
+        val hiddenCategories: Set<String>,
+        val singleList: Boolean,
     )
 
     @Immutable

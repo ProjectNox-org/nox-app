@@ -57,6 +57,7 @@ object SettingsLibraryScreen : SearchableSettings {
             getCategoriesGroup(LocalNavigator.currentOrThrow, allCategories, libraryPreferences),
             getGlobalUpdateGroup(allCategories, libraryPreferences),
             getMergedSeriesGroup(libraryPreferences),
+            getDiscoveryGroup(libraryPreferences, allCategories),
             getBehaviorGroup(libraryPreferences),
         )
     }
@@ -229,6 +230,53 @@ object SettingsLibraryScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = libraryPreferences.showMergeSourceIcons,
                     title = stringResource(MR.strings.action_merge_source_icons),
+                ),
+            ),
+        )
+    }
+
+    @Composable
+    private fun getDiscoveryGroup(
+        libraryPreferences: LibraryPreferences,
+        allCategories: List<Category>,
+    ): Preference.PreferenceGroup {
+        return Preference.PreferenceGroup(
+            title = "Descoberta",
+            preferenceItems = listOf(
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.tasteProfileEnabled,
+                    title = stringResource(MR.strings.pref_taste_profile),
+                    subtitle = stringResource(MR.strings.pref_taste_profile_summary),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.suggestionsFromSources,
+                    title = stringResource(MR.strings.pref_suggestions_from_sources),
+                    subtitle = stringResource(MR.strings.pref_suggestions_from_sources_summary),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.singleListLibrary,
+                    title = stringResource(MR.strings.pref_single_list_library),
+                    subtitle = stringResource(MR.strings.pref_single_list_library_summary),
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = libraryPreferences.libraryGrouping,
+                    entries = mapOf(
+                        tachiyomi.domain.library.model.LibraryGrouping.NONE to stringResource(MR.strings.library_grouping_none),
+                        tachiyomi.domain.library.model.LibraryGrouping.SOURCE to stringResource(MR.strings.library_grouping_source),
+                        tachiyomi.domain.library.model.LibraryGrouping.AUTHOR to stringResource(MR.strings.library_grouping_author),
+                        tachiyomi.domain.library.model.LibraryGrouping.STATUS to stringResource(MR.strings.library_grouping_status),
+                        tachiyomi.domain.library.model.LibraryGrouping.TAG to stringResource(MR.strings.library_grouping_tag),
+                    ),
+                    title = stringResource(MR.strings.pref_library_grouping),
+                    subtitle = stringResource(MR.strings.pref_library_grouping_summary),
+                ),
+                Preference.PreferenceItem.MultiSelectListPreference(
+                    preference = libraryPreferences.hiddenCategories,
+                    entries = allCategories
+                        .filterNot { it.isSystemCategory }
+                        .associate { it.id.toString() to it.visualName },
+                    title = stringResource(MR.strings.pref_hidden_categories),
+                    subtitle = stringResource(MR.strings.pref_hidden_categories_summary),
                 ),
             ),
         )
