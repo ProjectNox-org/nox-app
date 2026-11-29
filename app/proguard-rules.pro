@@ -31,7 +31,6 @@
 
 # PaddleOCR uses ONNX Runtime and SDK classes through its inference pipeline.
 -keep class com.paddle.ocr.** { *; }
--keep class ai.onnxruntime.** { *; }
 
 # From extensions-lib
 -keep,allowoptimization class eu.kanade.tachiyomi.network.interceptor.RateLimitInterceptorKt { public protected *; }

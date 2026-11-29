@@ -34,6 +34,8 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Locale
 
+private const val ASYNC_DEADLINE_MS = 30_000L
+
 class NovelSourceWrapper(
     val plugin: NovelPlugin,
     val localPath: String,
@@ -135,8 +137,9 @@ class NovelSourceWrapper(
         var rawJson = runtime.evaluate(startScript, "novel-evaluate.js", timeoutMs = JS_TIMEOUT_MS) as? String ?: "null"
         var idleTicks = 0
         var tick = 0
+        val deadline = System.currentTimeMillis() + ASYNC_DEADLINE_MS
 
-        while (tick < MAX_ASYNC_TICKS) {
+        while (tick < MAX_ASYNC_TICKS && System.currentTimeMillis() < deadline) {
             if (rawJson == "null" || rawJson.isBlank()) return "null"
             val stateObj = jsonParser.parseToJsonElement(rawJson).jsonObject
             val isDone = stateObj["done"]?.jsonPrimitive?.booleanOrNull == true
@@ -160,7 +163,7 @@ class NovelSourceWrapper(
             tick++
         }
 
-        throw Exception("Promise timed out waiting for resolution")
+        throw Exception("Promise timed out after ${ASYNC_DEADLINE_MS / 1000}s waiting for resolution")
     }
 
     private fun <T> runInJs(block: (NovelJsRuntime) -> T): T {

@@ -120,7 +120,7 @@ WHERE content_type = :contentType;
 
 deleteOrphanGroups:
 DELETE FROM merge_group
-WHERE (SELECT COUNT(*) FROM merge_group_manga WHERE group_id = merge_group._id) < 2;
+WHERE (SELECT COUNT(*) FROM merge_group_manga WHERE group_id = merge_group._id) = 0;
 
 setOverrideSourceRanking:
 UPDATE merge_group

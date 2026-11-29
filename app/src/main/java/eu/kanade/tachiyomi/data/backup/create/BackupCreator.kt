@@ -62,19 +62,12 @@ class BackupCreator(
 
     suspend fun backup(uri: Uri, options: BackupOptions): String {
         var file: UniFile? = null
+        var backupDir: UniFile? = null
         try {
             file = if (isAutoBackup) {
-                // Get dir of file and create
+                // Create the new file first; older backups are pruned only after it validates.
                 val dir = UniFile.fromUri(context, uri)
-
-                // Delete older backups
-                dir?.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
-                    .orEmpty()
-                    .sortedByDescending { it.name }
-                    .drop(MAX_AUTO_BACKUPS - 1)
-                    .forEach { it.delete() }
-
-                // Create new file to place backup
+                backupDir = dir
                 dir?.createFile(getFilename())
             } else {
                 val target = UniFile.fromUri(context, uri)
@@ -120,10 +113,19 @@ class BackupCreator(
             val fileUri = file.uri
 
             // Make sure it's a valid backup file (only if readable)
-            runCatching {
+            val validated = runCatching {
                 BackupFileValidator(context).validate(fileUri)
             }.onFailure { e ->
                 logcat(LogPriority.WARN, e) { "Validação de backup ignorada: ${e.message}" }
+            }.isSuccess
+
+            if (isAutoBackup && validated) {
+                backupDir?.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
+                    .orEmpty()
+                    .filterNot { it.name == file.name }
+                    .sortedByDescending { it.name }
+                    .drop(MAX_AUTO_BACKUPS - 1)
+                    .forEach { it.delete() }
             }
 
             if (isAutoBackup) {

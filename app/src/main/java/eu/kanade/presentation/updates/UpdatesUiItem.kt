@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,11 +20,14 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,19 +63,42 @@ import tachiyomi.presentation.core.util.selectedBackground
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
-internal fun LazyListScope.updatesLastUpdatedItem(
+internal fun LazyListScope.updatesSummaryItem(
     lastUpdated: Long,
+    chapterCount: Int,
+    seriesCount: Int,
+    onUpdate: (() -> Unit)? = null,
 ) {
-    item(key = "updates-lastUpdated") {
-        Box(
+    item(key = "updates-summary") {
+        Surface(
             modifier = Modifier
                 .animateItem(fadeInSpec = null, fadeOutSpec = null)
+                .fillMaxWidth()
                 .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Text(
-                text = stringResource(MR.strings.updates_last_update_info, relativeTimeSpanString(lastUpdated)),
-                fontStyle = FontStyle.Italic,
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(MR.strings.updates_summary_chapters, chapterCount),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = stringResource(MR.strings.updates_summary_series, seriesCount, relativeTimeSpanString(lastUpdated)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (onUpdate != null) {
+                    TextButton(onClick = onUpdate) {
+                        Text(text = stringResource(MR.strings.action_update_library))
+                    }
+                }
+            }
         }
     }
 }
@@ -84,6 +111,7 @@ internal fun LazyListScope.updatesUiItems(
     onClickUpdate: (UpdatesItem) -> Unit,
     onDownloadChapter: (List<UpdatesItem>, ChapterDownloadAction) -> Unit,
     onToggleExpand: ((Long) -> Unit)? = null,
+    onMarkRead: ((UpdatesItem) -> Unit)? = null,
 ) {
     items(
         items = uiModels,
@@ -117,9 +145,15 @@ internal fun LazyListScope.updatesUiItems(
                         false
                     }
                 }
+                val sourceName = remember(updatesItem.update.sourceId) {
+                    runCatching {
+                        Injekt.get<SourceManager>().getOrStub(updatesItem.update.sourceId).name
+                    }.getOrDefault("")
+                }
                 UpdatesUiItem(
                     modifier = Modifier.animateItem(),
                     update = updatesItem.update,
+                    sourceName = sourceName,
                     selected = updatesItem.selected,
                     isAnime = isAnime,
                     extraCount = item.extraCount,
@@ -159,6 +193,10 @@ internal fun LazyListScope.updatesUiItems(
                     }.takeIf { !selectionMode },
                     downloadStateProvider = updatesItem.downloadStateProvider,
                     downloadProgressProvider = updatesItem.downloadProgressProvider,
+                    onMarkRead = {
+                        onMarkRead?.invoke(updatesItem)
+                        Unit
+                    }.takeIf { onMarkRead != null && !selectionMode && !updatesItem.update.read },
                 )
             }
         }
@@ -170,6 +208,7 @@ private fun UpdatesUiItem(
     update: UpdatesWithRelations,
     selected: Boolean,
     readProgress: String?,
+    sourceName: String = "",
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onClickCover: (() -> Unit)?,
@@ -178,6 +217,7 @@ private fun UpdatesUiItem(
     downloadStateProvider: () -> Download.State,
     downloadProgressProvider: () -> Int,
     modifier: Modifier = Modifier,
+    onMarkRead: (() -> Unit)? = null,
     isAnime: Boolean = false,
     extraCount: Int = 0,
     isExpanded: Boolean = true,
@@ -276,6 +316,16 @@ private fun UpdatesUiItem(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (sourceName.isNotBlank()) {
+                    DotSeparatorText()
+                    Text(
+                        text = sourceName,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
@@ -302,6 +352,17 @@ private fun UpdatesUiItem(
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
+            }
+        }
+
+        if (onMarkRead != null) {
+            IconButton(onClick = onMarkRead, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    imageVector = Icons.Outlined.CheckCircle,
+                    contentDescription = stringResource(MR.strings.action_mark_as_read),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
 

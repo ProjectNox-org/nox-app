@@ -1,7 +1,24 @@
 package eu.kanade.presentation.updates
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -10,6 +27,7 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -22,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
@@ -44,9 +63,11 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.PullRefresh
+import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
+import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.active
 import tachiyomi.presentation.core.util.collectAsState
@@ -78,16 +99,20 @@ fun UpdateScreen(
     }
 
     var selectedMediaFilter by rememberSaveable { mutableStateOf("ALL") }
+    var selectedSourceId by rememberSaveable { mutableStateOf<Long?>(null) }
     val sourceManager = remember { Injekt.get<SourceManager>() }
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
     val groupUpdatesByTitle by uiPreferences.groupUpdatesByTitle.collectAsState()
     var expandedMangaIds by rememberSaveable { mutableStateOf(setOf<Long>()) }
 
-    val filteredUiModels = remember(state.items, selectedMediaFilter, groupUpdatesByTitle, expandedMangaIds) {
-        val filtered = if (selectedMediaFilter == "ALL") {
-            state.items
+    val filteredUiModels = remember(state.items, selectedMediaFilter, selectedSourceId, groupUpdatesByTitle, expandedMangaIds) {
+        val filtered = state.items
+            .filter { selectedSourceId == null || it.update.sourceId == selectedSourceId }
+            .let { items ->
+        if (selectedMediaFilter == "ALL") {
+            items
         } else {
-            state.items.filter { item ->
+            items.filter { item ->
                 val source = sourceManager.get(item.update.sourceId)
                 val mediaType = when {
                     source is AnimeSource || source?.javaClass?.name?.contains(
@@ -101,6 +126,7 @@ fun UpdateScreen(
                 }
                 mediaType == selectedMediaFilter
             }
+        }
         }
 
         if (!groupUpdatesByTitle) {
@@ -180,10 +206,17 @@ fun UpdateScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { contentPadding ->
         when {
-            state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
+            state.isLoading -> UpdatesSkeleton(contentPadding)
             state.items.isEmpty() -> EmptyScreen(
                 stringRes = MR.strings.information_no_recent,
                 modifier = Modifier.padding(contentPadding),
+                actions = listOf(
+                    EmptyScreenAction(
+                        stringRes = MR.strings.action_update_library,
+                        icon = Icons.Outlined.Refresh,
+                        onClick = { onUpdateLibrary() },
+                    ),
+                ),
             )
             filteredUiModels.isEmpty() -> EmptyScreen(
                 stringRes = MR.strings.no_results_found,
@@ -192,6 +225,20 @@ fun UpdateScreen(
             else -> {
                 val scope = rememberCoroutineScope()
                 var isRefreshing by remember { mutableStateOf(false) }
+                val sourceOptions = remember(state.items) {
+                    state.items.map { it.update.sourceId }.distinct().map { id ->
+                        id to runCatching { sourceManager.getOrStub(id).name }.getOrDefault("Fonte $id")
+                    }.sortedBy { it.second.lowercase() }
+                }
+
+                Column {
+                if (sourceOptions.size > 1) {
+                    UpdatesSourceFilter(
+                        options = sourceOptions,
+                        selectedSourceId = selectedSourceId,
+                        onSelect = { selectedSourceId = it },
+                    )
+                }
 
                 PullRefresh(
                     refreshing = isRefreshing,
@@ -211,7 +258,13 @@ fun UpdateScreen(
                     FastScrollLazyColumn(
                         contentPadding = contentPadding,
                     ) {
-                        updatesLastUpdatedItem(lastUpdated)
+                        val itemModels = filteredUiModels.filterIsInstance<UpdatesUiModel.Item>()
+                        updatesSummaryItem(
+                            lastUpdated = lastUpdated,
+                            chapterCount = itemModels.size,
+                            seriesCount = itemModels.map { it.item.update.mangaId }.distinct().size,
+                            onUpdate = { onUpdateLibrary() },
+                        )
 
                         updatesUiItems(
                             uiModels = filteredUiModels,
@@ -227,8 +280,75 @@ fun UpdateScreen(
                                     expandedMangaIds + id
                                 }
                             },
+                            onMarkRead = { item -> onMultiMarkAsReadClicked(listOf(item), true) },
                         )
                     }
+                }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdatesSourceFilter(
+    options: List<Pair<Long, String>>,
+    selectedSourceId: Long?,
+    onSelect: (Long?) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = MaterialTheme.padding.small),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+    ) {
+        FilterChip(
+            selected = selectedSourceId == null,
+            onClick = { onSelect(null) },
+            label = { Text(stringResource(MR.strings.all)) },
+        )
+        options.forEach { (id, name) ->
+            FilterChip(
+                selected = selectedSourceId == id,
+                onClick = { onSelect(if (selectedSourceId == id) null else id) },
+                label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdatesSkeleton(contentPadding: androidx.compose.foundation.layout.PaddingValues) {
+    androidx.compose.foundation.lazy.LazyColumn(contentPadding = contentPadding) {
+        items(8) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = MaterialTheme.padding.medium, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .width(180.dp)
+                            .height(12.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(120.dp)
+                            .height(10.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
                 }
             }
         }

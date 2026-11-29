@@ -445,7 +445,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val source = sourceManager.getOrStub(manga.source)
         when {
             source is eu.kanade.tachiyomi.source.INovelSource ->
-                eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.downloadChapters(manga, chapters)
+                eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.downloadChapters(manga, chapters, autoStart = false)
             source is eu.kanade.tachiyomi.animesource.AnimeSource ->
                 animeDownloadManager.downloadChapters(manga, chapters, false)
             else ->

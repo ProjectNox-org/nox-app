@@ -241,7 +241,7 @@ object SettingsLibraryScreen : SearchableSettings {
         allCategories: List<Category>,
     ): Preference.PreferenceGroup {
         return Preference.PreferenceGroup(
-            title = "Descoberta",
+            title = stringResource(MR.strings.pref_group_discovery),
             preferenceItems = listOf(
                 Preference.PreferenceItem.SwitchPreference(
                     preference = libraryPreferences.tasteProfileEnabled,

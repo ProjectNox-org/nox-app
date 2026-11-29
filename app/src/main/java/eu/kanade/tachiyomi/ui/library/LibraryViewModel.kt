@@ -222,19 +222,39 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                 } else {
                     tracksMap
                 }
+                val groupMemberCounts = if (mergingEnabled) {
+                    favorites.filter { it.id in memberships }
+                        .groupingBy { memberships[it.id]!! }
+                        .eachCount()
+                } else {
+                    emptyMap()
+                }
+                val mergedItemIds = if (mergingEnabled) {
+                    favorites.filter { memberships[it.id]?.let { group -> (groupMemberCounts[group] ?: 0) > 1 } == true }
+                        .mapTo(HashSet()) { it.id }
+                } else {
+                    emptySet()
+                }
+
                 val filteredFavorites = mergedAwareFavorites
-                    .applyFilters(mergedTracksMap, trackingFilters, itemPreferences)
+                    .applyFilters(mergedTracksMap, trackingFilters, itemPreferences, mergedItemIds)
                     .let { libraryItems ->
-                        if (searchQuery.isNullOrEmpty()) {
-                            libraryItems
-                        } else {
-                            val queryNode = QueryNode.from(searchQuery)
-                            libraryItems.filter { queryNode.matches(it) }
+                        val queryNode = searchQuery?.takeIf { it.isNotBlank() }?.let(QueryNode::from)
+                            ?: return@let libraryItems
+                        // A group matches when any of its members matches, so a filter or search
+                        // cannot hide the merged title just because the representative copy does
+                        // not match.
+                        val matchingGroups = mergedAwareFavorites
+                            .filter { queryNode.matches(it) }
+                            .mapNotNullTo(HashSet()) { memberships[it.id] }
+                        libraryItems.filter { item ->
+                            queryNode.matches(item) || memberships[item.id]?.let { it in matchingGroups } == true
                         }
                     }
                     .let { items ->
                         if (mergingEnabled) {
-                            items.dedupeByMergeGroup(memberships) { it.id }
+                            items.sortedWith(compareBy({ it.libraryManga.manga.title.lowercase() }, { it.id }))
+                                .dedupeByMergeGroup(memberships) { it.id }
                         } else {
                             items
                         }
@@ -329,6 +349,7 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         trackMap: Map<Long, List<Track>>,
         trackingFilter: Map<Long, TriState>,
         preferences: ItemPreferences,
+        mergedItemIds: Set<Long> = emptySet(),
     ): List<LibraryItem> {
         val downloadedOnly = preferences.globalFilterDownloaded
         val skipOutsideReleasePeriod = preferences.skipOutsideReleasePeriod
@@ -375,6 +396,9 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
 
         val filterFnTracking: (LibraryItem) -> Boolean = tracking@{ item ->
             if (isNotLoggedInAnyTrack || trackFiltersIsIgnored) return@tracking true
+            // Tracker filters are decided at group level; cloning every member's tracks onto all
+            // copies used to hide the whole merged title when one source was excluded.
+            if (item.id in mergedItemIds) return@tracking true
 
             val mangaTracks = trackMap[item.id].orEmpty().map { it.trackerId }
 

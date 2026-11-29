@@ -94,12 +94,17 @@ jobs:
           ./gradlew assembleRelease -Penable-updater
           cp app/build/outputs/apk/release/app-arm64-v8a-release.apk app/build/outputs/apk/release/Nox-${{ steps.get_version.outputs.version }}-arm64.apk
 
-      - name: Verify Telegram native library
+      - name: Verify native libraries on every ABI
         run: |
-          unzip -l "app/build/outputs/apk/release/Nox-${{ steps.get_version.outputs.version }}-arm64.apk" \
-            | grep -q "lib/arm64-v8a/libtdjni.so" \
-            || { echo "libtdjni.so ausente: a nuvem Telegram não funcionaria"; exit 1; }
-          echo "libtdjni.so presente no APK."
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            apk="app/build/outputs/apk/release/app-${abi}-release.apk"
+            [ -f "$apk" ] || { echo "APK ausente para $abi"; exit 1; }
+            for lib in libtdjni.so libmpv.so libquickjs.so; do
+              unzip -l "$apk" | grep -q "lib/${abi}/${lib}" \
+                || { echo "$lib ausente em $abi"; exit 1; }
+            done
+          done
+          echo "Bibliotecas nativas presentes em todas as ABIs."
 
       - name: Upload APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -104,6 +104,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -992,6 +994,7 @@ class NovelReaderActivity : ComponentActivity() {
 
                     withContext(Dispatchers.IO) {
                         newlyFinishedItems.forEach { finished ->
+                            runCatching {
                             val finishedChapter = finished.chapter
                             updateChapter.await(
                                 ChapterUpdate(
@@ -1013,7 +1016,11 @@ class NovelReaderActivity : ComponentActivity() {
                                 listOf(mangaId)
                             }
                             targetTrackIds.forEach { targetId ->
-                                trackChapter.await(appContext, targetId, finishedChapter.chapterNumber.toDouble())
+                                runCatching {
+                                    trackChapter.await(appContext, targetId, finishedChapter.chapterNumber.toDouble())
+                                }.onFailure { error ->
+                                    logcat(LogPriority.WARN, error) { "Failed to sync novel progress" }
+                                }
                             }
 
                             val removeSlots = downloadPreferences.removeAfterReadSlots.get()
@@ -1026,6 +1033,10 @@ class NovelReaderActivity : ComponentActivity() {
                                     val chapterToDelete = allChapters[targetDeleteIdx]
                                     NovelDownloadManager.deleteChapter(chapterToDelete.mangaId, chapterToDelete.id)
                                 }
+                            }
+                            }.onFailure { error ->
+                                logcat(LogPriority.ERROR, error) { "Failed to persist novel progress" }
+                                finished.chapter = finished.chapter.copy(read = false)
                             }
                         }
 

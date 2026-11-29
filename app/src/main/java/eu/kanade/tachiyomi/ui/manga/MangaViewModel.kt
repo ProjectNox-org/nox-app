@@ -691,7 +691,7 @@ class MangaViewModel(
 
             if (isFavorited) {
                 // Remove from library
-                if (mergeGroup.relatedIds.size > 1) {
+                if (libraryPreferences.seriesMergingEnabled.get() && mergeGroup.relatedIds.size > 1) {
                     mergeManager.removeFromGroup(mergeGroup.relatedIds, listOf(manga.id))
                 }
                 if (updateManga.awaitUpdateFavorite(manga.id, false)) {

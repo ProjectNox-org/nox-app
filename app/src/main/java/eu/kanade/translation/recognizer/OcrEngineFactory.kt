@@ -12,7 +12,8 @@ object OcrEngineFactory {
         require(type.supports(language)) { "PaddleOCR does not support $language" }
         return when (type) {
             OcrEngineType.ML_KIT -> MlKitOcrEngine(context, language)
-            OcrEngineType.PADDLE_OCR -> PaddleOcrEngine(context, language)
+            // PaddleOCR is not shipped in Nox; stored preferences already fall back to ML Kit.
+            OcrEngineType.PADDLE_OCR -> MlKitOcrEngine(context, language)
         }
     }
 }

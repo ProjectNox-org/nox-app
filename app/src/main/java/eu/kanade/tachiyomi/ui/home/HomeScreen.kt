@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -187,9 +187,10 @@ object HomeScreen : Screen() {
                             GlobalProgressBanner(
                                 state = progress,
                                 modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .zIndex(1f)
-                                    .statusBarsPadding(),
+                                    .align(Alignment.BottomCenter)
+                                    .zIndex(2f)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 86.dp),
                             )
                         }
                         AnimatedContent(

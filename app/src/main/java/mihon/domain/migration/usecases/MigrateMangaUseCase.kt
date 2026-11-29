@@ -10,6 +10,8 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.CancellationException
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.domain.category.interactor.GetCategories
@@ -138,10 +140,10 @@ class MigrateMangaUseCase(
                 mangaMergeManager.replaceInGroup(current.id, target.id)
                 reconcileMergedChapters.await()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
-            if (e is CancellationException) {
-                throw e
-            }
+            logcat(LogPriority.ERROR, e) { "Migration failed for manga ${target.id}" }
         }
     }
 }
