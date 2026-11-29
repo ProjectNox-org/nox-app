@@ -22,7 +22,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -59,7 +58,6 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -107,6 +105,9 @@ data object BrowseTab : Tab {
         val animeExtensionsState by animeExtensionsViewModel.state.collectAsState()
         val extensionsState by extensionsViewModel.state.collectAsState()
 
+        val sourcesViewModel = viewModel<eu.kanade.tachiyomi.ui.browse.source.SourcesViewModel>()
+        val sourcesState by sourcesViewModel.state.collectAsState()
+
         val novelsViewModel = viewModel<eu.kanade.tachiyomi.ui.browse.novel.NovelsViewModel>()
 
         val activeSourcesTab = when (selectedMedia) {
@@ -129,7 +130,6 @@ data object BrowseTab : Tab {
 
         val state = rememberPagerState { tabs.size }
 
-        val scope = rememberCoroutineScope()
         var isTopContentVisible by rememberSaveable { mutableStateOf(true) }
 
         LaunchedEffect(state.currentPage, selectedMedia) {
@@ -150,15 +150,9 @@ data object BrowseTab : Tab {
             }
         }
 
-        LaunchedEffect(isTopContentVisible) {
-            HomeScreen.showBottomNav(isTopContentVisible)
-        }
-
         DisposableEffect(Unit) {
             onDispose {
-                scope.launch {
-                    HomeScreen.showBottomNav(true)
-                }
+                HomeScreen.showBottomNav(true)
             }
         }
 
@@ -173,6 +167,7 @@ data object BrowseTab : Tab {
             tabs = tabs,
             state = state,
             searchQuery = when (state.currentPage) {
+                0 -> sourcesState.searchQuery
                 1 -> when (selectedMedia) {
                     "Anime" -> animeExtensionsState.searchQuery
                     "Novel" -> novelSearchQuery
@@ -182,6 +177,7 @@ data object BrowseTab : Tab {
             },
             onChangeSearchQuery = { query ->
                 when (state.currentPage) {
+                    0 -> sourcesViewModel.search(query)
                     1 -> when (selectedMedia) {
                         "Anime" -> animeExtensionsViewModel.search(query)
                         "Novel" -> novelsViewModel.search(query)

@@ -7,8 +7,12 @@ import eu.kanade.domain.source.interactor.ToggleSource
 import eu.kanade.domain.source.interactor.ToggleSourcePin
 import eu.kanade.presentation.browse.SourceUiModel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import logcat.LogPriority
@@ -20,6 +24,7 @@ import tachiyomi.domain.source.model.Source
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.TreeMap
+import kotlin.time.Duration.Companion.seconds
 
 class SourcesViewModel(
     private val getEnabledSources: GetEnabledSources = Injekt.get(),
@@ -27,17 +32,47 @@ class SourcesViewModel(
     private val toggleSourcePin: ToggleSourcePin = Injekt.get(),
 ) : StateViewModel<SourcesViewModel.State>(State()) {
 
-    private val _events = Channel<Event>(Int.MAX_VALUE)
+    private val _events = Channel<Event>(Channel.UNLIMITED)
     val events = _events.receiveAsFlow()
+
+    private val searchQueryFlow = MutableStateFlow("")
 
     init {
         viewModelScope.launchIO {
-            getEnabledSources.subscribe()
-                .catch {
-                    logcat(LogPriority.ERROR, it)
-                    _events.send(Event.FailedFetchingSources)
-                }
+            combine(
+                getEnabledSources.subscribe()
+                    .catch {
+                        logcat(LogPriority.ERROR, it)
+                        _events.trySend(Event.FailedFetchingSources)
+                    },
+                searchQueryFlow
+                    .debounce(0.25.seconds)
+                    .map { searchQueryPredicate(it) },
+            ) { sources, predicate ->
+                sources.filter(predicate)
+            }
                 .collectLatest(::collectLatestSources)
+        }
+    }
+
+    /**
+     * Matches the query against the source name, its language and its id. Comma separated terms are
+     * OR'ed together, mirroring the extension search predicate.
+     */
+    private fun searchQueryPredicate(query: String): (Source) -> Boolean {
+        val subqueries = query.split(",")
+            .map { it.trim() }
+            .filterNot { it.isBlank() }
+
+        if (subqueries.isEmpty()) return { true }
+
+        return { source ->
+            subqueries.any { subquery ->
+                val idQuery = subquery.toLongOrNull()
+                source.name.contains(subquery, ignoreCase = true) ||
+                    source.lang.contains(subquery, ignoreCase = true) ||
+                    (idQuery != null && source.id == idQuery)
+            }
         }
     }
 
@@ -78,6 +113,11 @@ class SourcesViewModel(
         }
     }
 
+    fun search(query: String?) {
+        searchQueryFlow.value = query.orEmpty()
+        mutableState.update { it.copy(searchQuery = query) }
+    }
+
     fun toggleSource(source: Source) {
         toggleSource.await(source)
     }
@@ -105,6 +145,7 @@ class SourcesViewModel(
         val dialog: Dialog? = null,
         val isLoading: Boolean = true,
         val items: List<SourceUiModel> = listOf(),
+        val searchQuery: String? = null,
     ) {
         val isEmpty = items.isEmpty()
     }

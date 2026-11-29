@@ -8,6 +8,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +40,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -83,9 +82,9 @@ import uy.kohesive.injekt.api.get
 
 object HomeScreen : Screen() {
 
-    private val librarySearchEvent = Channel<String>()
-    private val openTabEvent = Channel<Tab>()
-    private val showBottomNavEvent = Channel<Boolean>()
+    private val librarySearchEvent = Channel<String>(Channel.UNLIMITED)
+    private val openTabEvent = Channel<Tab>(Channel.UNLIMITED)
+    private val showBottomNavEvent = Channel<Boolean>(Channel.UNLIMITED)
 
     @Suppress("ConstPropertyName")
     private const val TabFadeDuration = 200
@@ -121,48 +120,59 @@ object HomeScreen : Screen() {
                         }
                     },
                     bottomBar = {
-                        if (!isTabletUi()) {
-                            val bottomNavVisible by produceState(initialValue = true) {
-                                showBottomNavEvent.receiveAsFlow().collectLatest { value = it }
+                        val globalProgress by GlobalProgressBus.state.collectAsState()
+                        // The banner lives in the scaffold's bottom bar so its height is part of the
+                        // inner padding, instead of overlaying the tab content.
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(NavigationBarDefaults.windowInsets),
+                        ) {
+                            globalProgress?.let { progress ->
+                                GlobalProgressBanner(state = progress)
                             }
-                            AnimatedVisibility(
-                                visible = bottomNavVisible,
-                                enter = expandVertically(),
-                                exit = shrinkVertically(),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .windowInsetsPadding(NavigationBarDefaults.windowInsets)
-                                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                                    contentAlignment = Alignment.Center,
+                            if (!isTabletUi()) {
+                                val bottomNavVisible by produceState(initialValue = true) {
+                                    showBottomNavEvent.receiveAsFlow().collectLatest { value = it }
+                                }
+                                AnimatedVisibility(
+                                    visible = bottomNavVisible,
+                                    enter = expandVertically(),
+                                    exit = shrinkVertically(),
                                 ) {
-                                    Surface(
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .shadow(
-                                                elevation = 16.dp,
-                                                shape = RoundedCornerShape(32.dp),
-                                                spotColor = Color.Black.copy(alpha = 0.65f),
-                                            )
-                                            .border(
-                                                width = 1.dp,
-                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                                shape = RoundedCornerShape(32.dp),
-                                            ),
-                                        shape = RoundedCornerShape(32.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
-                                        tonalElevation = 8.dp,
+                                            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Row(
+                                        Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(68.dp)
-                                                .selectableGroup(),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                                .shadow(
+                                                    elevation = 16.dp,
+                                                    shape = RoundedCornerShape(32.dp),
+                                                    spotColor = Color.Black.copy(alpha = 0.65f),
+                                                )
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                                    shape = RoundedCornerShape(32.dp),
+                                                ),
+                                            shape = RoundedCornerShape(32.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
+                                            tonalElevation = 8.dp,
                                         ) {
-                                            TABS.fastForEach {
-                                                NavigationBarItem(it)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(68.dp)
+                                                    .selectableGroup(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                TABS.fastForEach {
+                                                    NavigationBarItem(it)
+                                                }
                                             }
                                         }
                                     }
@@ -172,7 +182,6 @@ object HomeScreen : Screen() {
                     },
                     contentWindowInsets = WindowInsets(0),
                 ) { contentPadding ->
-                    val globalProgress by GlobalProgressBus.state.collectAsState()
                     Box(
                         modifier = Modifier
                             .padding(
@@ -180,19 +189,12 @@ object HomeScreen : Screen() {
                                 // content by its width or the rail draws over the screen.
                                 start = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
                                 top = contentPadding.calculateTopPadding(),
+                                // Reserve the bottom bar (banner + navigation bar) so no tab
+                                // content is ever covered by it.
+                                bottom = contentPadding.calculateBottomPadding(),
                             )
                             .consumeWindowInsets(contentPadding),
                     ) {
-                        globalProgress?.let { progress ->
-                            GlobalProgressBanner(
-                                state = progress,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .zIndex(2f)
-                                    .navigationBarsPadding()
-                                    .padding(bottom = 86.dp),
-                            )
-                        }
                         AnimatedContent(
                             targetState = tabNavigator.current,
                             transitionSpec = {
@@ -364,16 +366,16 @@ object HomeScreen : Screen() {
         }
     }
 
-    suspend fun search(query: String) {
-        librarySearchEvent.send(query)
+    fun search(query: String) {
+        librarySearchEvent.trySend(query)
     }
 
-    suspend fun openTab(tab: Tab) {
-        openTabEvent.send(tab)
+    fun openTab(tab: Tab) {
+        openTabEvent.trySend(tab)
     }
 
-    suspend fun showBottomNav(show: Boolean) {
-        showBottomNavEvent.send(show)
+    fun showBottomNav(show: Boolean) {
+        showBottomNavEvent.trySend(show)
     }
 
     sealed interface Tab {
