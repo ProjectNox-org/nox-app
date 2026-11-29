@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.system.logcat
@@ -62,6 +64,8 @@ class EntryMergeGroupHost(
 
     private val _state = MutableStateFlow(GroupState(initialIds, selected = null))
 
+    private val updateMutex = Mutex()
+
     val state: StateFlow<GroupState> = _state.asStateFlow()
 
     val relatedIds: LongArray get() = _state.value.ids
@@ -80,11 +84,7 @@ class EntryMergeGroupHost(
     fun observe(scope: CoroutineScope) {
         scope.launchIO {
             combine(anchorChanges, mergeManager.relatedIdsChanges()) { anchor, _ -> anchor }
-                .collectLatest { anchor ->
-                    runCatching { mergeManager.computeRelatedIds(anchor) }
-                        .onSuccess(::setRelated)
-                        .onFailure { logcat(LogPriority.WARN, it) { "Could not resolve merge group" } }
-                }
+                .collectLatest { anchor -> refresh(anchor) }
         }
         scope.launchIO {
             _state.map { it.ids.toList() }.distinctUntilChanged().collectLatest { ids ->
@@ -97,6 +97,18 @@ class EntryMergeGroupHost(
 
     fun setRelated(ids: LongArray) {
         _state.value = GroupState(ids, _state.value.selected?.takeIf { it in ids })
+    }
+
+    /**
+     * Reads the group from the database and publishes it atomically: this and the membership
+     * collector are serialized, so an older read can never overwrite a newer membership.
+     */
+    suspend fun refresh(anchorId: Long) {
+        updateMutex.withLock {
+            runCatching { mergeManager.computeRelatedIds(anchorId) }
+                .onSuccess(::setRelated)
+                .onFailure { logcat(LogPriority.WARN, it) { "Could not resolve merge group" } }
+        }
     }
 
     fun selectSource(entryId: Long?) {
@@ -116,8 +128,6 @@ class EntryMergeGroupHost(
 
     fun removal(openedId: Long): DetailsRemoval =
         _state.value.let { DetailsRemoval(openedId, it.ids.toList(), it.selected) }
-
-    suspend fun refresh(anchorId: Long) = setRelated(mergeManager.computeRelatedIds(anchorId))
 
     suspend fun <T> expandToGroup(
         chapters: List<T>,
