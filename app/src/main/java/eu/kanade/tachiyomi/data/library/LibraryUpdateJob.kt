@@ -83,6 +83,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
     private val sourceManager: SourceManager = Injekt.get()
     private val updateErrorPreferences: UpdateErrorPreferences = Injekt.get()
+    private val entryMediaTypeRepository: tachiyomi.domain.manga.repository.EntryMediaTypeRepository = Injekt.get()
     private val libraryPreferences: LibraryPreferences = Injekt.get()
     private val downloadManager: DownloadManager = Injekt.get()
     private val animeDownloadManager: eu.kanade.tachiyomi.data.animedownload.AnimeDownloadManager = Injekt.get()
@@ -439,14 +440,21 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         }
     }
 
-    private fun downloadChapters(manga: Manga, chapters: List<Chapter>) {
+    private suspend fun downloadChapters(manga: Manga, chapters: List<Chapter>) {
         // We don't want to start downloading while the library is updating, because websites
         // may don't like it and they could ban the user.
         val source = sourceManager.getOrStub(manga.source)
+        val storedType = entryMediaTypeRepository.get(manga.id)
         when {
-            source is eu.kanade.tachiyomi.source.INovelSource ->
-                eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.downloadChapters(manga, chapters, autoStart = false)
-            source is eu.kanade.tachiyomi.animesource.AnimeSource ->
+            storedType == tachiyomi.domain.merge.model.ContentType.NOVEL ||
+                source is eu.kanade.tachiyomi.source.INovelSource ->
+                eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.downloadChapters(
+                    manga,
+                    chapters,
+                    autoStart = false,
+                )
+            storedType == tachiyomi.domain.merge.model.ContentType.ANIME ||
+                source is eu.kanade.tachiyomi.animesource.AnimeSource ->
                 animeDownloadManager.downloadChapters(manga, chapters, false)
             else ->
                 downloadManager.downloadChapters(manga, chapters, false)

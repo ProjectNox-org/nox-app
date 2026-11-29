@@ -1,0 +1,23 @@
+CREATE TABLE entry_media_type (
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    media_type INTEGER NOT NULL,
+    FOREIGN KEY(manga_id) REFERENCES mangas (_id)
+    ON DELETE CASCADE
+);
+
+upsert:
+INSERT OR REPLACE INTO entry_media_type(manga_id, media_type)
+VALUES (:mangaId, :mediaType);
+
+get:
+SELECT media_type
+FROM entry_media_type
+WHERE manga_id = :mangaId;
+
+all:
+SELECT manga_id, media_type
+FROM entry_media_type;
+
+delete:
+DELETE FROM entry_media_type
+WHERE manga_id = :mangaId;
