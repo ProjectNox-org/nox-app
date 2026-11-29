@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,19 +60,31 @@ import tachiyomi.presentation.core.util.selectedBackground
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
-internal fun LazyListScope.updatesLastUpdatedItem(
+internal fun LazyListScope.updatesSummaryItem(
     lastUpdated: Long,
+    chapterCount: Int,
+    seriesCount: Int,
 ) {
-    item(key = "updates-lastUpdated") {
-        Box(
+    item(key = "updates-summary") {
+        Surface(
             modifier = Modifier
                 .animateItem(fadeInSpec = null, fadeOutSpec = null)
+                .fillMaxWidth()
                 .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Text(
-                text = stringResource(MR.strings.updates_last_update_info, relativeTimeSpanString(lastUpdated)),
-                fontStyle = FontStyle.Italic,
-            )
+            Column(modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium, vertical = 12.dp)) {
+                Text(
+                    text = stringResource(MR.strings.updates_summary_chapters, chapterCount),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = stringResource(MR.strings.updates_summary_series, seriesCount, relativeTimeSpanString(lastUpdated)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -117,9 +130,15 @@ internal fun LazyListScope.updatesUiItems(
                         false
                     }
                 }
+                val sourceName = remember(updatesItem.update.sourceId) {
+                    runCatching {
+                        Injekt.get<SourceManager>().getOrStub(updatesItem.update.sourceId).name
+                    }.getOrDefault("")
+                }
                 UpdatesUiItem(
                     modifier = Modifier.animateItem(),
                     update = updatesItem.update,
+                    sourceName = sourceName,
                     selected = updatesItem.selected,
                     isAnime = isAnime,
                     extraCount = item.extraCount,
@@ -170,6 +189,7 @@ private fun UpdatesUiItem(
     update: UpdatesWithRelations,
     selected: Boolean,
     readProgress: String?,
+    sourceName: String = "",
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onClickCover: (() -> Unit)?,
@@ -272,6 +292,16 @@ private fun UpdatesUiItem(
                     Text(
                         text = readProgress,
                         maxLines = 1,
+                        color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (sourceName.isNotBlank()) {
+                    DotSeparatorText()
+                    Text(
+                        text = sourceName,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall,
                         color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
                         overflow = TextOverflow.Ellipsis,
                     )

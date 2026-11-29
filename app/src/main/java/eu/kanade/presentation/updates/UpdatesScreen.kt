@@ -211,7 +211,12 @@ fun UpdateScreen(
                     FastScrollLazyColumn(
                         contentPadding = contentPadding,
                     ) {
-                        updatesLastUpdatedItem(lastUpdated)
+                        val itemModels = filteredUiModels.filterIsInstance<UpdatesUiModel.Item>()
+                        updatesSummaryItem(
+                            lastUpdated = lastUpdated,
+                            chapterCount = itemModels.size,
+                            seriesCount = itemModels.map { it.item.update.mangaId }.distinct().size,
+                        )
 
                         updatesUiItems(
                             uiModels = filteredUiModels,
