@@ -59,6 +59,7 @@ import eu.kanade.tachiyomi.data.sync.SyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mihon.core.migration.Migrator
+import okio.Path.Companion.toOkioPath
 import mihon.core.migration.migrations.migrations
 import mihon.telemetry.TelemetryConfig
 import org.conscrypt.Conscrypt
@@ -248,6 +249,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                     .maxSizePercent(context, if (isLowRam) 0.15 else 0.22)
                     .build(),
             )
+
+            // Covers are the bulk of the browsing traffic; keep them on disk so a cold start and
+            // scrolling do not refetch everything.
+            diskCache {
+                coil3.disk.DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache").toOkioPath())
+                    .maxSizeBytes(if (isLowRam) 128L * 1024 * 1024 else 256L * 1024 * 1024)
+                    .build()
+            }
 
             val crossfadeMs = if (isLowRam) 0 else (150 * this@App.animatorDurationScale).toInt()
             crossfade(crossfadeMs)

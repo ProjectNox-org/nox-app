@@ -348,7 +348,9 @@ class BrowseSourceViewModel(
         companion object {
             fun valueOf(query: String?): Listing {
                 return when (query) {
-                    GetRemoteManga.QUERY_POPULAR -> Popular
+                    // Opening a source without an explicit listing must land on Popular, never on
+                    // an empty search that hides the Popular/Latest chips.
+                    null, GetRemoteManga.QUERY_POPULAR -> Popular
                     GetRemoteManga.QUERY_LATEST -> Latest
                     else -> Search(query = query, filters = FilterList()) // filters are filled in later
                 }

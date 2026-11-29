@@ -46,11 +46,9 @@ class NovelExtensionManager(
     private var availablePluginsMap: Map<String, NovelPlugin> = emptyMap()
 
     init {
-        scope.launch {
-            loadInstalledExtensions()
-            kotlinx.coroutines.delay(5_000L)
-            refreshAvailablePlugins()
-        }
+        // Load the installed plugins only; the catalogue refresh is triggered when the Novels
+        // screen opens, so startup does not wait on a network round-trip.
+        scope.launch { loadInstalledExtensions() }
     }
 
     fun loadInstalledExtensions() {
