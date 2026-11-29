@@ -27,6 +27,7 @@ import kotlinx.serialization.json.putJsonObject
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.merge.model.ContentType
 import uy.kohesive.injekt.injectLazy
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -135,9 +136,15 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
         }
     }
 
-    suspend fun search(search: String, isAnime: Boolean = false): List<TrackSearch> {
+    suspend fun search(search: String, mediaType: ContentType = ContentType.MANGA): List<TrackSearch> {
         return withIOContext {
-            val typeParam = if (isAnime) "type: ANIME" else "type: MANGA, format_not_in: [NOVEL]"
+            val isAnime = mediaType == ContentType.ANIME
+            val typeParam = when (mediaType) {
+                ContentType.ANIME -> "type: ANIME"
+                // Novels are manga entries on AniList, so only the format filter excludes them
+                ContentType.NOVEL -> "type: MANGA"
+                else -> "type: MANGA, format_not_in: [NOVEL]"
+            }
             val countField = if (isAnime) "episodes" else "chapters"
             val query = $$"""
             |query Search($query: String) {

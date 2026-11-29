@@ -74,6 +74,7 @@ import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.merge.model.ContentType
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.DeleteTrack
@@ -93,8 +94,10 @@ data class TrackInfoDialogHomeScreen(
     private val mangaId: Long,
     private val mangaTitle: String,
     private val sourceId: Long,
-    private val isAnime: Boolean = false,
+    private val mediaType: ContentType = ContentType.MANGA,
 ) : Screen() {
+
+    private val isAnime = mediaType == ContentType.ANIME
 
     @Composable
     override fun Content() {
@@ -105,7 +108,7 @@ data class TrackInfoDialogHomeScreen(
             extras = CreationExtras {
                 set(Model.MANGA_ID_KEY, mangaId)
                 set(Model.SOURCE_ID_KEY, sourceId)
-                set(Model.IS_ANIME_KEY, isAnime)
+                set(Model.MEDIA_TYPE_KEY, mediaType)
             },
         )
 
@@ -169,7 +172,7 @@ data class TrackInfoDialogHomeScreen(
                             initialQuery = it.track?.title ?: mangaTitle,
                             currentUrl = it.track?.remoteUrl,
                             serviceId = it.tracker.id,
-                            isAnime = isAnime,
+                            mediaType = mediaType,
                         ),
                     )
                 }
@@ -210,21 +213,23 @@ data class TrackInfoDialogHomeScreen(
     class Model(
         private val mangaId: Long,
         private val sourceId: Long,
-        private val isAnime: Boolean = false,
+        private val mediaType: ContentType = ContentType.MANGA,
         private val getTracks: GetTracks = Injekt.get(),
     ) : StateViewModel<Model.State>(State()) {
+
+        private val isAnime = mediaType == ContentType.ANIME
 
         companion object {
             val MANGA_ID_KEY = CreationExtras.Key<Long>()
             val SOURCE_ID_KEY = CreationExtras.Key<Long>()
-            val IS_ANIME_KEY = CreationExtras.Key<Boolean>()
+            val MEDIA_TYPE_KEY = CreationExtras.Key<ContentType>()
 
             val Factory = viewModelFactory {
                 initializer {
                     Model(
                         mangaId = get(MANGA_ID_KEY)!!,
                         sourceId = get(SOURCE_ID_KEY)!!,
-                        isAnime = get(IS_ANIME_KEY) ?: false,
+                        mediaType = get(MEDIA_TYPE_KEY) ?: ContentType.MANGA,
                     )
                 }
             }
@@ -250,6 +255,7 @@ data class TrackInfoDialogHomeScreen(
                 val manga = Injekt.get<GetManga>().await(mangaId) ?: return@launchNonCancellable
                 try {
                     val matchResult = item.tracker.match(manga) ?: throw Exception()
+                    matchResult.media_type = mediaType.id.toInt()
                     item.tracker.register(matchResult, mangaId)
                 } catch (_: Exception) {
                     withUIContext { Injekt.get<Application>().toast(MR.strings.error_no_match) }
@@ -761,7 +767,7 @@ data class TrackerSearchScreen(
     private val initialQuery: String,
     private val currentUrl: String?,
     private val serviceId: Long,
-    private val isAnime: Boolean = false,
+    private val mediaType: ContentType = ContentType.MANGA,
 ) : Screen() {
 
     @Composable
@@ -774,7 +780,7 @@ data class TrackerSearchScreen(
                 set(Model.CURRENT_URL_KEY, currentUrl)
                 set(Model.INITIAL_QUERY_KEY, initialQuery)
                 set(Model.TRACKER_KEY, Injekt.get<TrackerManager>().get(serviceId)!!)
-                set(Model.IS_ANIME_KEY, isAnime)
+                set(Model.MEDIA_TYPE_KEY, mediaType)
             },
         )
 
@@ -803,7 +809,7 @@ data class TrackerSearchScreen(
         private val currentUrl: String?,
         initialQuery: String,
         private val tracker: Tracker,
-        private val isAnime: Boolean = false,
+        private val mediaType: ContentType = ContentType.MANGA,
     ) : StateViewModel<Model.State>(State()) {
 
         companion object {
@@ -811,7 +817,7 @@ data class TrackerSearchScreen(
             val CURRENT_URL_KEY = CreationExtras.Key<String?>()
             val INITIAL_QUERY_KEY = CreationExtras.Key<String>()
             val TRACKER_KEY = CreationExtras.Key<Tracker>()
-            val IS_ANIME_KEY = CreationExtras.Key<Boolean>()
+            val MEDIA_TYPE_KEY = CreationExtras.Key<ContentType>()
 
             val Factory = viewModelFactory {
                 initializer {
@@ -820,7 +826,7 @@ data class TrackerSearchScreen(
                         currentUrl = get(CURRENT_URL_KEY),
                         initialQuery = get(INITIAL_QUERY_KEY)!!,
                         tracker = get(TRACKER_KEY)!!,
-                        isAnime = get(IS_ANIME_KEY) ?: false,
+                        mediaType = get(MEDIA_TYPE_KEY) ?: ContentType.MANGA,
                     )
                 }
             }
@@ -842,7 +848,7 @@ data class TrackerSearchScreen(
 
                 val result = withIOContext {
                     try {
-                        val results = tracker.search(query, isAnime)
+                        val results = tracker.search(query, mediaType)
                         Result.success(results)
                     } catch (e: Throwable) {
                         Result.failure(e)
@@ -858,6 +864,7 @@ data class TrackerSearchScreen(
         }
 
         fun registerTracking(item: TrackSearch) {
+            item.media_type = mediaType.id.toInt()
             viewModelScope.launchNonCancellable { tracker.register(item, mangaId) }
         }
 

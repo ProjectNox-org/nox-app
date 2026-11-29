@@ -2,6 +2,8 @@
 
 package eu.kanade.tachiyomi.data.database.models
 
+import tachiyomi.domain.merge.model.ContentType
+
 class TrackImpl : Track {
 
     override var id: Long? = null
@@ -29,6 +31,8 @@ class TrackImpl : Track {
     override var finished_reading_date: Long = 0
 
     override var tracking_url: String = ""
+
+    override var media_type: Int = ContentType.MANGA.id.toInt()
 
     override var private: Boolean = false
 }

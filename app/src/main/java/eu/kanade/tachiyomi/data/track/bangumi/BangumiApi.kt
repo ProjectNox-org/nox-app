@@ -26,6 +26,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.merge.model.ContentType
 import uy.kohesive.injekt.injectLazy
 
 class BangumiApi(
@@ -82,16 +83,17 @@ class BangumiApi(
     }
 
     suspend fun search(search: String): List<TrackSearch> {
-        return search(search, isAnime = false)
+        return search(search, mediaType = ContentType.MANGA)
     }
 
-    suspend fun search(search: String, isAnime: Boolean = false): List<TrackSearch> {
+    suspend fun search(search: String, mediaType: ContentType = ContentType.MANGA): List<TrackSearch> {
         // This API is marked as experimental in the documentation
         // but that has been the case since 2022 with few significant
         // changes to the schema for this endpoint since
         // "实验性 API， 本 schema 和实际的 API 行为都可能随时发生改动"
         return withIOContext {
             val url = "$API_URL/v0/search/subjects?limit=20"
+            val isAnime = mediaType == ContentType.ANIME
             val typeValue = if (isAnime) 2 else 1 // 2: Anime, 1: Book
             val body = buildJsonObject {
                 put("keyword", search)
@@ -109,7 +111,14 @@ class BangumiApi(
                     .awaitSuccess()
                     .parseAs<BGMSearchResult>()
                     .data
-                    .filter { if (isAnime) true else (it.platform == null || it.platform == "漫画") }
+                    .filter {
+                        when (mediaType) {
+                            // Novels are books on Bangumi, so keep every book platform
+                            ContentType.NOVEL -> true
+                            ContentType.ANIME -> true
+                            else -> it.platform == null || it.platform == "漫画"
+                        }
+                    }
                     .map { it.toTrackSearch(trackId) }
             }
         }

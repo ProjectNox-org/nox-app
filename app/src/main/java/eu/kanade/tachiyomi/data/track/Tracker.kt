@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
+import tachiyomi.domain.merge.model.ContentType
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 interface Tracker {
@@ -55,7 +56,11 @@ interface Tracker {
 
     suspend fun search(query: String): List<TrackSearch>
 
-    suspend fun search(query: String, isAnime: Boolean): List<TrackSearch> = search(query)
+    /**
+     * Search for entries of the given [mediaType].
+     * Trackers that don't distinguish media types fall back to [search].
+     */
+    suspend fun search(query: String, mediaType: ContentType): List<TrackSearch> = search(query)
 
     suspend fun refresh(track: Track): Track
 

@@ -23,6 +23,7 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.merge.model.ContentType
 import uy.kohesive.injekt.injectLazy
 import tachiyomi.domain.track.model.Track as DomainTrack
 
@@ -81,14 +82,20 @@ class ShikimoriApi(
     }
 
     suspend fun search(search: String): List<TrackSearch> {
-        return search(search, isAnime = false)
+        return search(search, mediaType = ContentType.MANGA)
     }
 
-    suspend fun search(search: String, isAnime: Boolean = false): List<TrackSearch> {
+    suspend fun search(search: String, mediaType: ContentType = ContentType.MANGA): List<TrackSearch> {
         return withIOContext {
+            val isAnime = mediaType == ContentType.ANIME
             val rootField = if (isAnime) "animes" else "mangas"
             val countField = if (isAnime) "episodes" else "chapters"
-            val filterParam = if (isAnime) "" else ", kind:\"!light_novel,!novel\""
+            val filterParam = when (mediaType) {
+                ContentType.ANIME -> ""
+                // Novels are mangas on Shikimori, so only the kind filter excludes them
+                ContentType.NOVEL -> ""
+                else -> ", kind:\"!light_novel,!novel\""
+            }
             val query = $$"""
             |query($query: String) {
                 |$$rootField(search: $query, limit: 20$$filterParam) {
