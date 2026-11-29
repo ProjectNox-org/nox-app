@@ -58,13 +58,23 @@ Adicionar o catálogo **não instala nenhuma fonte**. Você escolhe o que instal
 Requisitos: **JDK 21**, **Android SDK 37**, **NDK 28.2.13676358** e **CMake 3.22.1**.
 
 ```sh
-git clone https://github.com/ProjectNox-org/nox.git
-cd nox
+git clone https://github.com/ProjectNox-org/nox-app.git
+cd nox-app
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 ./gradlew :app:assembleDebug
 ```
 
 Para gerar um APK de release assinado, configure `storeFile`, `storePassword`, `keyAlias` e `keyPassword` em `local.properties` (ou nas variáveis equivalentes) e rode `./gradlew assembleRelease -Penable-updater`.
+
+## Suporte e Issues
+
+Encontrou um erro no aplicativo ou quer sugerir uma melhoria?
+
+- [**Reportar um problema**](https://github.com/ProjectNox-org/nox-app/issues/new?template=01_bug_report.yml) *(também acessível no app em **Mais → Sobre → Reportar um problema**)*
+- [**Sugerir uma melhoria**](https://github.com/ProjectNox-org/nox-app/issues/new?template=02_improvement.yml) *(também acessível no app em **Mais → Sobre → Sugerir uma melhoria**)*
+- **Problemas ou pedidos de fontes/extensões:** utilize [**`ProjectNox-org/project-nox-requests`**](https://github.com/ProjectNox-org/project-nox-requests).
+
+Consulte também a [auditoria técnica e roteiro de evolução](./docs/PROJECT_NOX_AUDIT.md).
 
 ## Projetos relacionados
 

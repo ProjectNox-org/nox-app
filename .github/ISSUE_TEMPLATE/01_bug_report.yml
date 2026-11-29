@@ -1,0 +1,93 @@
+name: "🐛 Reportar um problema (Bug Report)"
+description: "Encontrou um problema no Nox? Conte o que aconteceu. (Found a problem with Nox? Tell us what happened.)"
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: "O que aconteceu? (What happened?)"
+      description: "Explique o problema com suas palavras. (Describe the problem in your own words.)"
+      placeholder: "Ex.: O leitor fecha ao abrir capítulos baixados em modo webtoon. (Example: The reader closes when opening downloaded chapters in webtoon mode.)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce-steps
+    attributes:
+      label: "Como reproduzir o problema? (How can we reproduce the problem?)"
+      description: "Liste passo a passo o que fez até o erro acontecer. (List step by step what you did before the error occurred.)"
+      placeholder: |
+        1. Abra a Biblioteca / Open Library
+        2. Toque na obra / Tap an entry
+        3. Inicie a leitura ou reprodução / Start reading or playback
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: "Comportamento esperado (Expected behavior)"
+      description: "O que você esperava que acontecesse? (What did you expect to happen?)"
+      placeholder: "Ex.: O capítulo deveria carregar normalmente. (Example: The chapter should load normally.)"
+    validations:
+      required: false
+
+  - type: input
+    id: app-version
+    attributes:
+      label: "Versão do Nox (Nox version)"
+      description: "Confira em **Mais → Sobre → Versão**. (Check **More → About → Version**.)"
+      placeholder: "Ex.: 0.2.7"
+    validations:
+      required: true
+
+  - type: input
+    id: android-version
+    attributes:
+      label: "Versão do Android (Android version)"
+      description: "Informe a versão do sistema Android do aparelho. (Enter your device's Android OS version.)"
+      placeholder: "Ex.: Android 14"
+    validations:
+      required: true
+
+  - type: input
+    id: device-model
+    attributes:
+      label: "Modelo do dispositivo (Device model)"
+      description: "Informe marca e modelo do aparelho. (Enter your device brand and model.)"
+      placeholder: "Ex.: Samsung Galaxy S23 / Redmi Note 12"
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs-and-screenshots
+    attributes:
+      label: "Logs e capturas de tela (Logs and screenshots)"
+      description: "Se possível, acesse **Mais → Configurações → Avançado → Despejar logs de erro** e anexe o arquivo (`nox_crash_logs.txt`) ou cole logs/imagens aqui. (If possible, go to **More → Settings → Advanced → Dump crash logs** and attach the file (`nox_crash_logs.txt`) or paste logs/screenshots here.)"
+      placeholder: "Cole os logs ou arraste capturas de tela aqui. (Paste logs or drop screenshots here.)"
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-info
+    attributes:
+      label: "Informações adicionais (Additional information)"
+      description: "Qualquer outro detalhe relevante para entender o caso. (Any other relevant details to help understand the issue.)"
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: acknowledgements
+    attributes:
+      label: "Confirmações (Confirmations)"
+      options:
+        - label: "Pesquisei nas Issues existentes e este não é um relato repetido. (I searched existing issues and this is not a duplicate.)"
+          required: true
+        - label: "O problema acontece no aplicativo Nox, e não em um site ou extensão específica. (The issue occurs in the Nox app itself, not in a specific external site or extension.)"
+          required: true
+
+  - type: markdown
+    attributes:
+      value: "Encontrou uma falha de segurança? Relate pelo [canal privado de segurança do repositório](https://github.com/ProjectNox-org/nox-app/security/advisories/new). (Found a security vulnerability? Report it through the [repository's private security reporting channel](https://github.com/ProjectNox-org/nox-app/security/advisories/new).)"

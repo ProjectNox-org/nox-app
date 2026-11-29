@@ -558,6 +558,8 @@
     <string name="pref_tablet_ui_mode">Interface de tablet</string>
     <string name="pref_verbose_logging">Registo de eventos detalhado</string>
     <string name="privacy_policy">Política de privacidade</string>
+    <string name="report_issue">Reportar um problema</string>
+    <string name="suggest_improvement">Sugerir uma melhoria</string>
     <string name="extension_api_error">Falha ao obter a lista de extensões</string>
     <string name="ext_install_service_notif">Instalando a extensão…</string>
     <string name="ext_installer_pref">Instalador</string>
@@ -934,7 +936,7 @@
     <string name="pref_telegram_restore_to_local_source_summary">Ao restaurar da nuvem, salva direto na pasta da Fonte Local com capa e organização</string>
     <string name="pref_telegram_cloud_manager">Gerenciador de Obras da Nuvem</string>
     <string name="pref_telegram_cloud_manager_summary">Ver lista de todas as obras salvas no Telegram e baixar em lote para a Fonte Local</string>
-    <string name="label_yomotsu_profile">Perfil Yomotsu</string>
+    <string name="label_yomotsu_profile">Perfil Nox</string>
     <string name="theme_onyx">Ônix</string>
     <string name="theme_twilight">Crepúsculo</string>
     <string name="theme_orchid">Orquídea</string>
@@ -1125,11 +1127,11 @@
     <string name="profile_title_970">O Arquiteto</string>
     <string name="profile_title_980">Aquele Que Tudo Controla</string>
     <string name="profile_title_990">Entidade Ômicron</string>
-    <string name="profile_title_1000">Deus Supremo do Yomotsu</string>
+    <string name="profile_title_1000">Deus Supremo do Nox</string>
 
     <string name="telegram_cloud_no_results_for">Nenhum resultado para \"%1$s\"</string>
     <string name="backup_saving_custom_location">Salvar em outro local</string>
-    <string name="backup_creating_yomotsu_folder">Criando backup na pasta Yomotsu…</string>
+    <string name="backup_creating_yomotsu_folder">Criando backup na pasta Nox…</string>
 
     <string name="label_update_available">Atualização disponível!</string>
 

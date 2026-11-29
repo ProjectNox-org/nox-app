@@ -68,6 +68,19 @@ jobs:
             test -f "app/src/main/res/mipmap-$density/ic_launcher_foreground.png" || exit 1
           done
           echo "Todos os ícones oficiais estão presentes e prontos para compilação."
+      - name: Validar configuração de assinatura exclusiva
+        env:
+          storeFileBase64: ${{ secrets.storeFileBase64 }}
+          storePassword: ${{ secrets.storePassword }}
+          keyAlias: ${{ secrets.keyAlias }}
+          keyPassword: ${{ secrets.keyPassword }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${storeFileBase64}" || -z "${storePassword}" || -z "${keyAlias}" || -z "${keyPassword}" ]]; then
+            echo "Erro: configure os secrets exclusivos de assinatura do Project Nox (storeFileBase64, storePassword, keyAlias, keyPassword) antes de publicar uma release." >&2
+            exit 1
+          fi
       - name: Compilar release com atualizador
         env:
           MIHON_GITHUB_RELEASE: "true"
@@ -109,11 +122,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          NOTES=$(awk -v version="$VERSION" '
-            $0 == "## " version {found=1; next}
-            found && /^## / {exit}
-            found {print}
-          ' YOMOTSU_CHANGELOG.md)
+          NOTES=""
+          if [[ -f CHANGELOG.md ]]; then
+            NOTES=$(awk -v version="$VERSION" '
+              $0 == "## " version {found=1; next}
+              found && /^## / {exit}
+              found {print}
+            ' CHANGELOG.md)
+          fi
 
           if [[ -z "${NOTES//[[:space:]]/}" ]]; then
             NOTES="- Melhorias e correções no Nox."

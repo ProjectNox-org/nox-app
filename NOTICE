@@ -1,0 +1,36 @@
+Project Nox (org.projectnox.app)
+Copyright (C) 2026 Project Nox Contributors & Awerkori
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+
+--------------------------------------------------------------------------------
+UPSTREAM ATTRIBUTION & LICENSE PRESERVATION
+--------------------------------------------------------------------------------
+
+This project is a derivative fork of Yomotsu (https://github.com/kiritsuguxs/yomotsu),
+which itself builds upon the following open-source projects and libraries:
+
+- Yomotsu (https://github.com/kiritsuguxs/yomotsu) — Apache License 2.0
+  Source base, OCR/AI bubble translation integration, Novel reader/TTS/EPUB,
+  Telegram Cloud integration, and user profile system.
+
+- Mihon / Tachiyomi (https://github.com/mihonapp/mihon) — Apache License 2.0
+  Core Android reader architecture, extension loader, backup format (.tachibk),
+  library, database schema, and updater foundation.
+
+- Anikku / Aniyomi (https://github.com/aniyomiorg/aniyomi) — Apache License 2.0
+  Anime player integration, anime extensions architecture, and Protobuf v2
+  extension store definitions.
+
+- Third-party components & SDKs preserved with original notices:
+  - MPV Android (mpv-android/mpv-android)
+  - FFmpegKit (arthenica/ffmpeg-kit)
+  - DBNet / PaddleOCR native inference & ONNX Runtime notices (see dbnet-native/src/main/assets/dbnet-licenses/NOTICE.txt and ppocr-sdk/MODELS.md)
+  - OpenCV, Google ML Kit, TDLib, NanoHTTPD, Google Cast, SQLDelight, QuickJS, AboutLibraries
+  - Fonts in app/src/main/assets/licenses/fonts/
+
+All original copyright notices, third-party licenses, and contributor credits are
+preserved intact. Future architectural or licensing decisions regarding Project Nox
+modifications will respect Apache-2.0 compatibility requirements.

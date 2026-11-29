@@ -80,7 +80,7 @@ import uy.kohesive.injekt.api.get
 object SettingsDataScreen : SearchableSettings {
 
     val restorePreferenceKeyString = MR.strings.label_backup
-    const val HELP_URL = "https://kiritsuguxs.github.io/yomotsu/help.html#storage"
+    const val HELP_URL = "https://github.com/ProjectNox-org/nox-app#readme"
 
     @ReadOnlyComposable
     @Composable
@@ -379,7 +379,7 @@ object SettingsDataScreen : SearchableSettings {
                 options = exportOptions,
                 onConfirm = { options ->
                     exportOptions = options
-                    saveFileLauncher.launch("yomotsu_library.csv")
+                    saveFileLauncher.launch("nox_library.csv")
                 },
                 onDismissRequest = { showDialog = false },
             )

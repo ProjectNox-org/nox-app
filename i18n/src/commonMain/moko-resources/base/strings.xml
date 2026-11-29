@@ -895,6 +895,8 @@
     <string name="help_translate">Help translate</string>
     <string name="licenses">Open source licenses</string>
     <string name="privacy_policy">Privacy policy</string>
+    <string name="report_issue">Report a problem</string>
+    <string name="suggest_improvement">Suggest an improvement</string>
     <string name="check_for_updates">Check for updates</string>
 
     <!-- ACRA -->

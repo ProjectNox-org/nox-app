@@ -298,7 +298,7 @@ fun WebViewScreenContent(
                                     .clip(MaterialTheme.shapes.small)
                                     .clickable {
                                         uriHandler.openUri(
-                                            "https://kiritsuguxs.github.io/yomotsu/help.html#cloudflare",
+                                            "https://github.com/ProjectNox-org/nox-app#readme",
                                         )
                                     },
                             )
