@@ -28,6 +28,8 @@ import uy.kohesive.injekt.api.get
 class CastProxyServerService : Service() {
 
     private var server: CastProxyServer? = null
+    private var lastAddress: String? = null
+    private var lastPort: Int? = null
 
     private val networkHelper: NetworkHelper = Injekt.get()
     private val playerPreferences: PlayerPreferences = Injekt.get()
@@ -45,18 +47,22 @@ class CastProxyServerService : Service() {
             return START_NOT_STICKY
         }
 
-        if (server?.isAlive == true && isRunning.value) return START_STICKY
-
         val address = intent?.getStringExtra(EXTRA_ADDRESS) ?: run {
             stopSelf()
             return START_NOT_STICKY
         }
+        val port = playerPreferences.castProxyPort().get()
+
+        if (server?.isAlive == true && isRunning.value && lastAddress == address && lastPort == port) {
+            return START_STICKY
+        }
+
+        _isRunning.update { false }
 
         try {
             server?.stop()
         } catch (_: Exception) {}
 
-        val port = playerPreferences.castProxyPort().get()
         val token = sessionToken.ifBlank {
             java.util.UUID.randomUUID().toString().also { sessionToken = it }
         }
@@ -72,9 +78,13 @@ class CastProxyServerService : Service() {
 
         try {
             server?.start()
+            lastAddress = address
+            lastPort = port
             logcat(LogPriority.INFO) { "Cast proxy server started on $address:$port" }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to start cast server on port $port" }
+            lastAddress = null
+            lastPort = null
             _isRunning.update { false }
             stopSelf()
             return START_NOT_STICKY
@@ -138,6 +148,8 @@ class CastProxyServerService : Service() {
         _isRunning.update { _ -> false }
         allowedLocalMedia.clear()
         sessionToken = ""
+        lastAddress = null
+        lastPort = null
         try {
             server?.stop()
         } catch (e: Exception) {
