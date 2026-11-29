@@ -41,8 +41,13 @@ object EdgeTtsClient {
     const val VOICE_ANTONIO = "pt-BR-AntonioNeural"
 
     fun generateSecMsGec(): String {
-        val nowSec = System.currentTimeMillis() / 1000L
-        val roundedSeconds = nowSec + WIN_EPOCH - ((nowSec + WIN_EPOCH) % 300L)
+        return generateSecMsGec(System.currentTimeMillis() / 1000L)
+    }
+
+    // Port of the Edge TTS v2 token algorithm from rany2/edge-tts (LGPL-3.0).
+    internal fun generateSecMsGec(unixTimestampSeconds: Long): String {
+        val windowsSeconds = unixTimestampSeconds + WIN_EPOCH
+        val roundedSeconds = windowsSeconds - (windowsSeconds % 300L)
         val fileTimeTicks = roundedSeconds * 10_000_000L
         val suffix = "$fileTimeTicks$TRUSTED_CLIENT_TOKEN".toByteArray(Charsets.US_ASCII)
         val data = GEC_PREFIX.toByteArray(Charsets.US_ASCII) + suffix
