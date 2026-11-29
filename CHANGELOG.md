@@ -3,6 +3,48 @@
 Este arquivo contém somente as mudanças importantes para quem usa o aplicativo.
 O workflow de lançamento lê automaticamente a seção correspondente à versão publicada.
 
+## 0.2.10
+
+🇧🇷 **Português (Brasil)**
+
+### 🛠️ Correções
+- Obras mescladas não somem mais: reparo de grupos não apaga grupo válido de 1 membro, capítulos fora do stitch são mantidos e o tipo do grupo vem do banco.
+- Busca e dedupe de obras mescladas acontecem por grupo; filtro de tracker não esconde mais o grupo inteiro.
+- Backups: restore de categorias antes das obras, poda de backups antigos só após validar e aviso de tracker desconhecido.
+- AniList usa o tipo ANIME/MANGA correto no bind/refresh.
+- Novels: download atômico em `.tmp` e fila persistente no WorkManager.
+- Downloads de mangá limpam diretórios `_tmp` órfãos.
+- Migração 15 com índices e queries SQL fora da thread de UI.
+- Importação de backup JSON além de ProtoBuf.
+
+### ✨ Novidades
+- Tipo de mídia persistido por obra (migração 16): biblioteca e downloads continuam corretos após remover uma extensão.
+- Atualizações v2: filtro por fonte, badge NOVO, marcar tudo lido, ação rápida, resumo com botão atualizar, skeleton e estado vazio com ação.
+- Solverr: teste de conexão e opt-out por fonte.
+- Biblioteca em lista única e agrupamento dinâmico.
+- APK arm64 ~61 MB (módulos PaddleOCR/DBNet removidos).
+
+---
+
+🇺🇸 **English**
+
+### 🛠️ Fixes
+- Merged series no longer disappear: repair keeps valid one-member groups, chapters outside the stitch are kept, and the group type comes from the database.
+- Search/dedupe now run per group; tracker filters no longer hide the whole group.
+- Backups: categories restore before entries, old backups are pruned only after validation, unknown trackers are reported.
+- AniList uses the correct ANIME/MANGA type on bind/refresh.
+- Novels: atomic `.tmp` downloads and a persistent WorkManager queue.
+- Manga downloads clean orphan `_tmp` directories.
+- Migration 15 adds hot-path indices and SQL flows leave the UI thread.
+- JSON backup import in addition to ProtoBuf.
+
+### ✨ Features
+- Per-entry media type persistence (migration 16): library and downloads stay correct after an extension is removed.
+- Updates v2: source filter, NEW badge, mark all read, quick action, summary with refresh, skeleton and empty-state action.
+- Solverr: connection test and per-source opt-out.
+- Single-list library and dynamic grouping.
+- arm64 APK ~61 MB (PaddleOCR/DBNet modules removed).
+
 ## 0.2.9
 
 🇧🇷 **Português (Brasil)**
