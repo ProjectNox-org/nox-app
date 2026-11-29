@@ -7,12 +7,17 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 
 class StorageManager(
     private val context: Context,
@@ -20,6 +25,14 @@ class StorageManager(
 ) {
 
     private val scope = CoroutineScope(Dispatchers.IO)
+
+    private val _storageState = MutableStateFlow(StorageState.OK)
+
+    /**
+     * Typed state of the configured storage root. [StorageState.PERMISSION_LOST] means the SAF
+     * grant was revoked (or the root isn't writable anymore) and writes must not be attempted.
+     */
+    val storageState: StateFlow<StorageState> = _storageState.asStateFlow()
 
     private var baseDir: UniFile? = getBaseDir(storagePreferences.baseStorageDirectory.get())
     private val migrationLock = Any()
@@ -112,8 +125,45 @@ class StorageManager(
     }
 
     private fun getBaseDir(uri: String): UniFile? {
-        return UniFile.fromUri(context, uri.toUri())
-            .takeIf { it?.exists() == true }
+        if (uri.isBlank()) {
+            _storageState.value = StorageState.NOT_AVAILABLE
+            return null
+        }
+
+        val dir = UniFile.fromUri(context, uri.toUri())
+        if (dir == null || !dir.exists()) {
+            _storageState.value = StorageState.NOT_AVAILABLE
+            return null
+        }
+
+        // A revoked (or never persisted) SAF grant still passes exists(), and every later write
+        // then fails silently, so surface it as a typed state instead of handing out a broken root.
+        if (!hasPersistedWriteAccess(uri) || !dir.canWrite()) {
+            logcat(LogPriority.WARN) { "Storage permission lost for $uri" }
+            _storageState.value = StorageState.PERMISSION_LOST
+            return null
+        }
+
+        _storageState.value = StorageState.OK
+        return dir
+    }
+
+    /**
+     * Returns true if the persisted read/write grant of a `content://` storage root is still there.
+     * Plain filesystem paths don't need a grant.
+     */
+    private fun hasPersistedWriteAccess(uri: String): Boolean {
+        if (!uri.startsWith("content://")) return true
+
+        return runCatching {
+            val target = uri.toUri()
+            context.contentResolver.persistedUriPermissions.any { permission ->
+                permission.isReadPermission &&
+                    permission.isWritePermission &&
+                    (permission.uri == target ||
+                        permission.uri.toString().trimEnd('/') == uri.trimEnd('/'))
+            }
+        }.getOrDefault(false)
     }
 
     fun getAutomaticBackupsDirectory(): UniFile? {
@@ -185,3 +235,17 @@ private const val SCRIPTS_PATH = "scripts"
 private const val SCRIPTS_OPTS_PATH = "script-opts"
 private const val SHADERS_PATH = "shaders"
 private const val FONTS_PATH = "fonts"
+
+/**
+ * State of the configured storage root, exposed so the app can tell a missing folder apart from a
+ * revoked SAF grant instead of silently failing on every write.
+ */
+enum class StorageState {
+    OK,
+
+    /** The persisted read/write grant is gone or the root is not writable anymore. */
+    PERMISSION_LOST,
+
+    /** No usable storage directory is configured (empty preference or missing folder). */
+    NOT_AVAILABLE,
+}

@@ -69,6 +69,9 @@ class DownloadManager(
      * Tells the downloader to begin downloads.
      */
     fun startDownloads() {
+        // Resuming from any queue clears the shared pause state.
+        DownloadPauseState.setPaused(context, false)
+
         if (downloader.isRunning) return
 
         if (DownloadJob.isRunning(context)) {
@@ -82,6 +85,7 @@ class DownloadManager(
      * Tells the downloader to pause downloads.
      */
     fun pauseDownloads() {
+        DownloadPauseState.setPaused(context, true)
         downloader.pause()
         downloader.stop()
     }
@@ -239,22 +243,33 @@ class DownloadManager(
      */
     fun deleteChapters(chapters: List<Chapter>, manga: Manga, source: Source) {
         launchIO {
-            val filteredChapters = getChaptersToDelete(chapters, manga)
-            if (filteredChapters.isEmpty()) {
-                return@launchIO
-            }
-
-            removeFromDownloadQueue(filteredChapters)
-
-            val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
-            chapterDirs.forEach { it.delete() }
-            cache.removeChapters(filteredChapters, manga)
-
-            // Delete manga directory if empty
-            if (mangaDir?.listFiles()?.isEmpty() == true) {
-                deleteManga(manga, source, removeQueued = false)
-            }
+            deleteChaptersNow(chapters, manga, source)
         }
+    }
+
+    /**
+     * Deletes the given chapters right away.
+     *
+     * @return true if every chapter directory was actually removed.
+     */
+    private suspend fun deleteChaptersNow(chapters: List<Chapter>, manga: Manga, source: Source): Boolean {
+        val filteredChapters = getChaptersToDelete(chapters, manga)
+        if (filteredChapters.isEmpty()) {
+            return true
+        }
+
+        removeFromDownloadQueue(filteredChapters)
+
+        val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
+        val deletedAll = chapterDirs.map { it.delete() }.all { it }
+        cache.removeChapters(filteredChapters, manga)
+
+        // Delete manga directory if empty
+        if (mangaDir?.listFiles()?.isEmpty() == true) {
+            deleteManga(manga, source, removeQueued = false)
+        }
+
+        return deletedAll
     }
 
     /**
@@ -313,9 +328,16 @@ class DownloadManager(
      */
     fun deletePendingChapters() {
         val pendingChapters = pendingDeleter.getPendingChapters()
-        for ((manga, chapters) in pendingChapters) {
-            val source = sourceManager.get(manga.source) ?: continue
-            deleteChapters(chapters, manga, source)
+        launchIO {
+            for ((manga, chapters) in pendingChapters) {
+                val source = sourceManager.get(manga.source) ?: continue
+                if (deleteChaptersNow(chapters, manga, source)) {
+                    // Only forget the request once the files are gone, so a crash retries it.
+                    pendingDeleter.removeEntry(manga)
+                } else {
+                    logcat(LogPriority.WARN) { "Failed to delete all pending chapters of ${manga.title}" }
+                }
+            }
         }
     }
 

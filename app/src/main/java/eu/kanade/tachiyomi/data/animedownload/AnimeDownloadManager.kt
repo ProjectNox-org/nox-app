@@ -4,6 +4,7 @@ import android.content.Context
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.animedownload.model.AnimeDownload
+import eu.kanade.tachiyomi.data.download.DownloadPauseState
 import eu.kanade.tachiyomi.source.Source
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
@@ -76,6 +77,9 @@ class AnimeDownloadManager(
      * Tells the downloader to begin downloads.
      */
     fun startDownloads() {
+        // Resuming from any queue clears the shared pause state.
+        DownloadPauseState.setPaused(context, false)
+
         if (downloader.isRunning) return
 
         if (AnimeDownloadJob.isRunning(context)) {
@@ -89,6 +93,7 @@ class AnimeDownloadManager(
      * Tells the downloader to pause downloads.
      */
     fun pauseDownloads() {
+        DownloadPauseState.setPaused(context, true)
         downloader.pause()
         downloader.stop()
     }
@@ -296,28 +301,44 @@ class AnimeDownloadManager(
         // KMK <--
     ) {
         launchIO {
-            val filteredChapters = getChaptersToDelete(
-                chapters,
-                manga,
-                // KMK -->
-                ignoreCategoryExclusion,
-                // KMK <--
-            )
-            if (filteredChapters.isEmpty()) {
-                return@launchIO
-            }
-
-            removeFromDownloadQueue(filteredChapters)
-
-            val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
-            chapterDirs.forEach { it.delete() }
-            cache.removeChapters(filteredChapters, manga)
-
-            // Delete manga directory if empty
-            if (mangaDir?.listFiles()?.isEmpty() == true) {
-                deleteManga(manga, source, removeQueued = false)
-            }
+            deleteChaptersNow(chapters, manga, source, ignoreCategoryExclusion)
         }
+    }
+
+    /**
+     * Deletes the given episodes right away.
+     *
+     * @return true if every episode directory was actually removed.
+     */
+    private suspend fun deleteChaptersNow(
+        chapters: List<Chapter>,
+        manga: Manga,
+        source: Source,
+        ignoreCategoryExclusion: Boolean,
+    ): Boolean {
+        val filteredChapters = getChaptersToDelete(
+            chapters,
+            manga,
+            // KMK -->
+            ignoreCategoryExclusion,
+            // KMK <--
+        )
+        if (filteredChapters.isEmpty()) {
+            return true
+        }
+
+        removeFromDownloadQueue(filteredChapters)
+
+        val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
+        val deletedAll = chapterDirs.map { it.delete() }.all { it }
+        cache.removeChapters(filteredChapters, manga)
+
+        // Delete manga directory if empty
+        if (mangaDir?.listFiles()?.isEmpty() == true) {
+            deleteManga(manga, source, removeQueued = false)
+        }
+
+        return deletedAll
     }
 
     /**
@@ -450,9 +471,16 @@ class AnimeDownloadManager(
      */
     fun deletePendingEpisodes() {
         val pendingChapters = pendingDeleter.getPendingChapters()
-        for ((manga, chapters) in pendingChapters) {
-            val source = sourceManager.get(manga.source) ?: continue
-            deleteChapters(chapters, manga, source)
+        launchIO {
+            for ((manga, chapters) in pendingChapters) {
+                val source = sourceManager.get(manga.source) ?: continue
+                if (deleteChaptersNow(chapters, manga, source, ignoreCategoryExclusion = false)) {
+                    // Only forget the request once the files are gone, so a crash retries it.
+                    pendingDeleter.removeEntry(manga)
+                } else {
+                    logcat(LogPriority.WARN) { "Failed to delete all pending episodes of ${manga.title}" }
+                }
+            }
         }
     }
 
