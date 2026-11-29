@@ -173,7 +173,18 @@ class DbnetPostprocessorTest {
         val db = grid()
         fill(db, 32, 10..14, 10..14)
         for (value in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, -.01f, 1.01f)) {
-            assertTrue(runWithMask(db, 32, 32, 2, 2, 2, 1, floatArrayOf(0f, 0f, 0f, value), DbnetResizePlan.create(32, 32)) is DetectionResult.Failure)
+            assertTrue(
+                runWithMask(
+                    db, 32, 32, 2, 2, 2, 1,
+                    floatArrayOf(
+                        0f,
+                        0f,
+                        0f,
+                        value,
+                    ),
+                    DbnetResizePlan.create(32, 32),
+                ) is DetectionResult.Failure,
+            )
         }
     }
 

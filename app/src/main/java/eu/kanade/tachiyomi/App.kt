@@ -26,6 +26,7 @@ import coil3.util.DebugLogger
 import dev.mihon.injekt.patchInjekt
 import eu.kanade.domain.DomainModule
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.setAppCompatDelegateThemeMode
 import eu.kanade.tachiyomi.core.security.PrivacyPreferences
@@ -37,6 +38,7 @@ import eu.kanade.tachiyomi.data.coil.MangaCoverKeyer
 import eu.kanade.tachiyomi.data.coil.MangaKeyer
 import eu.kanade.tachiyomi.data.coil.TachiyomiImageDecoder
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.di.AppModule
 import eu.kanade.tachiyomi.di.PreferenceModule
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -48,15 +50,18 @@ import eu.kanade.tachiyomi.util.system.WebViewUtil
 import eu.kanade.tachiyomi.util.system.animatorDurationScale
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.notify
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
 import logcat.LogcatLogger
 import mihon.core.migration.Migrator
 import mihon.core.migration.migrations.migrations
 import mihon.telemetry.TelemetryConfig
+import okio.Path.Companion.toOkioPath
 import org.conscrypt.Conscrypt
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
@@ -190,6 +195,14 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         WidgetManager(Injekt.get(), Injekt.get()).apply { init(scope) }
 
         initializeMigrator()
+
+        val syncPreferences = Injekt.get<SyncPreferences>()
+        if (syncPreferences.isEnabled() && syncPreferences.syncOnAppStart().get()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                Migrator.await()
+                SyncManager(this@App).syncData()
+            }
+        }
     }
 
     private fun initializeMigrator() {
@@ -236,6 +249,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                     .maxSizePercent(context, if (isLowRam) 0.15 else 0.22)
                     .build(),
             )
+
+            // Covers are the bulk of the browsing traffic; keep them on disk so a cold start and
+            // scrolling do not refetch everything.
+            diskCache {
+                coil3.disk.DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache").toOkioPath())
+                    .maxSizeBytes(if (isLowRam) 128L * 1024 * 1024 else 256L * 1024 * 1024)
+                    .build()
+            }
 
             val crossfadeMs = if (isLowRam) 0 else (150 * this@App.animatorDurationScale).toInt()
             crossfade(crossfadeMs)

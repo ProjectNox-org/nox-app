@@ -42,16 +42,24 @@ fun TranslationBlock.resolvedCleanupPatches(pageWidth: Float, pageHeight: Float)
     val sources = sourceRegions.ifEmpty { listOf(sourceRegion()) }
     return sources.mapIndexed { index, source ->
         val measured = sourceCleanupRegions.takeIf { it.size == sources.size }?.get(index)
-        val region = (measured ?: if (sourceRegions.isEmpty()) {
-            cleanupRegion ?: defaultCleanupRegion(pageWidth, pageHeight)
-        } else {
-            // Re-analysis may replace the paragraph's enclosing cleanupRegion.
-            // Erase each original footprint, never the blank space between them.
-            copy(x = source.x, y = source.y, width = source.width, height = source.height)
-                .defaultCleanupRegion(pageWidth, pageHeight)
-        }).clamped(pageWidth, pageHeight)
-        val horizontalPadding = minOf(source.x - region.x, region.x + region.width - source.x - source.width).coerceAtLeast(0f)
-        val verticalPadding = minOf(source.y - region.y, region.y + region.height - source.y - source.height).coerceAtLeast(0f)
+        val region = (
+            measured ?: if (sourceRegions.isEmpty()) {
+                cleanupRegion ?: defaultCleanupRegion(pageWidth, pageHeight)
+            } else {
+                // Re-analysis may replace the paragraph's enclosing cleanupRegion.
+                // Erase each original footprint, never the blank space between them.
+                copy(x = source.x, y = source.y, width = source.width, height = source.height)
+                    .defaultCleanupRegion(pageWidth, pageHeight)
+            }
+            ).clamped(pageWidth, pageHeight)
+        val horizontalPadding = minOf(
+            source.x - region.x,
+            region.x + region.width - source.x - source.width,
+        ).coerceAtLeast(0f)
+        val verticalPadding = minOf(
+            source.y - region.y,
+            region.y + region.height - source.y - source.height,
+        ).coerceAtLeast(0f)
         // Largest round-corner radius whose arc still covers every source corner.
         val coveringRadius = horizontalPadding + verticalPadding + sqrt(2f * horizontalPadding * verticalPadding)
         val safeRadius = if (coveringRadius.isFinite()) coveringRadius else 0f

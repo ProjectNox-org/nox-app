@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -26,7 +27,6 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel.Event
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import mihon.feature.upcoming.UpcomingScreen
@@ -87,9 +87,17 @@ data object UpdatesTab : Tab {
                         val source = manga?.let { m -> Injekt.get<SourceManager>().get(m.source) }
                         when (source) {
                             is eu.kanade.tachiyomi.animesource.AnimeSource ->
-                                eu.kanade.tachiyomi.ui.player.PlayerActivity.newIntent(context, it.update.mangaId, it.update.chapterId)
+                                eu.kanade.tachiyomi.ui.player.PlayerActivity.newIntent(
+                                    context,
+                                    it.update.mangaId,
+                                    it.update.chapterId,
+                                )
                             is eu.kanade.tachiyomi.source.INovelSource ->
-                                eu.kanade.tachiyomi.ui.reader.NovelReaderActivity.newIntent(context, it.update.mangaId, it.update.chapterId)
+                                eu.kanade.tachiyomi.ui.reader.NovelReaderActivity.newIntent(
+                                    context,
+                                    it.update.mangaId,
+                                    it.update.chapterId,
+                                )
                             else ->
                                 ReaderActivity.newIntent(context, it.update.mangaId, it.update.chapterId)
                         }
@@ -110,7 +118,8 @@ data object UpdatesTab : Tab {
                 val isAnime = dialog.toDelete.isNotEmpty() && dialog.toDelete.all {
                     try {
                         val source = Injekt.get<SourceManager>().get(it.update.sourceId)
-                        source is eu.kanade.tachiyomi.animesource.AnimeSource || source?.javaClass?.name?.contains("anime", ignoreCase = true) == true
+                        source is eu.kanade.tachiyomi.animesource.AnimeSource ||
+                            source?.javaClass?.name?.contains("anime", ignoreCase = true) == true
                     } catch (e: Throwable) {
                         false
                     }

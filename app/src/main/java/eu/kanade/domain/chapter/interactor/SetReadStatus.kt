@@ -1,6 +1,7 @@
 package eu.kanade.domain.chapter.interactor
 
 import eu.kanade.domain.download.interactor.DeleteDownload
+import eu.kanade.domain.sync.SyncScheduler
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withNonCancellableContext
 import tachiyomi.core.common.util.system.logcat
@@ -10,12 +11,20 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.merge.MergeGroupRepository
+import tachiyomi.domain.merge.MergedChapterUnitRepository
+import tachiyomi.domain.merge.model.ContentType
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 class SetReadStatus(
     private val downloadPreferences: DownloadPreferences,
     private val deleteDownload: DeleteDownload,
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
+    private val syncScheduler: SyncScheduler = Injekt.get(),
+    private val mergeGroupRepository: MergeGroupRepository = Injekt.get(),
+    private val mergedChapterUnitRepository: MergedChapterUnitRepository = Injekt.get(),
 ) {
 
     private val mapper = { chapter: Chapter, read: Boolean ->
@@ -46,6 +55,14 @@ class SetReadStatus(
             return@withNonCancellableContext Result.InternalError(e)
         }
 
+        if (read) {
+            // Every read path funnels through here; the scheduler debounces and only syncs when the
+            // user enabled it.
+            syncScheduler.onChapterRead()
+            runCatching { propagateReadToGroupCopies(chaptersToUpdate) }
+                .onFailure { logcat(LogPriority.WARN, it) { "Merged read propagation failed" } }
+        }
+
         if (read && downloadPreferences.removeAfterMarkedAsRead.get()) {
             chaptersToUpdate
                 .groupBy { it.mangaId }
@@ -58,6 +75,38 @@ class SetReadStatus(
         }
 
         Result.Success
+    }
+
+    /**
+     * A merged entry keeps one chapter per source for the same unit. Reading the copy of source A
+     * must mark the copies in the other sources, otherwise switching source shows them as unread.
+     */
+    private suspend fun propagateReadToGroupCopies(chapters: List<Chapter>) {
+        if (chapters.isEmpty()) return
+
+        val memberships = buildMap<Long, Pair<ContentType, Long>> {
+            ContentType.entries.filter { it != ContentType.ALL }.forEach { type ->
+                mergeGroupRepository.getAllMemberships(type).forEach { (entryId, groupId) ->
+                    put(entryId, type to groupId)
+                }
+            }
+        }
+        if (memberships.isEmpty()) return
+
+        chapters.groupBy { memberships[it.mangaId] }.forEach { (group, copies) ->
+            if (group == null) return@forEach
+            val (type, groupId) = group
+            val chapterIds = copies.mapTo(HashSet()) { it.id }
+            val stitch = mergedChapterUnitRepository.getStitch(type, groupId)
+            val units = stitch.filter { it.chapterId in chapterIds }.mapNotNull { it.unit }.toSet()
+            if (units.isEmpty()) return@forEach
+
+            val siblings = stitch.filter { it.unit in units && it.chapterId !in chapterIds }
+            if (siblings.isEmpty()) return@forEach
+            chapterRepository.updateAll(
+                siblings.map { ChapterUpdate(read = true, lastPageRead = null, id = it.chapterId) },
+            )
+        }
     }
 
     suspend fun await(mangaId: Long, read: Boolean): Result = withNonCancellableContext {

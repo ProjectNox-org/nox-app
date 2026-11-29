@@ -29,8 +29,10 @@ class DbnetMask(
             packedBytes.contentEquals(other.packedBytes)
 
     override fun hashCode(): Int =
-        (((((width * 31 + height) * 31 + inputWidth) * 31 + inputHeight) * 31 + ratio.hashCode()) * 31 +
-            packedBytes.contentHashCode())
+        (
+            ((((width * 31 + height) * 31 + inputWidth) * 31 + inputHeight) * 31 + ratio.hashCode()) * 31 +
+                packedBytes.contentHashCode()
+            )
 
     override fun toString(): String =
         "DbnetMask(width=$width, height=$height, inputWidth=$inputWidth, inputHeight=$inputHeight, ratio=$ratio, bytes=${packedBytes.size})"

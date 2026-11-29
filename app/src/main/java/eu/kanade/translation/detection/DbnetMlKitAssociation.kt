@@ -160,7 +160,9 @@ object DbnetMlKitAssociation {
     private fun validatePoint(point: DetectionPoint, width: Int, height: Int) {
         if (!point.x.isFinite() || !point.y.isFinite() ||
             point.x < 0f || point.y < 0f || point.x > width || point.y > height
-        ) fail("DBNet geometry is outside the original page")
+        ) {
+            fail("DBNet geometry is outside the original page")
+        }
     }
 
     private fun validateBounds(bounds: DbnetGroupBounds, width: Int, height: Int) {
@@ -168,19 +170,28 @@ object DbnetMlKitAssociation {
         if (values.any { !it.isFinite() } || bounds.left < 0f || bounds.top < 0f ||
             bounds.right > width || bounds.bottom > height ||
             bounds.right <= bounds.left || bounds.bottom <= bounds.top
-        ) fail("DBNet group bounds are invalid")
+        ) {
+            fail("DBNet group bounds are invalid")
+        }
     }
 
     private fun validateBlock(block: OcrTextBlock, width: Int, height: Int) {
         if (block.text.isBlank()) fail("ML Kit text is blank")
         val values = listOf(
-            block.x, block.y, block.width, block.height,
-            block.symbolWidth, block.symbolHeight, block.angle,
+            block.x,
+            block.y,
+            block.width,
+            block.height,
+            block.symbolWidth,
+            block.symbolHeight,
+            block.angle,
         )
         if (values.any { !it.isFinite() } || block.width <= 0f || block.height <= 0f ||
             block.symbolWidth <= 0f || block.symbolHeight <= 0f ||
             block.x < 0f || block.y < 0f || block.x + block.width > width || block.y + block.height > height
-        ) fail("ML Kit block geometry is invalid")
+        ) {
+            fail("ML Kit block geometry is invalid")
+        }
         if (block.confidence?.let { !it.isFinite() || it !in 0f..1f } == true) {
             fail("ML Kit confidence is invalid")
         }
@@ -346,7 +357,9 @@ object DbnetMlKitAssociation {
             val second = polygon[previous]
             if ((first.y > point.y) != (second.y > point.y) &&
                 point.x < (second.x - first.x) * (point.y - first.y) / (second.y - first.y) + first.x
-            ) inside = !inside
+            ) {
+                inside = !inside
+            }
             previous = current
         }
         return inside

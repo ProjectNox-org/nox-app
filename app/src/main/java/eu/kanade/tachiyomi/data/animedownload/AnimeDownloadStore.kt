@@ -2,8 +2,8 @@ package eu.kanade.tachiyomi.data.animedownload
 
 import android.content.Context
 import androidx.core.content.edit
-import eu.kanade.tachiyomi.data.animedownload.model.AnimeDownload
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.data.animedownload.model.AnimeDownload
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -103,7 +103,9 @@ class AnimeDownloadStore(
                 val manga = cachedManga.getOrPut(mangaId) {
                     runBlocking { getManga.await(mangaId) }
                 } ?: continue
-                val source = (sourceManager.get(manga.source) ?: sourceManager.getOrStub(manga.source)) as? AnimeHttpSource ?: continue
+                val source =
+                    (sourceManager.get(manga.source) ?: sourceManager.getOrStub(manga.source)) as? AnimeHttpSource
+                        ?: continue
                 val chapter = runBlocking { getChapter.await(chapterId) } ?: continue
                 downloads.add(AnimeDownload(source, manga, chapter))
             }

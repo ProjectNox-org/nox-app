@@ -15,7 +15,6 @@ import eu.kanade.translation.translator.TextTranslators
 import eu.kanade.translation.translator.TranslationFallbackEngine
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableMap
-import tachiyomi.core.common.preference.Preference as PreferenceData
 import tachiyomi.domain.translation.TranslationLlmProvider
 import tachiyomi.domain.translation.TranslationPreferences
 import tachiyomi.i18n.at.ATMR
@@ -23,6 +22,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.core.common.preference.Preference as PreferenceData
 
 internal enum class TranslationEngineSetting {
     LLM_API_KEY,
@@ -95,7 +95,6 @@ object SettingsTranslationScreen : SearchableSettings {
                 translationPreferences = translationPreferences,
                 onLlmModelPicker = { provider, pref -> llmModelPickerTarget = provider to pref },
             ),
-            getOcrEngineGroup(translationPreferences),
             getTranslatioAdvancedGroup(translationPreferences),
         )
     }
@@ -180,25 +179,9 @@ object SettingsTranslationScreen : SearchableSettings {
     ): Preference.PreferenceGroup {
         return Preference.PreferenceGroup(
             title = stringResource(ATMR.strings.pref_group_ocr),
-            preferenceItems = persistentListOf(
-                Preference.PreferenceItem.ListPreference(
-                    preference = translationPreferences.ocrEngine(),
-                    title = stringResource(ATMR.strings.pref_ocr_engine),
-                    entries = OcrEngineType.entries
-                        .associate { it.preferenceValue to getOcrEngineLabel(it) }
-                        .toImmutableMap(),
-                ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = translationPreferences.dbnetExperimental(),
-                    title = stringResource(ATMR.strings.pref_ocr_dbnet),
-                    subtitle = stringResource(ATMR.strings.pref_ocr_dbnet_summary),
-                ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = translationPreferences.inpainterAot(),
-                    title = stringResource(ATMR.strings.pref_inpainter_aot),
-                    subtitle = stringResource(ATMR.strings.pref_inpainter_aot_summary),
-                ),
-            ),
+            // The PaddleOCR/DBNet engine (and its ~100 MB native payload) is not shipped in Nox;
+            // translation always uses ML Kit.
+            preferenceItems = persistentListOf(),
         )
     }
 

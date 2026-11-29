@@ -27,28 +27,28 @@ import eu.kanade.domain.track.interactor.RefreshTracks
 import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.model.AutoTrackState
 import eu.kanade.domain.track.service.TrackPreferences
+import eu.kanade.presentation.components.ManageMergeSourceRow
+import eu.kanade.presentation.details.EntryMergeGroupHost
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterTranslationAction
 import eu.kanade.presentation.util.formattedMessage
+import eu.kanade.tachiyomi.data.animedownload.AnimeDownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
 import eu.kanade.tachiyomi.util.system.toast
-import eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager
-import eu.kanade.tachiyomi.data.animedownload.AnimeDownloadManager
 import eu.kanade.translation.TranslationCandidatePolicy
 import eu.kanade.translation.TranslationManager
 import eu.kanade.translation.TranslationRequestOrigin
 import eu.kanade.translation.model.Translation
-import eu.kanade.presentation.components.ManageMergeSourceRow
-import eu.kanade.presentation.details.EntryMergeGroupHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
@@ -180,8 +180,20 @@ class MangaViewModel(
         if (ids.size <= 1) return emptyList()
         return ids.map { id ->
             val m = getManga.await(id)
-            val srcName = if (m != null) sourceManager.getOrStub(m.source).name else "Source $id"
-            ManageMergeSourceRow(id = id, sourceName = srcName)
+            val src = m?.let { sourceManager.getOrStub(it.source) }
+            ManageMergeSourceRow(
+                id = id,
+                sourceName = src?.name ?: "Source $id",
+                source = src?.let {
+                    tachiyomi.domain.source.model.Source(
+                        id = it.id,
+                        lang = it.lang,
+                        name = it.name,
+                        supportsLatest = false,
+                        isStub = it is tachiyomi.domain.source.model.StubSource,
+                    )
+                },
+            )
         }
     }
 
@@ -250,6 +262,9 @@ class MangaViewModel(
 
     init {
         mergeGroup.observe(viewModelScope)
+        // Read the group once after the collectors start; a merge committed right before opening
+        // the screen could otherwise be missed by the membership flow.
+        viewModelScope.launchIO { mergeGroup.refresh(mangaId) }
 
         viewModelScope.launchIO {
             combine(
@@ -554,14 +569,14 @@ class MangaViewModel(
                 }
             } else {
                 // Add to library
-                // First, check if duplicate exists if callback is provided
-                if (checkDuplicate) {
-                    val duplicates = getDuplicateLibraryManga(manga)
+                val duplicates = if (checkDuplicate) getDuplicateLibraryManga(manga) else emptyList()
 
-                    if (duplicates.isNotEmpty()) {
-                        updateSuccessState { it.copy(dialog = Dialog.DuplicateManga(manga, duplicates)) }
-                        return@launchIO
-                    }
+                // With "auto merge same title" enabled the duplicate is folded into the existing
+                // series; otherwise ask what to do.
+                val autoMerge = duplicates.isNotEmpty() && mergeManager.suggestGroupingOnAdd
+                if (duplicates.isNotEmpty() && !autoMerge) {
+                    updateSuccessState { it.copy(dialog = Dialog.DuplicateManga(manga, duplicates)) }
+                    return@launchIO
                 }
 
                 // Now check if user previously set categories, when available
@@ -589,6 +604,10 @@ class MangaViewModel(
 
                 // Finally match with enhanced tracking when available
                 addTracks.bindEnhancedTrackers(manga, state.source)
+
+                if (autoMerge) {
+                    mergeManager.merge(listOf(manga.id) + duplicates.map { it.manga.id })
+                }
             }
         }
     }
@@ -645,7 +664,12 @@ class MangaViewModel(
         return hasDownloadsFor(state.manga, state.source)
     }
 
-    private fun hasDownloadsFor(targetManga: Manga, targetSource: Source = sourceManager.getOrStub(targetManga.source)): Boolean {
+    private fun hasDownloadsFor(
+        targetManga: Manga,
+        targetSource: Source = sourceManager.getOrStub(
+            targetManga.source,
+        ),
+    ): Boolean {
         if (targetSource is eu.kanade.tachiyomi.animesource.AnimeSource || isAnime) {
             return animeDownloadManager.getDownloadCount(targetManga) > 0
         }
@@ -660,7 +684,12 @@ class MangaViewModel(
         deleteDownloadsFor(state.manga, state.source)
     }
 
-    private fun deleteDownloadsFor(targetManga: Manga, targetSource: Source = sourceManager.getOrStub(targetManga.source)) {
+    private fun deleteDownloadsFor(
+        targetManga: Manga,
+        targetSource: Source = sourceManager.getOrStub(
+            targetManga.source,
+        ),
+    ) {
         if (targetSource is eu.kanade.tachiyomi.animesource.AnimeSource || isAnime) {
             animeDownloadManager.deleteManga(targetManga, targetSource)
         } else {
@@ -680,8 +709,13 @@ class MangaViewModel(
                 if (source == null) return@filter true
                 val type = category.mediaType
                 when {
-                    source is eu.kanade.tachiyomi.animesource.AnimeSource -> type == tachiyomi.domain.category.model.Category.MediaType.ANIME
-                    source is eu.kanade.tachiyomi.novelsource.NovelSource || source is eu.kanade.tachiyomi.source.INovelSource -> type == tachiyomi.domain.category.model.Category.MediaType.NOVEL
+                    source is eu.kanade.tachiyomi.animesource.AnimeSource ->
+                        type ==
+                            tachiyomi.domain.category.model.Category.MediaType.ANIME
+                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                        source is eu.kanade.tachiyomi.source.INovelSource ->
+                        type ==
+                            tachiyomi.domain.category.model.Category.MediaType.NOVEL
                     else -> type == tachiyomi.domain.category.model.Category.MediaType.MANGA
                 }
             }
@@ -833,8 +867,13 @@ class MangaViewModel(
 
             val newChapters = successState.chapters.toMutableList().apply {
                 val item = removeAt(modifiedIndex)
-                    // We map AnimeDownload.State to Download.State 
-                    .copy(downloadState = eu.kanade.tachiyomi.data.download.model.Download.State.valueOf(download.status.name), downloadProgress = download.progress)
+                    // We map AnimeDownload.State to Download.State
+                    .copy(
+                        downloadState = eu.kanade.tachiyomi.data.download.model.Download.State.valueOf(
+                            download.status.name,
+                        ),
+                        downloadProgress = download.progress,
+                    )
                 add(modifiedIndex, item)
             }
             successState.copy(chapters = newChapters)
@@ -871,8 +910,12 @@ class MangaViewModel(
 
     private fun List<Chapter>.toChapterListItems(manga: Manga): List<ChapterList.Item> {
         val isLocal = manga.isLocal()
-        val isAnime = (source is eu.kanade.tachiyomi.animesource.AnimeSource) || (sourceManager.get(manga.source) is eu.kanade.tachiyomi.animesource.AnimeSource)
-        val isNovel = (source is eu.kanade.tachiyomi.source.INovelSource) || (sourceManager.get(manga.source) is eu.kanade.tachiyomi.source.INovelSource)
+        val isAnime =
+            (source is eu.kanade.tachiyomi.animesource.AnimeSource) ||
+                (sourceManager.get(manga.source) is eu.kanade.tachiyomi.animesource.AnimeSource)
+        val isNovel =
+            (source is eu.kanade.tachiyomi.source.INovelSource) ||
+                (sourceManager.get(manga.source) is eu.kanade.tachiyomi.source.INovelSource)
         val queuedDownloads = if (isLocal || isAnime) emptyMap() else downloadManager.getQueuedDownloadsByChapterId()
         val downloadedChapterIdsByManga = if (isLocal || isAnime || isNovel) {
             emptyMap()
@@ -887,7 +930,16 @@ class MangaViewModel(
             val activeDownload = if (!isAnime) queuedDownloads[chapter.id] else null
             val isNovelDownloaded = NovelDownloadManager.isChapterDownloaded(chapter.mangaId, chapter.id)
             val isNovelDownloading = NovelDownloadManager.isChapterDownloading(chapter.id)
-            val isAnimeDownloaded = if (isAnime) animeDownloadManager.isChapterDownloaded(chapter.name, chapter.scanlator, chapterManga.title, chapterManga.source) else false
+            val isAnimeDownloaded = if (isAnime) {
+                animeDownloadManager.isChapterDownloaded(
+                    chapter.name,
+                    chapter.scanlator,
+                    chapterManga.title,
+                    chapterManga.source,
+                )
+            } else {
+                false
+            }
             val downloaded = if (isLocal || isNovelDownloaded || isAnimeDownloaded) {
                 true
             } else if (isAnime) {
@@ -1179,7 +1231,12 @@ class MangaViewModel(
         } else if (state.source is eu.kanade.tachiyomi.animesource.AnimeSource || isAnime) {
             val activeDownload = animeDownloadManager.getQueuedDownloadOrNull(chapterId) ?: return
             animeDownloadManager.cancelQueuedDownloads(listOf(activeDownload))
-            updateAnimeDownloadState(activeDownload.apply { status = eu.kanade.tachiyomi.data.animedownload.model.AnimeDownload.State.NOT_DOWNLOADED })
+            updateAnimeDownloadState(
+                activeDownload.apply {
+                    status =
+                        eu.kanade.tachiyomi.data.animedownload.model.AnimeDownload.State.NOT_DOWNLOADED
+                },
+            )
         } else {
             val activeDownload = downloadManager.getQueuedDownloadOrNull(chapterId) ?: return
             downloadManager.cancelQueuedDownloads(listOf(activeDownload))
@@ -1215,7 +1272,9 @@ class MangaViewModel(
             }
 
             val anchorId = successState?.manga?.id ?: mangaId
-            val candidateTrackIds = if (libraryPreferences.seriesMergingEnabled.get() && mergeGroup.relatedIds.size > 1) {
+            val candidateTrackIds = if (libraryPreferences.seriesMergingEnabled.get() &&
+                mergeGroup.relatedIds.size > 1
+            ) {
                 val others = mergeGroup.relatedIds.toList().filter { it != anchorId }
                 (listOf(anchorId) + others).filter { getTracks.await(it).isNotEmpty() }
             } else {

@@ -5,9 +5,13 @@ import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import okhttp3.Cache
+import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.dnsoverhttps.DnsOverHttps
 import okhttp3.logging.HttpLoggingInterceptor
 import java.io.File
+import java.net.InetAddress
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -17,6 +21,25 @@ class NetworkHelper(
 ) {
 
     val cookieJar = AndroidCookieJar()
+
+    /**
+     * Cloudflare DoH by literal IP, used only when the configured resolver returns nothing. The
+     * bootstrap hosts are IPs, so this never needs DNS itself.
+     */
+    private val dohFallback: Dns by lazy {
+        val bootstrap = OkHttpClient.Builder()
+            .connectTimeout(10.seconds)
+            .readTimeout(10.seconds)
+            .build()
+        DnsOverHttps.Builder()
+            .client(bootstrap)
+            .url("https://1.1.1.1/dns-query".toHttpUrl())
+            .bootstrapDnsHosts(
+                InetAddress.getByName("1.1.1.1"),
+                InetAddress.getByName("1.0.0.1"),
+            )
+            .build()
+    }
 
     private val clientBuilder: OkHttpClient.Builder = run {
         val builder = OkHttpClient.Builder()
@@ -55,6 +78,10 @@ class NetworkHelper(
             PREF_DOH_SHECAN -> builder.dohShecan()
             else -> builder
         }
+
+        // Keep the configured resolver as primary and use DoH only when it fails; this fixes hosts
+        // the carrier resolver cannot answer while leaving the common path untouched.
+        builder.dns(FallbackDns(builder.build().dns, dohFallback))
     }
 
     val client = clientBuilder

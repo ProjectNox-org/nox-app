@@ -10,7 +10,10 @@ class TranslationSourceMetricsTest {
         val source = block("... An ordinary\nthree line\nparagraph.", height = 74f, symbolHeight = 2f)
         val result = source.withReliableSourceMetrics()
 
-        assertTrue(result.symHeight in 18f..25f, "Use line scale, not the 2px dot or the 74px paragraph: ${result.symHeight}")
+        assertTrue(
+            result.symHeight in 18f..25f,
+            "Use line scale, not the 2px dot or the 74px paragraph: ${result.symHeight}",
+        )
         assertTrue(result.symWidth > 4f)
         assertEquals(source.text, result.text)
         assertEquals(source.sourceRegion(), result.sourceRegion())
@@ -52,7 +55,13 @@ class TranslationSourceMetricsTest {
     }
 
     private fun block(text: String, height: Float, symbolHeight: Float) = TranslationBlock(
-        text = text, x = 100f, y = 100f, width = 120f, height = height,
-        symWidth = 2f, symHeight = symbolHeight, angle = 0f,
+        text = text,
+        x = 100f,
+        y = 100f,
+        width = 120f,
+        height = height,
+        symWidth = 2f,
+        symHeight = symbolHeight,
+        angle = 0f,
     )
 }

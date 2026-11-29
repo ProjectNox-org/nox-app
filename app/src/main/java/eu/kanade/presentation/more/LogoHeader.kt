@@ -33,7 +33,5 @@ fun LogoHeader(
                 .size(72.dp)
                 .clip(RoundedCornerShape(16.dp)),
         )
-
-
     }
 }

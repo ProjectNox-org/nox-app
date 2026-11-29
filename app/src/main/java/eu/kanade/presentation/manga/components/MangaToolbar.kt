@@ -13,17 +13,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import eu.kanade.tachiyomi.data.telegram.TelegramCloudManager
-import tachiyomi.domain.telegram.TelegramPreferences
-import kotlinx.coroutines.launch
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
+import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
@@ -32,11 +27,16 @@ import eu.kanade.presentation.components.AppBarTitle
 import eu.kanade.presentation.components.DownloadDropdownMenu
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.translation.TranslationGlossaryScreen
+import eu.kanade.tachiyomi.data.telegram.TelegramCloudManager
+import kotlinx.coroutines.launch
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.domain.telegram.TelegramPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.at.ATMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 @Composable
 fun MangaToolbar(
@@ -231,12 +231,27 @@ fun MangaToolbar(
                                 title = stringResource(MR.strings.telegram_cloud_pull_action),
                                 onClick = {
                                     scope.launch {
-                                        android.widget.Toast.makeText(context, context.stringResource(MR.strings.telegram_cloud_checking_toast, title), android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            context.stringResource(MR.strings.telegram_cloud_checking_toast, title),
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
                                         val success = cloudManager.downloadMangaToLocalSource(title)
                                         if (success) {
-                                            android.widget.Toast.makeText(context, context.stringResource(MR.strings.telegram_cloud_download_saved, title), android.widget.Toast.LENGTH_LONG).show()
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                context.stringResource(MR.strings.telegram_cloud_download_saved, title),
+                                                android.widget.Toast.LENGTH_LONG,
+                                            ).show()
                                         } else {
-                                            android.widget.Toast.makeText(context, context.stringResource(MR.strings.telegram_cloud_no_chapters_found, title), android.widget.Toast.LENGTH_LONG).show()
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                context.stringResource(
+                                                    MR.strings.telegram_cloud_no_chapters_found,
+                                                    title,
+                                                ),
+                                                android.widget.Toast.LENGTH_LONG,
+                                            ).show()
                                         }
                                     }
                                 },

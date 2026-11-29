@@ -1,7 +1,7 @@
 package eu.kanade.translation.memory
 
-import eu.kanade.translation.translator.ComicTranslationContext
 import eu.kanade.translation.model.normalizeTranslationText
+import eu.kanade.translation.translator.ComicTranslationContext
 import kotlinx.serialization.Serializable
 import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt

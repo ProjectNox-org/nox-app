@@ -29,8 +29,12 @@ class DbnetCleanupMaskTestActivity : ComponentActivity() {
                 pageWidth = PAGE_SIZE,
                 pageHeight = PAGE_SIZE,
                 runs = intArrayOf(
-                    10, 10, 4,
-                    30, 30, 4,
+                    10,
+                    10,
+                    4,
+                    30,
+                    30,
+                    4,
                 ),
             ),
         )

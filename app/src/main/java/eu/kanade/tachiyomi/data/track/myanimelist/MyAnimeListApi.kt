@@ -122,7 +122,10 @@ class MyAnimeListApi(
                 .add("status", statusString)
                 .add(if (isAnime) "is_rewatching" else "is_rereading", isRepeating.toString())
                 .add("score", track.score.toString())
-                .add(if (isAnime) "num_watched_episodes" else "num_chapters_read", track.last_chapter_read.toInt().toString())
+                .add(
+                    if (isAnime) "num_watched_episodes" else "num_chapters_read",
+                    track.last_chapter_read.toInt().toString(),
+                )
             convertToIsoDate(track.started_reading_date)?.let {
                 formBodyBuilder.add("start_date", it)
             }
@@ -184,7 +187,13 @@ class MyAnimeListApi(
                     .let { item ->
                         val eps = item.numEpisodes
                         val chs = item.numChapters
-                        track.total_chapters = if (isAnime && eps > 0) eps else if (chs > 0) chs else eps
+                        track.total_chapters = if (isAnime && eps > 0) {
+                            eps
+                        } else if (chs > 0) {
+                            chs
+                        } else {
+                            eps
+                        }
                         item.myListStatus?.let { parseMangaItem(it, track) }
                     }
             }
@@ -233,7 +242,13 @@ class MyAnimeListApi(
         return track.apply {
             val isRereading = listStatus.isRereading || listStatus.isRewatching
             status = if (isRereading) MyAnimeList.REREADING else getStatus(listStatus.status)
-            val readCount = if (listStatus.numEpisodesWatched > 0) listStatus.numEpisodesWatched else listStatus.numChaptersRead
+            val readCount = if (listStatus.numEpisodesWatched >
+                0
+            ) {
+                listStatus.numEpisodesWatched
+            } else {
+                listStatus.numChaptersRead
+            }
             last_chapter_read = readCount
             score = listStatus.score.toDouble()
             listStatus.startDate?.let { started_reading_date = parseDate(it) }
@@ -248,10 +263,17 @@ class MyAnimeListApi(
             summary = searchItem.synopsis
             val eps = searchItem.numEpisodes
             val chs = searchItem.numChapters
-            total_chapters = if (isAnime && eps > 0) eps else if (chs > 0) chs else eps
+            total_chapters = if (isAnime && eps > 0) {
+                eps
+            } else if (chs > 0) {
+                chs
+            } else {
+                eps
+            }
             score = searchItem.mean
             cover_url = searchItem.covers?.large.orEmpty()
-            tracking_url = if (isAnime) "https://myanimelist.net/anime/$remote_id" else "https://myanimelist.net/manga/$remote_id"
+            tracking_url =
+                if (isAnime) "https://myanimelist.net/anime/$remote_id" else "https://myanimelist.net/manga/$remote_id"
             publishing_status = searchItem.status.replace("_", " ")
             publishing_type = searchItem.mediaType.replace("_", " ")
             start_date = searchItem.startDate ?: ""

@@ -78,9 +78,21 @@ fun TranslationCleanupBlock(
                     else -> (pageWidth * 0.003f).coerceAtLeast(2f)
                 }
                 val leftPad = if (boundaryMeasured && source != null && source.x - region.x < 1.5f) 0f else basePadX
-                val rightPad = if (boundaryMeasured && source != null && (region.x + region.width) - (source.x + source.width) < 1.5f) 0f else basePadX
+                val rightPad = if (boundaryMeasured && source != null &&
+                    (region.x + region.width) - (source.x + source.width) < 1.5f
+                ) {
+                    0f
+                } else {
+                    basePadX
+                }
                 val topPad = if (boundaryMeasured && source != null && source.y - region.y < 1.5f) 0f else basePadY
-                val bottomPad = if (boundaryMeasured && source != null && (region.y + region.height) - (source.y + source.height) < 1.5f) 0f else basePadY
+                val bottomPad = if (boundaryMeasured && source != null &&
+                    (region.y + region.height) - (source.y + source.height) < 1.5f
+                ) {
+                    0f
+                } else {
+                    basePadY
+                }
 
                 val adjustedX = (region.x - leftPad).coerceAtLeast(0f)
                 val adjustedY = (region.y - topPad).coerceAtLeast(0f)

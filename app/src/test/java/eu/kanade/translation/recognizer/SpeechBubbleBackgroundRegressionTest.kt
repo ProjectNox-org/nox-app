@@ -31,7 +31,12 @@ class SpeechBubbleBackgroundRegressionTest {
         every { Color.rgb(any<Int>(), any<Int>(), any<Int>()) } answers {
             0xff000000.toInt() or (firstArg<Int>() shl 16) or (secondArg<Int>() shl 8) or thirdArg<Int>()
         }
-        excludeRecords { Color.alpha(any()); Color.red(any()); Color.green(any()); Color.blue(any()) }
+        excludeRecords {
+            Color.alpha(any())
+            Color.red(any())
+            Color.green(any())
+            Color.blue(any())
+        }
     }
 
     @AfterEach
@@ -45,13 +50,21 @@ class SpeechBubbleBackgroundRegressionTest {
     fun `wide white balloon line never samples the black page through gaps in peer masks`() {
         for (pageScale in listOf(1, 2, 4)) {
             val printed = lines()
-            val sources = printed.map { it.copy(
-                x = it.x * pageScale, y = it.y * pageScale,
-                width = it.width * pageScale, height = it.height * pageScale,
-                symWidth = it.symWidth * pageScale, symHeight = it.symHeight * pageScale,
-            ) }
+            val sources = printed.map {
+                it.copy(
+                    x = it.x * pageScale,
+                    y = it.y * pageScale,
+                    width = it.width * pageScale,
+                    height = it.height * pageScale,
+                    symWidth = it.symWidth * pageScale,
+                    symHeight = it.symHeight * pageScale,
+                )
+            }
             val result = SpeechBubbleAnalyzer(
-                bitmap(printed), 400 * pageScale, 400 * pageScale, sources.map { it.sourceRegion() },
+                bitmap(printed),
+                400 * pageScale,
+                400 * pageScale,
+                sources.map { it.sourceRegion() },
             ).analyze(sources[1])
 
             assertEquals(WHITE, result.backgroundColor, "The black page outside the balloon is not its cleanup color")
@@ -67,7 +80,10 @@ class SpeechBubbleBackgroundRegressionTest {
             Triple(0xffeadfc5.toInt(), BLACK, BLACK),
         )) {
             val result = SpeechBubbleAnalyzer(
-                bitmap(lines, interior, exterior), 400, 400, lines.map { it.sourceRegion() },
+                bitmap(lines, interior, exterior),
+                400,
+                400,
+                lines.map { it.sourceRegion() },
             ).analyze(lines[1])
 
             assertEquals(interior, result.backgroundColor, "The fix must not force every balloon to white")
@@ -88,8 +104,11 @@ class SpeechBubbleBackgroundRegressionTest {
 
         assertEquals(WHITE, result.backgroundColor)
         assertEquals(BLACK, result.foregroundColor)
-        assertEquals(TranslationRegion(100f, 100f, 120f, 20f), result.cleanupRegion,
-            "Cleanup must stop inside the outline, not paint through it")
+        assertEquals(
+            TranslationRegion(100f, 100f, 120f, 20f),
+            result.cleanupRegion,
+            "Cleanup must stop inside the outline, not paint through it",
+        )
     }
 
     @Test
@@ -99,7 +118,11 @@ class SpeechBubbleBackgroundRegressionTest {
             line("WIDER PRINTED WORDS", 106f, 176f, 188f, 14f),
         )
         val grouped = sources.first().copy(
-            text = "A WIDER PRINTED WORDS", x = 106f, y = 103f, width = 188f, height = 87f,
+            text = "A WIDER PRINTED WORDS",
+            x = 106f,
+            y = 103f,
+            width = 188f,
+            height = 87f,
             sourceRegions = sources.map { it.sourceRegion() },
         )
         val page = bitmap { x, y ->
@@ -149,7 +172,11 @@ class SpeechBubbleBackgroundRegressionTest {
 
         val result = SpeechBubbleAnalyzer(page, 400, 400, listOf(shout.sourceRegion())).analyze(shout)
 
-        assertEquals(WHITE, result.backgroundColor, "Spiky white balloon must never sample outer black panel as its cleanup fill")
+        assertEquals(
+            WHITE,
+            result.backgroundColor,
+            "Spiky white balloon must never sample outer black panel as its cleanup fill",
+        )
         assertEquals(BLACK, result.foregroundColor)
     }
 
@@ -160,11 +187,20 @@ class SpeechBubbleBackgroundRegressionTest {
     )
 
     private fun line(text: String, x: Float, y: Float, width: Float, height: Float) = TranslationBlock(
-        text = text, x = x, y = y, width = width, height = height,
-        symWidth = 10f, symHeight = 16f, angle = 0f,
+        text = text,
+        x = x,
+        y = y,
+        width = width,
+        height = height,
+        symWidth = 10f,
+        symHeight = 16f,
+        angle = 0f,
     )
 
-    private fun bitmap(lines: List<TranslationBlock>, background: Int = WHITE, outside: Int = BLACK): Bitmap = bitmap { x, y ->
+    private fun bitmap(lines: List<TranslationBlock>, background: Int = WHITE, outside: Int = BLACK): Bitmap = bitmap {
+            x,
+            y,
+        ->
         val dx = (x - 200f) / 125f
         val dy = (y - 190f) / 90f
         val ink = lines.any { x >= it.x && x <= it.x + it.width && y >= it.y && y <= it.y + it.height } &&

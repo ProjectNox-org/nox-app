@@ -15,7 +15,10 @@ class TranslationPageEditor(
         translation: String,
         onResult: (Result<AddedManualTranslation>) -> Unit,
     ) -> Unit,
-    val deleteTranslation: (blockIndex: Int, onResult: (Result<Unit>) -> Unit) -> Unit = { _, onResult -> onResult(Result.success(Unit)) },
+    val deleteTranslation: (
+        blockIndex: Int,
+        onResult: (Result<Unit>) -> Unit,
+    ) -> Unit = { _, onResult -> onResult(Result.success(Unit)) },
     val updateBlockCustomization: (
         blockIndex: Int,
         translation: String,

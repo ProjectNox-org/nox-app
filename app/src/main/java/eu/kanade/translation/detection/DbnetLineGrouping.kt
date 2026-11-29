@@ -71,8 +71,10 @@ object DbnetLineGrouping {
         return linked
             .flatMap { splitOutlierEdges(shapes, it) }
             .map { buildGroup(shapes, it) }
-            .sortedWith(compareBy<DbnetTextGroup> { it.bounds.top }.thenBy { it.bounds.left }
-                .thenBy { it.bounds.bottom }.thenBy { it.bounds.right })
+            .sortedWith(
+                compareBy<DbnetTextGroup> { it.bounds.top }.thenBy { it.bounds.left }
+                    .thenBy { it.bounds.bottom }.thenBy { it.bounds.right },
+            )
     }
 
     private fun linkedComponents(indices: List<Int>, find: (Int) -> Int): List<List<Int>> =
@@ -81,8 +83,10 @@ object DbnetLineGrouping {
     private fun splitOutlierEdges(shapes: List<LineShape>, members: List<Int>): List<List<Int>> {
         if (members.size < 2) return listOf(members)
         val tree = primMst(shapes, members)
-        val largest = tree.maxWithOrNull(compareBy<MstEdge> { it.distance }
-            .thenBy { it.first }.thenBy { it.second }) ?: return listOf(members)
+        val largest = tree.maxWithOrNull(
+            compareBy<MstEdge> { it.distance }
+                .thenBy { it.first }.thenBy { it.second },
+        ) ?: return listOf(members)
         val averageFont = members.map { shapes[it].fontSize }.average().toFloat()
         val isOutlier = if (tree.size == 1) {
             largest.distance > averageFont * 1.5f &&
@@ -114,7 +118,9 @@ object DbnetLineGrouping {
             if (firstRoot != secondRoot) parent[secondRoot] = firstRoot
         }
         val localIndex = members.withIndex().associate { it.value to it.index }
-        tree.filterNot { it == largest }.forEach { edge -> join(localIndex.getValue(edge.first), localIndex.getValue(edge.second)) }
+        tree.filterNot {
+            it == largest
+        }.forEach { edge -> join(localIndex.getValue(edge.first), localIndex.getValue(edge.second)) }
         val split = members.groupBy { find(localIndex.getValue(it)) }.values.map { it.sorted() }
         return split.flatMap { splitOutlierEdges(shapes, it) }
     }
@@ -130,8 +136,10 @@ object DbnetLineGrouping {
         repeat(size) {
             var next = -1
             for (candidate in 0 until size) {
-                if (!used[candidate] && (next == -1 || nearest[candidate] < nearest[next] ||
-                        (nearest[candidate] == nearest[next] && members[candidate] < members[next]))
+                if (!used[candidate] && (
+                        next == -1 || nearest[candidate] < nearest[next] ||
+                            (nearest[candidate] == nearest[next] && members[candidate] < members[next])
+                        )
                 ) {
                     next = candidate
                 }
@@ -174,8 +182,10 @@ object DbnetLineGrouping {
         val direction = shapes[members.first()].direction
         val axis = averageAxis(shapes, members, direction)
         val normal = Vector(-axis.y, axis.x)
-        val ordered = members.sortedWith(compareBy<Int> { dot(shapes[it].center, normal) }
-            .thenBy { dot(shapes[it].center, axis) })
+        val ordered = members.sortedWith(
+            compareBy<Int> { dot(shapes[it].center, normal) }
+                .thenBy { dot(shapes[it].center, axis) },
+        )
         val points = members.flatMap { shapes[it].points }
         val left = points.minOf { it.x }
         val top = points.minOf { it.y }
@@ -193,8 +203,10 @@ object DbnetLineGrouping {
             memberLines = ordered.map { shapes[it].line },
             bounds = DbnetGroupBounds(left, top, right, bottom),
             orientedBounds = listOf(
-                point(minAxis, minNormal), point(maxAxis, minNormal),
-                point(maxAxis, maxNormal), point(minAxis, maxNormal),
+                point(minAxis, minNormal),
+                point(maxAxis, minNormal),
+                point(maxAxis, maxNormal),
+                point(minAxis, maxNormal),
             ),
             direction = direction,
             angle = normalizeAngle(Math.toDegrees(atan2(axis.y.toDouble(), axis.x.toDouble())).toFloat()),
@@ -234,13 +246,22 @@ object DbnetLineGrouping {
 
     private data class LineShape(val line: TextRegion) {
         val points = line.points
-        val center = Vector(points.sumOf { it.x.toDouble() }.toFloat() / points.size, points.sumOf { it.y.toDouble() }.toFloat() / points.size)
+        val center = Vector(
+            points.sumOf { it.x.toDouble() }.toFloat() / points.size,
+            points.sumOf { it.y.toDouble() }.toFloat() / points.size,
+        )
         private val topVector = points[1] - points[0]
         private val topLength = distance(points[0], points[1])
         private val sideLength = distance(points[0], points[3])
         private val topIsHorizontal = abs(topVector.x) >= abs(topVector.y)
         private val majorIsTop = topLength >= sideLength || topIsHorizontal
-        val fontSize = if (topIsHorizontal) sideLength else if (majorIsTop) sideLength else topLength
+        val fontSize = if (topIsHorizontal) {
+            sideLength
+        } else if (majorIsTop) {
+            sideLength
+        } else {
+            topLength
+        }
         private val rawAxis = if (majorIsTop) points[1] - points[0] else points[3] - points[0]
         private val rawAxisLength = hypot(rawAxis.x, rawAxis.y).coerceAtLeast(1e-6f)
         val axis = canonicalAxis(Vector(rawAxis.x / rawAxisLength, rawAxis.y / rawAxisLength))
@@ -293,7 +314,9 @@ object DbnetLineGrouping {
             val b = polygon[previous]
             if ((a.y > point.y) != (b.y > point.y) &&
                 point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x
-            ) inside = !inside
+            ) {
+                inside = !inside
+            }
             previous = current
         }
         return inside
@@ -320,8 +343,11 @@ object DbnetLineGrouping {
         val x = end.x - start.x
         val y = end.y - start.y
         val lengthSquared = x * x + y * y
-        val fraction = if (lengthSquared == 0f) 0f else
+        val fraction = if (lengthSquared == 0f) {
+            0f
+        } else {
             ((point.x - start.x) * x + (point.y - start.y) * y) / lengthSquared
+        }
         val clamped = fraction.coerceIn(0f, 1f)
         return hypot(point.x - (start.x + clamped * x), point.y - (start.y + clamped * y))
     }

@@ -36,7 +36,8 @@ enum class TextTranslators(
     GOOGLE("Google Translate"),
     GEMINI("Gemini AI [API KEY]", TranslationLlmProvider.GEMINI),
     GROQ("Groq [API KEY]", TranslationLlmProvider.GROQ),
-    DEEPL("DeepL [API KEY]");
+    DEEPL("DeepL [API KEY]"),
+    ;
 
     fun build(
         pref: TranslationPreferences = Injekt.get(),
@@ -91,4 +92,3 @@ enum class TextTranslators(
         }
     }
 }
-

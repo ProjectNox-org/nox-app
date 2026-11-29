@@ -149,7 +149,8 @@ class ChapterTranslator(
 
     private val ocrEngineManager = OcrEngineManager { type, language ->
         eu.kanade.translation.detection.createExperimentalDbnetOcrEngine(
-            context, OcrEngineFactory.create(context, type, language),
+            context,
+            OcrEngineFactory.create(context, type, language),
             enabled = { translationPreferences.dbnetExperimental().get() },
         )
     }
@@ -188,7 +189,10 @@ class ChapterTranslator(
 
     fun stop(reason: String? = null) {
         cancelTranslatorJob()
-        queueState.value.filter { it.status == Translation.State.TRANSLATING }.forEach { it.status = Translation.State.ERROR }
+        queueState.value.filter { it.status == Translation.State.TRANSLATING }.forEach {
+            it.status =
+                Translation.State.ERROR
+        }
         if (reason == null || !isPaused) releaseOcrEngineAsync()
         if (reason != null) return
         isPaused = false
@@ -196,7 +200,10 @@ class ChapterTranslator(
 
     fun pause() {
         cancelTranslatorJob()
-        queueState.value.filter { it.status == Translation.State.TRANSLATING }.forEach { it.status = Translation.State.QUEUE }
+        queueState.value.filter { it.status == Translation.State.TRANSLATING }.forEach {
+            it.status =
+                Translation.State.QUEUE
+        }
         isPaused = true
     }
 
@@ -211,11 +218,16 @@ class ChapterTranslator(
         translationJob = scope.launch {
             val activeTranslationFlow = queueState.transformLatest { queue ->
                 while (true) {
-                    val activeTranslations = queue.asSequence().filter { it.status.value <= Translation.State.TRANSLATING.value }
+                    val activeTranslations = queue.asSequence().filter {
+                        it.status.value <=
+                            Translation.State.TRANSLATING.value
+                    }
                         .groupBy { it.source.id }.toList().take(5).map { (_, translations) -> translations.first() }
                     emit(activeTranslations)
                     if (activeTranslations.isEmpty()) break
-                    combine(activeTranslations.map(Translation::statusFlow)) { states -> states.contains(Translation.State.ERROR) }
+                    combine(activeTranslations.map(Translation::statusFlow)) { states ->
+                        states.contains(Translation.State.ERROR)
+                    }
                         .filter { it }.first()
                 }
             }.distinctUntilChanged()
@@ -223,7 +235,8 @@ class ChapterTranslator(
                 val translationJobs = mutableMapOf<Translation, Job>()
                 activeTranslationFlow.collectLatest { activeTranslations ->
                     translationJobs.filter { it.key !in activeTranslations }.forEach { (download, job) ->
-                        job.cancel(); translationJobs.remove(download)
+                        job.cancel()
+                        translationJobs.remove(download)
                     }
                     activeTranslations.filter { it !in translationJobs }.forEach { translation ->
                         translationJobs[translation] = launchTranslationJob(translation)
@@ -243,11 +256,15 @@ class ChapterTranslator(
             if (areAllTranslationsFinished()) stop()
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
-            logcat(LogPriority.ERROR, e); stop()
+            logcat(LogPriority.ERROR, e)
+            stop()
         }
     }
 
-    private fun cancelTranslatorJob() { translationJob?.cancel(); translationJob = null }
+    private fun cancelTranslatorJob() {
+        translationJob?.cancel()
+        translationJob = null
+    }
 
     fun queueChapter(manga: Manga, chapter: Chapter) {
         val source = sourceManager.get(manga.source)
@@ -265,10 +282,14 @@ class ChapterTranslator(
         val fromLang = TextRecognizerLanguage.fromPref(translationPreferences.translateFromLanguage())
         val toLang = TextTranslatorLanguage.fromPref(translationPreferences.translateToLanguage())
         val ocrType = OcrEngineType.fromPref(translationPreferences.ocrEngine())
-        if (!ocrType.supports(fromLang)) { launchUI { context.toast(ATMR.strings.error_paddle_ocr_english_only) }; return }
+        if (!ocrType.supports(fromLang)) {
+            launchUI { context.toast(ATMR.strings.error_paddle_ocr_english_only) }
+            return
+        }
         val engine = TextTranslators.fromPref(translationPreferences.translationEngine())
         if (engine == TextTranslators.MLKIT && !TextTranslatorLanguage.mlkitSupportedLanguages().contains(toLang)) {
-            launchUI { context.toast(ATMR.strings.error_mlkit_language_unsupported) }; return
+            launchUI { context.toast(ATMR.strings.error_mlkit_language_unsupported) }
+            return
         }
         addToQueue(Translation(source, manga, chapter, fromLang, toLang))
     }
@@ -327,7 +348,10 @@ class ChapterTranslator(
                         chapterPages.pages.forEachIndexed { index, (fileName, streamFn) ->
                             coroutineContext.ensureActive()
                             streamFn().use { tmpFile.openOutputStream().use { out -> it.copyTo(out) } }
-                            val result = ocrEngineManager.withEngine(selectedOcrType, translation.fromLang) { recognizer ->
+                            val result = ocrEngineManager.withEngine(
+                                selectedOcrType,
+                                translation.fromLang,
+                            ) { recognizer ->
                                 recognizer.recognize(OcrImage(tmpFile.uri) { checkNotNull(tmpFile.openInputStream()) })
                             }
                             processedPages++
@@ -345,8 +369,12 @@ class ChapterTranslator(
                             )
                             if (pageTranslation.blocks.isNotEmpty()) pages[fileName] = pageTranslation
                             notifier.onPageProgress(
-                                translation.manga, translation.chapter.name, index + 1, totalPageCount,
-                                chapterNumber, currentSessionTotal(),
+                                translation.manga,
+                                translation.chapter.name,
+                                index + 1,
+                                totalPageCount,
+                                chapterNumber,
+                                currentSessionTotal(),
                             )
                         }
                     }
@@ -355,11 +383,19 @@ class ChapterTranslator(
                 }
 
                 val automaticPages = pages.mapValuesTo(mutableMapOf()) { (_, page) ->
-                    PageTranslation(page.blocks.filter(::isTranslatableBlock).toMutableList(), page.imgWidth, page.imgHeight)
+                    PageTranslation(
+                        page.blocks.filter(::isTranslatableBlock).toMutableList(),
+                        page.imgWidth,
+                        page.imgHeight,
+                    )
                 }
                 withContext(Dispatchers.IO) {
                     notifier.onTextTranslation(
-                        translation.manga, translation.chapter.name, totalPageCount, chapterNumber, currentSessionTotal(),
+                        translation.manga,
+                        translation.chapter.name,
+                        totalPageCount,
+                        chapterNumber,
+                        currentSessionTotal(),
                     )
 
                     // Pipeline Overlapping: Dispatch network translation asynchronously
@@ -486,7 +522,10 @@ class ChapterTranslator(
 
         existing?.delete()
         val recreated = translationMangaDir.createFile(saveFile)
-            ?: throw (streamOpened.exceptionOrNull() ?: IllegalStateException("Não foi possível salvar o arquivo de tradução."))
+            ?: throw (
+                streamOpened.exceptionOrNull()
+                    ?: IllegalStateException("Não foi possível salvar o arquivo de tradução.")
+                )
         recreated.openOutputStream().buffered().use { buffered ->
             Json.encodeToStream(pages, buffered)
             buffered.flush()
@@ -696,7 +735,11 @@ class ChapterTranslator(
             )
         }
         if (analyzeBlocks == null) {
-            if (!includeSoundEffects) translation.blocks.removeAll { block -> isLikelySoundEffect(block, width, height) }
+            if (!includeSoundEffects) {
+                translation.blocks.removeAll { block ->
+                    isLikelySoundEffect(block, width, height)
+                }
+            }
             translation.blocks.removeAll { block -> TranslationRecoveryPolicy.isWatermarkOrCredit(block.text) }
             return translation
         }
@@ -738,7 +781,11 @@ class ChapterTranslator(
             if (sampledPixels <= MAX_ANALYSIS_PIXELS || width / nextSampleSize < MIN_ANALYSIS_WIDTH) break
             sampleSize = nextSampleSize
         }
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565; inSampleSize = sampleSize }
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inSampleSize =
+                sampleSize
+        }
         file.openInputStream().use { BitmapFactory.decodeStream(it, null, options) }
     }.getOrNull()
 
@@ -763,7 +810,10 @@ class ChapterTranslator(
                         .map { entry -> Pair(entry.name) { reader.getInputStream(entry.name)!! } }.toList()
                 }
                 return ChapterPages(pages, reader)
-            } catch (error: Throwable) { reader.close(); throw error }
+            } catch (error: Throwable) {
+                reader.close()
+                throw error
+            }
         } else {
             val pages = chapterPath.listFiles()!!.filter { ImageUtil.isImage(it.name) }
                 .map { entry -> Pair(entry.name!!) { entry.openInputStream() } }.toList()
@@ -775,14 +825,24 @@ class ChapterTranslator(
         val pages: List<Pair<String, () -> InputStream>>,
         private val closeable: Closeable? = null,
     ) : Closeable {
-        override fun close() { closeable?.close() }
+        override fun close() {
+            closeable?.close()
+        }
     }
 
-    private fun areAllTranslationsFinished(): Boolean = queueState.value.none { it.status.value <= Translation.State.TRANSLATING.value }
+    private fun areAllTranslationsFinished(): Boolean = queueState.value.none {
+        it.status.value <=
+            Translation.State.TRANSLATING.value
+    }
 
     private fun addToQueue(translation: Translation) {
         synchronized(sessionLock) {
-            if (_queueState.value.isEmpty() && !isRunning) { completedChaptersInSession = 0; totalChaptersInSession = 0 }
+            if (_queueState.value.isEmpty() &&
+                !isRunning
+            ) {
+                completedChaptersInSession = 0
+                totalChaptersInSession = 0
+            }
             totalChaptersInSession++
         }
         translation.status = Translation.State.QUEUE
@@ -802,7 +862,9 @@ class ChapterTranslator(
         _queueState.update { queue ->
             val translations = queue.filter { predicate(it) }
             translations.forEach { translation ->
-                if (translation.status == Translation.State.TRANSLATING || translation.status == Translation.State.QUEUE) {
+                if (translation.status == Translation.State.TRANSLATING ||
+                    translation.status == Translation.State.QUEUE
+                ) {
                     translation.status = Translation.State.NOT_TRANSLATED
                 }
             }
@@ -810,19 +872,28 @@ class ChapterTranslator(
         }
     }
 
-    fun removeFromQueue(chapter: Chapter) { removeFromQueueIf { it.chapter.id == chapter.id } }
-    fun removeFromQueue(manga: Manga) { removeFromQueueIf { it.manga.id == manga.id } }
+    fun removeFromQueue(chapter: Chapter) {
+        removeFromQueueIf { it.chapter.id == chapter.id }
+    }
+    fun removeFromQueue(manga: Manga) {
+        removeFromQueueIf { it.manga.id == manga.id }
+    }
 
     private fun internalClearQueue() {
         _queueState.update {
             it.forEach { translation ->
-                if (translation.status == Translation.State.TRANSLATING || translation.status == Translation.State.QUEUE) {
+                if (translation.status == Translation.State.TRANSLATING ||
+                    translation.status == Translation.State.QUEUE
+                ) {
                     translation.status = Translation.State.NOT_TRANSLATED
                 }
             }
             emptyList()
         }
-        synchronized(sessionLock) { completedChaptersInSession = 0; totalChaptersInSession = 0 }
+        synchronized(sessionLock) {
+            completedChaptersInSession = 0
+            totalChaptersInSession = 0
+        }
         notifier.dismissProgress()
     }
 
@@ -837,9 +908,17 @@ class ChapterTranslator(
 
     private fun releaseOcrEngineAsync() {
         scope.launch {
-            try { ocrEngineManager.release() } catch (error: Throwable) { logcat(LogPriority.ERROR, error) }
+            try {
+                ocrEngineManager.release()
+            } catch (error: Throwable) {
+                logcat(LogPriority.ERROR, error)
+            }
             if (activeInpaintJobs.get() == 0) {
-                try { aotInpaintClient.close() } catch (error: Throwable) { logcat(LogPriority.ERROR, error) }
+                try {
+                    aotInpaintClient.close()
+                } catch (error: Throwable) {
+                    logcat(LogPriority.ERROR, error)
+                }
             }
         }
     }

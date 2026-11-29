@@ -17,14 +17,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -37,9 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material3.Icon
 import eu.kanade.tachiyomi.ui.player.controls.components.ControlsButton
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.padding
@@ -91,7 +88,6 @@ fun MiddlePlayerControls(
             }
         }
 
-        
         val interaction = remember { MutableInteractionSource() }
         when {
             isStopped -> {
@@ -103,7 +99,9 @@ fun MiddlePlayerControls(
                         AYMR.strings.player_gesture_seek_indicator,
                         if (gestureSeekAmount.second >= 0) '+' else '-',
                         eu.kanade.tachiyomi.ui.player.utils.PlayerUtils.prettyTime(abs(gestureSeekAmount.second)),
-                        eu.kanade.tachiyomi.ui.player.utils.PlayerUtils.prettyTime(gestureSeekAmount.first + gestureSeekAmount.second),
+                        eu.kanade.tachiyomi.ui.player.utils.PlayerUtils.prettyTime(
+                            gestureSeekAmount.first + gestureSeekAmount.second,
+                        ),
                     ),
                     style = MaterialTheme.typography.headlineMedium.copy(
                         shadow = Shadow(Color.Black, blurRadius = 5f),

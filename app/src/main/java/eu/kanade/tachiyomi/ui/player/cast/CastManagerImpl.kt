@@ -344,7 +344,8 @@ class CastManagerImpl(
 
                 // FIX BUG 3 (Fila / Auto-play next episode):
                 if (mediaStatus.playerState == MediaStatus.PLAYER_STATE_IDLE &&
-                    mediaStatus.idleReason == MediaStatus.IDLE_REASON_FINISHED) {
+                    mediaStatus.idleReason == MediaStatus.IDLE_REASON_FINISHED
+                ) {
                     scope.launch {
                         _castEvent.emit(CastEvent.NextEpisode(next = true))
                     }

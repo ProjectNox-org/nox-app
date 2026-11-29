@@ -64,7 +64,11 @@ class PaddleOcrV6SmokeTest {
         // boundary without exposing it to the app or adding a test dependency.
         val matClass = Class.forName("org.opencv.core.Mat")
         val scalarClass = Class.forName("org.opencv.core.Scalar")
-        val scalarConstructor = scalarClass.getConstructor(java.lang.Double.TYPE, java.lang.Double.TYPE, java.lang.Double.TYPE)
+        val scalarConstructor = scalarClass.getConstructor(
+            java.lang.Double.TYPE,
+            java.lang.Double.TYPE,
+            java.lang.Double.TYPE,
+        )
         val bgr = listOf(
             scalarConstructor.newInstance(0.0, 255.0, 0.0),
             scalarConstructor.newInstance(255.0, 0.0, 255.0),
@@ -83,7 +87,11 @@ class PaddleOcrV6SmokeTest {
                     for (row in 0 until 48) {
                         for (column in 0 until 29) {
                             val expected = if (column < widths[batch]) rgb[batch][channel] else 0f
-                            assertEquals(expected, result.tensorData[((batch * 3 + channel) * 48 + row) * 29 + column], 0f)
+                            assertEquals(
+                                expected,
+                                result.tensorData[((batch * 3 + channel) * 48 + row) * 29 + column],
+                                0f,
+                            )
                         }
                     }
                 }

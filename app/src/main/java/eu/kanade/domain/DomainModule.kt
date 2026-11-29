@@ -1,16 +1,16 @@
 package eu.kanade.domain
 
+import android.app.Application
+import eu.kanade.domain.anime.interactor.SetAnimeViewerFlags
 import eu.kanade.domain.chapter.interactor.GetAvailableScanlators
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.download.interactor.DeleteDownload
+import eu.kanade.domain.extension.interactor.GetAnimeExtensionsByType
 import eu.kanade.domain.extension.interactor.GetExtensionLanguages
 import eu.kanade.domain.extension.interactor.GetExtensionSources
 import eu.kanade.domain.extension.interactor.GetExtensionsByType
-import eu.kanade.domain.extension.interactor.GetAnimeExtensionsByType
 import eu.kanade.domain.extension.interactor.TrustExtension
-import eu.kanade.domain.anime.interactor.SetAnimeViewerFlags
-import eu.kanade.tachiyomi.ui.player.domain.TrackSelect
 import eu.kanade.domain.manga.AnimeGroupStitcher
 import eu.kanade.domain.manga.MangaChapterSettings
 import eu.kanade.domain.manga.MangaGroupCategories
@@ -18,18 +18,14 @@ import eu.kanade.domain.manga.MangaGroupStitcher
 import eu.kanade.domain.manga.MangaMergeManager
 import eu.kanade.domain.manga.MergedChapterProvider
 import eu.kanade.domain.manga.NovelGroupStitcher
-import eu.kanade.domain.merge.MergedGroupStitcher
-import eu.kanade.domain.merge.ReconcileMergedChapters
-import tachiyomi.data.merge.MergeGroupRepositoryImpl
-import tachiyomi.data.merge.MergedChapterUnitRepositoryImpl
-import tachiyomi.domain.merge.MergeGroupRepository
-import tachiyomi.domain.merge.MergedChapterUnitRepository
 import eu.kanade.domain.manga.interactor.GetExcludedScanlators
 import eu.kanade.domain.manga.interactor.SetExcludedScanlators
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
 import eu.kanade.domain.manga.interactor.UpdateManga
-import eu.kanade.domain.source.interactor.GetEnabledNovelSources
+import eu.kanade.domain.merge.MergedGroupStitcher
+import eu.kanade.domain.merge.ReconcileMergedChapters
 import eu.kanade.domain.source.interactor.GetEnabledAnimeSources
+import eu.kanade.domain.source.interactor.GetEnabledNovelSources
 import eu.kanade.domain.source.interactor.GetEnabledSources
 import eu.kanade.domain.source.interactor.GetIncognitoState
 import eu.kanade.domain.source.interactor.GetLanguagesWithSources
@@ -39,10 +35,13 @@ import eu.kanade.domain.source.interactor.ToggleIncognito
 import eu.kanade.domain.source.interactor.ToggleLanguage
 import eu.kanade.domain.source.interactor.ToggleSource
 import eu.kanade.domain.source.interactor.ToggleSourcePin
+import eu.kanade.domain.sync.SyncScheduler
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.domain.track.interactor.RefreshTracks
 import eu.kanade.domain.track.interactor.SyncChapterProgressWithTrack
 import eu.kanade.domain.track.interactor.TrackChapter
+import eu.kanade.tachiyomi.data.sync.SyncSchedulerImpl
+import eu.kanade.tachiyomi.ui.player.domain.TrackSelect
 import mihon.data.extension.repository.ExtensionStoreRepositoryImpl
 import mihon.data.extension.service.ExtensionStoreService
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
@@ -59,6 +58,8 @@ import tachiyomi.data.category.CategoryRepositoryImpl
 import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
+import tachiyomi.data.merge.MergeGroupRepositoryImpl
+import tachiyomi.data.merge.MergedChapterUnitRepositoryImpl
 import tachiyomi.data.release.ReleaseServiceImpl
 import tachiyomi.data.source.SourceRepositoryImpl
 import tachiyomi.data.source.StubSourceRepositoryImpl
@@ -100,6 +101,8 @@ import tachiyomi.domain.manga.interactor.ResetViewerFlags
 import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.interactor.UpdateMangaNotes
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.merge.MergeGroupRepository
+import tachiyomi.domain.merge.MergedChapterUnitRepository
 import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.domain.release.service.ReleaseService
 import tachiyomi.domain.source.interactor.GetRemoteManga
@@ -113,6 +116,7 @@ import tachiyomi.domain.track.interactor.InsertTrack
 import tachiyomi.domain.track.repository.TrackRepository
 import tachiyomi.domain.updates.interactor.GetUpdates
 import tachiyomi.domain.updates.repository.UpdatesRepository
+import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.InjektModule
 import uy.kohesive.injekt.api.InjektRegistrar
 import uy.kohesive.injekt.api.addFactory
@@ -178,6 +182,7 @@ class DomainModule : InjektModule {
         addFactory { GetChapterByUrlAndMangaId(get()) }
         addFactory { UpdateChapter(get()) }
         addFactory { SetReadStatus(get(), get(), get(), get()) }
+        addSingletonFactory<SyncScheduler> { SyncSchedulerImpl(Injekt.get<Application>(), Injekt.get()) }
         addFactory { ShouldUpdateDbChapter() }
         addFactory { SyncChaptersWithSource(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addFactory { GetAvailableScanlators(get()) }
@@ -247,7 +252,9 @@ class DomainModule : InjektModule {
                 onBeforeDissolve = { },
             )
         }
-        addSingletonFactory { MangaGroupStitcher(get(), get(), get(), get(), get(), tachiyomi.domain.merge.model.ContentType.MANGA) }
+        addSingletonFactory {
+            MangaGroupStitcher(get(), get(), get(), get(), get(), tachiyomi.domain.merge.model.ContentType.MANGA)
+        }
         addSingletonFactory { NovelGroupStitcher(get(), get(), get(), get(), get()) }
         addSingletonFactory { AnimeGroupStitcher(get(), get(), get(), get(), get()) }
         addSingletonFactory {

@@ -186,10 +186,14 @@ internal object ExtensionLoader {
                 pkgManager.getInstalledPackages(PACKAGE_FLAGS)
             }
         } catch (e: Throwable) {
-            logcat(LogPriority.ERROR, e) { "Failed to get installed packages with PACKAGE_FLAGS, falling back to GET_META_DATA" }
+            logcat(LogPriority.ERROR, e) {
+                "Failed to get installed packages with PACKAGE_FLAGS, falling back to GET_META_DATA"
+            }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
+                    pkgManager.getInstalledPackages(
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
+                    )
                 } else {
                     @Suppress("DEPRECATION")
                     pkgManager.getInstalledPackages(PackageManager.GET_META_DATA)
@@ -247,7 +251,9 @@ internal object ExtensionLoader {
                     try {
                         loadExtension(context, extensionInfo)
                     } catch (e: Throwable) {
-                        logcat(LogPriority.ERROR, e) { "Failed to load extension ${extensionInfo.packageInfo.packageName}" }
+                        logcat(LogPriority.ERROR, e) {
+                            "Failed to load extension ${extensionInfo.packageInfo.packageName}"
+                        }
                         LoadResult.Error
                     }
                 }
@@ -329,9 +335,15 @@ internal object ExtensionLoader {
             val pkgName = pkgInfo.packageName ?: return LoadResult.Error
             val isAnime = extensionInfo.isAnime
 
-            val apkPath = appInfo.sourceDir ?: (if (!extensionInfo.isShared) {
-                File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION").takeIf { it.exists() }?.absolutePath
-            } else null) ?: return LoadResult.Error
+            val apkPath = appInfo.sourceDir ?: (
+                if (!extensionInfo.isShared) {
+                    File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION").takeIf {
+                        it.exists()
+                    }?.absolutePath
+                } else {
+                    null
+                }
+                ) ?: return LoadResult.Error
             appInfo.sourceDir = apkPath
             appInfo.publicSourceDir = apkPath
 
@@ -446,8 +458,18 @@ internal object ExtensionLoader {
                         }
                     } catch (e: Throwable) {
                         try {
-                            val fallBackClassLoader = dalvik.system.PathClassLoader(appInfo.sourceDir, null, context.classLoader)
-                            when (val obj = Class.forName(it, false, fallBackClassLoader).getDeclaredConstructor().newInstance()) {
+                            val fallBackClassLoader = dalvik.system.PathClassLoader(
+                                appInfo.sourceDir,
+                                null,
+                                context.classLoader,
+                            )
+                            when (
+                                val obj = Class.forName(
+                                    it,
+                                    false,
+                                    fallBackClassLoader,
+                                ).getDeclaredConstructor().newInstance()
+                            ) {
                                 is Source -> listOf(obj)
                                 is SourceFactory -> obj.createSources()
                                 is eu.kanade.tachiyomi.animesource.AnimeSourceFactory -> obj.createSources()
@@ -483,7 +505,9 @@ internal object ExtensionLoader {
                 isNsfw = isNsfw,
                 isAnime = isAnime,
                 sources = sources,
-                pkgFactory = appInfo.metaData?.getString(sourceFactoryKey) ?: appInfo.metaData?.getString(METADATA_SOURCE_FACTORY),
+                pkgFactory =
+                appInfo.metaData?.getString(sourceFactoryKey)
+                    ?: appInfo.metaData?.getString(METADATA_SOURCE_FACTORY),
                 icon = icon,
                 isShared = extensionInfo.isShared,
             )
@@ -526,7 +550,9 @@ internal object ExtensionLoader {
      * @param pkgInfo The package info of the application.
      */
     private fun isPackageAnExtension(pkgInfo: PackageInfo): Boolean {
-        return pkgInfo.reqFeatures.orEmpty().any { it.name == EXTENSION_FEATURE || it.name == ANIME_EXTENSION_FEATURE } ||
+        return pkgInfo.reqFeatures.orEmpty().any {
+            it.name == EXTENSION_FEATURE || it.name == ANIME_EXTENSION_FEATURE
+        } ||
             pkgInfo.packageName.contains("animeextension") ||
             pkgInfo.packageName.startsWith("eu.kanade.tachiyomi.animeextension") ||
             pkgInfo.packageName.startsWith("eu.kanade.tachiyomi.extension") ||
@@ -553,7 +579,9 @@ internal object ExtensionLoader {
             when {
                 signingInfo != null && signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners
                 signingInfo != null -> signingInfo.signingCertificateHistory
-                else -> @Suppress("DEPRECATION") pkgInfo.signatures
+                else ->
+                    @Suppress("DEPRECATION")
+                    pkgInfo.signatures
             }
         } else {
             @Suppress("DEPRECATION")

@@ -47,7 +47,10 @@ class TranslationLayoutCollisionResolverTest {
         val botReg = resolved[1]
 
         // Top region bottom edge must not overlap bottom region top edge
-        assertTrue(topReg.y + topReg.height <= botReg.y + 1f, "Top block must not collide with bottom block: $topReg vs $botReg")
+        assertTrue(
+            topReg.y + topReg.height <= botReg.y + 1f,
+            "Top block must not collide with bottom block: $topReg vs $botReg",
+        )
     }
 
     @Test

@@ -3,9 +3,9 @@
 package eu.kanade.tachiyomi.data.database.models
 
 import eu.kanade.tachiyomi.source.model.SChapter
-import java.io.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.io.Serializable
 import tachiyomi.domain.chapter.model.Chapter as DomainChapter
 
 interface Chapter : SChapter, Serializable {
@@ -55,7 +55,9 @@ fun Chapter.toDomainChapter(): DomainChapter? {
 
 var Chapter.last_second_seen: Long
     get() = last_page_read.toLong()
-    set(value) { last_page_read = value.toInt() }
+    set(value) {
+        last_page_read = value.toInt()
+    }
 
 var Chapter.total_seconds: Long
     get() = memo["total_seconds"]?.toString()?.trim('"')?.toLongOrNull() ?: 0L
@@ -67,7 +69,9 @@ var Chapter.total_seconds: Long
 
 var Chapter.seen: Boolean
     get() = read
-    set(value) { read = value }
+    set(value) {
+        read = value
+    }
 
 var Chapter.fillermark: Boolean
     get() = memo["fillermark"]?.toString()?.trim('"')?.toBooleanStrictOrNull() ?: false
@@ -79,5 +83,6 @@ var Chapter.fillermark: Boolean
 
 var Chapter.episode_number: Float
     get() = chapter_number
-    set(value) { chapter_number = value }
-
+    set(value) {
+        chapter_number = value
+    }

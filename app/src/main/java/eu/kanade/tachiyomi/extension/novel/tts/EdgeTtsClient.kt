@@ -174,67 +174,78 @@ object EdgeTtsClient {
                 .header("Cache-Control", "no-cache")
                 .build()
 
-            val ws = client.newWebSocket(request, object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
-                    val timestamp = getFormattedDate()
-                    val configMsg = "X-Timestamp:$timestamp\r\n" +
-                        "Content-Type:application/json; charset=utf-8\r\n" +
-                        "Path:speech.config\r\n\r\n" +
-                        "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}\r\n"
-                    webSocket.send(configMsg)
+            val ws = client.newWebSocket(
+                request,
+                object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        val timestamp = getFormattedDate()
+                        val configMsg = "X-Timestamp:$timestamp\r\n" +
+                            "Content-Type:application/json; charset=utf-8\r\n" +
+                            "Path:speech.config\r\n\r\n" +
+                            "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}\r\n"
+                        webSocket.send(configMsg)
 
-                    val ratePercent = ((rate - 1.0f) * 100).toInt()
-                    val rateStr = if (ratePercent >= 0) "+$ratePercent%" else "$ratePercent%"
-                    val escaped = escapeXml(cleanText)
-                    val reqId = UUID.randomUUID().toString().replace("-", "")
-                    val voiceLang = voice.split("-").take(2).joinToString("-").ifBlank { "pt-BR" }
+                        val ratePercent = ((rate - 1.0f) * 100).toInt()
+                        val rateStr = if (ratePercent >= 0) "+$ratePercent%" else "$ratePercent%"
+                        val escaped = escapeXml(cleanText)
+                        val reqId = UUID.randomUUID().toString().replace("-", "")
+                        val voiceLang = voice.split("-").take(2).joinToString("-").ifBlank { "pt-BR" }
 
-                    val ssmlMsg = "X-RequestId:$reqId\r\n" +
-                        "Content-Type:application/ssml+xml\r\n" +
-                        "X-Timestamp:${timestamp}Z\r\n" +
-                        "Path:ssml\r\n\r\n" +
-                        "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='$voiceLang'>" +
-                        "<voice name='$voice'>" +
-                        "<prosody pitch='+0Hz' rate='$rateStr' volume='+0%'>" +
-                        escaped +
-                        "</prosody>" +
-                        "</voice>" +
-                        "</speak>"
+                        val ssmlMsg = "X-RequestId:$reqId\r\n" +
+                            "Content-Type:application/ssml+xml\r\n" +
+                            "X-Timestamp:${timestamp}Z\r\n" +
+                            "Path:ssml\r\n\r\n" +
+                            "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='$voiceLang'>" +
+                            "<voice name='$voice'>" +
+                            "<prosody pitch='+0Hz' rate='$rateStr' volume='+0%'>" +
+                            escaped +
+                            "</prosody>" +
+                            "</voice>" +
+                            "</speak>"
 
-                    webSocket.send(ssmlMsg)
-                }
-
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    if (text.contains("Path:turn.end")) {
-                        webSocket.close(1000, "Done")
-                        deferred.complete(audioStream.toByteArray())
+                        webSocket.send(ssmlMsg)
                     }
-                }
 
-                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    val data = bytes.toByteArray()
-                    if (data.size > 2) {
-                        val headerLen = ((data[0].toInt() and 0xFF) shl 8) or (data[1].toInt() and 0xFF)
-                        val offset = 2 + headerLen
-                        if (data.size > offset) {
-                            audioStream.write(data, offset, data.size - offset)
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        if (text.contains("Path:turn.end")) {
+                            webSocket.close(1000, "Done")
+                            deferred.complete(audioStream.toByteArray())
                         }
                     }
-                }
 
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    logcat(LogPriority.WARN, t) { "Edge TTS synthesis failed: ${t.message}" }
-                    if (!deferred.isCompleted) {
-                        deferred.complete(null)
+                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                        val data = bytes.toByteArray()
+                        if (data.size > 2) {
+                            val headerLen = ((data[0].toInt() and 0xFF) shl 8) or (data[1].toInt() and 0xFF)
+                            val offset = 2 + headerLen
+                            if (data.size > offset) {
+                                audioStream.write(data, offset, data.size - offset)
+                            }
+                        }
                     }
-                }
 
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    if (!deferred.isCompleted) {
-                        deferred.complete(if (code == 1000 && audioStream.size() > 0) audioStream.toByteArray() else null)
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        logcat(LogPriority.WARN, t) { "Edge TTS synthesis failed: ${t.message}" }
+                        if (!deferred.isCompleted) {
+                            deferred.complete(null)
+                        }
                     }
-                }
-            })
+
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        if (!deferred.isCompleted) {
+                            deferred.complete(
+                                if (code == 1000 &&
+                                    audioStream.size() > 0
+                                ) {
+                                    audioStream.toByteArray()
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                },
+            )
 
             try {
                 deferred.await()

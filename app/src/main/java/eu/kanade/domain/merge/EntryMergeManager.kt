@@ -19,8 +19,12 @@ open class EntryMergeManager(
 ) : MergeManager {
 
     suspend fun computeRelatedIds(targetId: Long): LongArray {
-        val members = groupLibraryMembers(targetId)
-        return if (targetId in members) members.toLongArray() else longArrayOf(targetId)
+        if (!preferences.seriesMergingEnabled.get()) return longArrayOf(targetId)
+        // Always reflect the stored group. Using only favorite members here made the chips vanish
+        // whenever a member was not (or not yet) in the library.
+        val groupId = repository.getGroupId(contentType, targetId) ?: return longArrayOf(targetId)
+        val members = repository.getMembers(contentType, groupId)
+        return if (members.size > 1) members.toLongArray() else longArrayOf(targetId)
     }
 
     suspend fun groupLibraryMembers(targetId: Long): List<Long> {

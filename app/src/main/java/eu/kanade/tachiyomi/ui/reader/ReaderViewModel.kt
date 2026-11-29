@@ -28,8 +28,6 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.loader.MergedChapterLoader
-import eu.kanade.tachiyomi.util.system.activeNetworkState
-import kotlinx.coroutines.Job
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
@@ -44,11 +42,13 @@ import eu.kanade.tachiyomi.util.editCover
 import eu.kanade.tachiyomi.util.lang.byteSize
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.cacheImageDir
+import eu.kanade.tachiyomi.util.system.activeNetworkState
 import eu.kanade.translation.model.ManualTranslationPosition
 import eu.kanade.translation.model.PageTranslation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -78,13 +78,13 @@ import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import tachiyomi.domain.manga.interactor.GetLibraryManga
 import java.util.Date
 import kotlin.getValue
 import kotlin.time.Clock
@@ -677,7 +677,8 @@ class ReaderViewModel @JvmOverloads constructor(
 
         val currentChapterId = readerChapter.chapter.id
         if (currentChapterId != null && mergedGroup.isMerged) {
-            val unitSiblingIds = eu.kanade.domain.merge.expandToUnits(setOf(currentChapterId), mergedGroup.stitch) - currentChapterId
+            val unitSiblingIds =
+                eu.kanade.domain.merge.expandToUnits(setOf(currentChapterId), mergedGroup.stitch) - currentChapterId
             if (unitSiblingIds.isNotEmpty()) {
                 updateChapter.awaitAll(unitSiblingIds.map { ChapterUpdate(id = it, read = true) })
             }
@@ -718,7 +719,6 @@ class ReaderViewModel @JvmOverloads constructor(
             val sessionReadDuration = chapterReadStartTime?.let { endTime.time - it } ?: 0
 
             upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
-            eu.kanade.tachiyomi.data.profile.ProfileChecker.checkAchievements(uy.kohesive.injekt.Injekt.get<android.app.Application>())
             chapterReadStartTime = null
         }
     }

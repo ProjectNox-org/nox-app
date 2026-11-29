@@ -476,12 +476,8 @@ class MainActivity : BaseActivity() {
         }
 
         LaunchedEffect(Unit) {
-            try {
-                val firstInstallTime = packageManager.getPackageInfo(packageName, 0).firstInstallTime
-                val eligibleTime = Instant.fromEpochMilliseconds(firstInstallTime).plus(6 * 30.days)
-                showCampaign = (Clock.System.now() >= eligibleTime && !preferences.donationCampaignShown.get())
-            } catch (_: PackageManager.NameNotFoundException) {
-            }
+            // The upstream donation campaign belongs to Yomotsu's developer; Nox does not show it.
+            showCampaign = false
         }
     }
 

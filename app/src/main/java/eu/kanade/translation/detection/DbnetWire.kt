@@ -88,12 +88,16 @@ object DbnetWire {
         if (listOf(workerTimings.preparation, workerTimings.inference, workerTimings.postprocess).any {
                 it.status != DbnetStageStatus.COMPLETED
             }
-        ) return DetectionResult.Failure("Métricas DBNet incompletas", workerTimings)
+        ) {
+            return DetectionResult.Failure("Métricas DBNet incompletas", workerTimings)
+        }
         val shape = workerTimings.shape
             ?: return DetectionResult.Failure("Formato DBNet ausente", workerTimings)
         if (shape.inputWidth != maskInputWidth || shape.inputHeight != maskInputHeight ||
             shape.maskWidth != maskWidth || shape.maskHeight != maskHeight
-        ) return DetectionResult.Failure("Formato DBNet inconsistente", workerTimings)
+        ) {
+            return DetectionResult.Failure("Formato DBNet inconsistente", workerTimings)
+        }
         return decodePayload(
             width,
             height,
@@ -135,7 +139,9 @@ object DbnetWire {
                 maskRatio,
                 maskBytes,
             )
-        ) return DetectionResult.Failure("Máscara DBNet inválida")
+        ) {
+            return DetectionResult.Failure("Máscara DBNet inválida")
+        }
         val mask = DbnetMask(maskWidth, maskHeight, maskInputWidth, maskInputHeight, maskRatio, maskBytes)
         val regions = ArrayList<TextRegion>(packed.size / 9)
         for (offset in packed.indices step 9) {
@@ -248,7 +254,9 @@ object DbnetWire {
             originalHeight !in 1..DbnetResizePlan.MAX_ORIGINAL_SIDE ||
             originalWidth.toLong() * originalHeight > DbnetResizePlan.MAX_ORIGINAL_AREA ||
             !maskRatio.isFinite() || maskBytes.size > MAX_MASK_BYTES
-        ) return false
+        ) {
+            return false
+        }
         val plan = try {
             DbnetResizePlan.create(originalWidth, originalHeight)
         } catch (_: IllegalArgumentException) {
@@ -256,7 +264,9 @@ object DbnetWire {
         }
         if (maskInputWidth != plan.inputWidth || maskInputHeight != plan.inputHeight || maskRatio != plan.ratio ||
             maskWidth !in 1..maskInputWidth || maskHeight !in 1..maskInputHeight
-        ) return false
+        ) {
+            return false
+        }
         val area = maskWidth * maskHeight // bounded before multiplication.
         if (maskBytes.size != (area + 7) / 8) return false
         val unusedBits = maskBytes.size * 8 - area

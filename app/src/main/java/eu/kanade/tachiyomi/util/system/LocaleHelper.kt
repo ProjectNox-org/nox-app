@@ -141,6 +141,14 @@ object LocaleHelper {
      * Return the default languages enabled for the sources.
      */
     fun getDefaultEnabledLanguages(): Set<String> {
-        return setOf("all", "en", Locale.getDefault().language)
+        // Nox targets the Brazilian community: keep Portuguese sources enabled by default, in
+        // addition to the system language and the multi-language catalogue.
+        return buildSet {
+            add("all")
+            add("en")
+            add("pt")
+            add("pt-BR")
+            add(Locale.getDefault().language)
+        }
     }
 }

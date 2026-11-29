@@ -65,7 +65,9 @@ class DeepLinkScreen(
                         )
                     } else {
                         navigator.pop()
-                        val source = uy.kohesive.injekt.Injekt.get<tachiyomi.domain.source.service.SourceManager>().get(resultState.manga.source)
+                        val source = uy.kohesive.injekt.Injekt.get<tachiyomi.domain.source.service.SourceManager>().get(
+                            resultState.manga.source,
+                        )
                         val intent = when (source) {
                             is eu.kanade.tachiyomi.animesource.AnimeSource ->
                                 eu.kanade.tachiyomi.ui.player.PlayerActivity.newIntent(

@@ -46,11 +46,9 @@ class NovelExtensionManager(
     private var availablePluginsMap: Map<String, NovelPlugin> = emptyMap()
 
     init {
-        scope.launch {
-            loadInstalledExtensions()
-            kotlinx.coroutines.delay(5_000L)
-            refreshAvailablePlugins()
-        }
+        // Load the installed plugins only; the catalogue refresh is triggered when the Novels
+        // screen opens, so startup does not wait on a network round-trip.
+        scope.launch { loadInstalledExtensions() }
     }
 
     fun loadInstalledExtensions() {
@@ -80,14 +78,19 @@ class NovelExtensionManager(
 
     fun getSourceIconUrl(sourceId: Long, sourceName: String? = null): String? {
         val installed = _installedExtensions.value.firstOrNull { ext ->
-            ext.sources.any { it.id == sourceId } || (sourceName != null && ext.plugin.name.equals(sourceName, ignoreCase = true))
+            ext.sources.any { it.id == sourceId } ||
+                (sourceName != null && ext.plugin.name.equals(sourceName, ignoreCase = true))
         }
         val icon = installed?.plugin?.iconUrl
         if (!icon.isNullOrBlank()) return icon
-        val availByPluginId = _availableExtensions.value.firstOrNull { it.plugin.id == installed?.plugin?.id }?.plugin?.iconUrl
+        val availByPluginId = _availableExtensions.value.firstOrNull {
+            it.plugin.id == installed?.plugin?.id
+        }?.plugin?.iconUrl
         if (!availByPluginId.isNullOrBlank()) return availByPluginId
         if (sourceName != null) {
-            val availByName = _availableExtensions.value.firstOrNull { it.plugin.name.equals(sourceName, ignoreCase = true) }?.plugin?.iconUrl
+            val availByName = _availableExtensions.value.firstOrNull {
+                it.plugin.name.equals(sourceName, ignoreCase = true)
+            }?.plugin?.iconUrl
             if (!availByName.isNullOrBlank()) return availByName
         }
         return null
@@ -111,7 +114,8 @@ class NovelExtensionManager(
             _isRefreshing.value = true
             try {
                 val stores = extensionStoreRepository.getAll().filter {
-                    it.signingKey == "NOVEL_REPO" || it.badgeLabel.equals("Novel", ignoreCase = true) || it.indexUrl.contains("plugins", ignoreCase = true)
+                    it.signingKey == "NOVEL_REPO" || it.badgeLabel.equals("Novel", ignoreCase = true) ||
+                        it.indexUrl.contains("plugins", ignoreCase = true)
                 }
                 val allPlugins = mutableListOf<NovelPlugin>()
                 for (store in stores) {
@@ -126,14 +130,18 @@ class NovelExtensionManager(
                         logcat(LogPriority.ERROR, e) { "Failed to load novel plugins from ${store.indexUrl}" }
                     }
                 }
-                
+
                 val availableMap = allPlugins.associateBy { it.id }
                 availablePluginsMap = availableMap
                 val updatedInstalled = _installedExtensions.value.map { inst ->
                     val avail = availableMap[inst.plugin.id]
-                    val hasUpdate = if (avail != null && avail.version.isNotBlank() && inst.plugin.version.isNotBlank()) {
+                    val hasUpdate = if (avail != null && avail.version.isNotBlank() &&
+                        inst.plugin.version.isNotBlank()
+                    ) {
                         isNewerVersion(avail.version, inst.plugin.version)
-                    } else false
+                    } else {
+                        false
+                    }
                     inst.copy(hasUpdate = hasUpdate)
                 }
                 _installedExtensions.value = updatedInstalled

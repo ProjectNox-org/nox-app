@@ -10,8 +10,8 @@ enum class OcrEngineType(val preferenceValue: Int) {
     fun supports(language: TextRecognizerLanguage): Boolean = true
 
     companion object {
-        fun fromPreferenceValue(value: Int): OcrEngineType =
-            entries.firstOrNull { it.preferenceValue == value } ?: ML_KIT
+        // PaddleOCR is not shipped in Nox; any stored value falls back to the ML Kit engine.
+        fun fromPreferenceValue(@Suppress("UNUSED_PARAMETER") value: Int): OcrEngineType = ML_KIT
 
         fun fromPref(preference: Preference<Int>): OcrEngineType {
             val storedValue = preference.get()

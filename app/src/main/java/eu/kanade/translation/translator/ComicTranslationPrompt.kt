@@ -56,7 +56,6 @@ internal fun chunkPages(
     return chunks
 }
 
-
 internal fun buildComicTranslationPrompt(
     fromLang: TextRecognizerLanguage,
     toLang: TextTranslatorLanguage,

@@ -49,8 +49,10 @@ class PaddleTextBlockMapperTest {
                 text = "watermark",
                 confidence = 0.30f,
                 points = listOf(
-                    OcrPoint(0f, 0f), OcrPoint(120f, 0f),
-                    OcrPoint(120f, 30f), OcrPoint(0f, 30f),
+                    OcrPoint(0f, 0f),
+                    OcrPoint(120f, 0f),
+                    OcrPoint(120f, 30f),
+                    OcrPoint(0f, 30f),
                 ),
             ),
         )
@@ -63,8 +65,10 @@ class PaddleTextBlockMapperTest {
                 text = "Hi",
                 confidence = 0.95f,
                 points = listOf(
-                    OcrPoint(0f, 0f), OcrPoint(1200f, 0f),
-                    OcrPoint(1200f, 600f), OcrPoint(0f, 600f),
+                    OcrPoint(0f, 0f),
+                    OcrPoint(1200f, 0f),
+                    OcrPoint(1200f, 600f),
+                    OcrPoint(0f, 600f),
                 ),
             ),
         )

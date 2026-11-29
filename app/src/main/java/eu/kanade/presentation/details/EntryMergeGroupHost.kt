@@ -1,5 +1,9 @@
 package eu.kanade.presentation.details
 
+import eu.kanade.domain.merge.EntryMergeManager
+import eu.kanade.domain.merge.GroupChapterFlags
+import eu.kanade.domain.merge.MergeScope
+import eu.kanade.presentation.components.ManageMergeSourceRow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,12 +14,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import eu.kanade.domain.merge.EntryMergeManager
-import eu.kanade.domain.merge.GroupChapterFlags
-import eu.kanade.domain.merge.MergeScope
+import logcat.LogPriority
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.merge.ChapterUnit
-import eu.kanade.presentation.components.ManageMergeSourceRow
 
 typealias EntryMergeSource = ManageMergeSourceRow
 
@@ -78,10 +80,18 @@ class EntryMergeGroupHost(
     fun observe(scope: CoroutineScope) {
         scope.launchIO {
             combine(anchorChanges, mergeManager.relatedIdsChanges()) { anchor, _ -> anchor }
-                .collectLatest { setRelated(mergeManager.computeRelatedIds(it)) }
+                .collectLatest { anchor ->
+                    runCatching { mergeManager.computeRelatedIds(anchor) }
+                        .onSuccess(::setRelated)
+                        .onFailure { logcat(LogPriority.WARN, it) { "Could not resolve merge group" } }
+                }
         }
         scope.launchIO {
-            _state.map { it.ids }.distinctUntilChanged().collectLatest { _chips.value = resolveSources(it) }
+            _state.map { it.ids.toList() }.distinctUntilChanged().collectLatest { ids ->
+                runCatching { resolveSources(ids.toLongArray()) }
+                    .onSuccess { _chips.value = it }
+                    .onFailure { logcat(LogPriority.WARN, it) { "Could not resolve merge sources" } }
+            }
         }
     }
 

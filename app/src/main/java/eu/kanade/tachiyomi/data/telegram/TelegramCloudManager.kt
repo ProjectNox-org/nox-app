@@ -1438,7 +1438,7 @@ class TelegramCloudManager(
             val notificationManager = androidx.core.app.NotificationManagerCompat.from(context)
             notificationManager.cancel(889911)
         }
-        
+
         downloadedCount > 0
     }
 

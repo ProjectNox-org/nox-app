@@ -318,7 +318,9 @@ private fun NovelExtensionDetailsDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (plugin.lang.isNotBlank()) {
                     Text(
-                        text = "${stringResource(MR.strings.ext_info_language)}: ${LocaleHelper.getSourceDisplayName(plugin.lang, LocalContext.current)}",
+                        text = "${stringResource(
+                            MR.strings.ext_info_language,
+                        )}: ${LocaleHelper.getSourceDisplayName(plugin.lang, LocalContext.current)}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

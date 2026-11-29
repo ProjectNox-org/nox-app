@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
@@ -23,8 +25,6 @@ import tachiyomi.source.local.LocalSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
-import logcat.LogPriority
-import tachiyomi.core.common.util.system.logcat
 import java.util.concurrent.ConcurrentHashMap
 
 class AndroidSourceManager(
@@ -52,7 +52,7 @@ class AndroidSourceManager(
         scope.launch {
             kotlinx.coroutines.flow.combine(
                 extensionManager.installedExtensionsFlow,
-                novelExtensionManager.installedExtensions
+                novelExtensionManager.installedExtensions,
             ) { mangaExtensions, novelExtensions ->
                 val mutableMap = ConcurrentHashMap<Long, Source>(
                     mapOf(
@@ -66,7 +66,8 @@ class AndroidSourceManager(
                             Injekt.get(),
                             Injekt.get(),
                         ),
-                        eu.kanade.tachiyomi.source.TelegramSource.ID to eu.kanade.tachiyomi.source.TelegramSource(context),
+                        eu.kanade.tachiyomi.source.TelegramSource.ID to
+                            eu.kanade.tachiyomi.source.TelegramSource(context),
                     ),
                 )
                 mangaExtensions.forEach { extension ->
@@ -118,7 +119,11 @@ class AndroidSourceManager(
 
     override fun getAll() = sourcesMapFlow.value.values.toList()
 
-    override fun getOnlineSources() = sourcesMapFlow.value.values.filter { it.id != LocalSource.ID && it.id != LocalAnimeSource.ID && it.id != eu.kanade.tachiyomi.source.TelegramSource.ID }
+    override fun getOnlineSources() = sourcesMapFlow.value.values.filter {
+        it.id != LocalSource.ID &&
+            it.id != LocalAnimeSource.ID &&
+            it.id != eu.kanade.tachiyomi.source.TelegramSource.ID
+    }
 
     override fun getStubSources(): List<StubSource> {
         val onlineSourceIds = getOnlineSources().map { it.id }

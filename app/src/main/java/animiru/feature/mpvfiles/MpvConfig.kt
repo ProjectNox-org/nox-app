@@ -89,6 +89,7 @@ class MpvConfig(
     }
 
     // ANK -->
+
     /**
      * Suspends until any in-flight copy has finished, so mpv never initializes against a
      * directory tree that is still being deleted and rewritten.
@@ -134,7 +135,6 @@ class MpvConfig(
             copyDirectoryContents(storageManager.getShadersDirectory(), shadersDir)
         }
 
-
         runCatching {
             val luaFile = scriptsDir?.createFile("aniyomi.lua")
             if (luaFile != null) {
@@ -162,7 +162,6 @@ class MpvConfig(
             logcat(LogPriority.ERROR, it) { "Failed to copy asset shaders: ${it.message}" }
         }
     }
-
 
     private suspend fun copyFontsDirectory(mpvDir: UniFile) {
         // Note: Specific configuration workaround for mpv file options.

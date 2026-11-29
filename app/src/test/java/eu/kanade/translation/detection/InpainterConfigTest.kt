@@ -16,7 +16,8 @@ class InpainterConfigTest {
 
     @Test
     fun `boxfill config properties are retained`() {
-        val cfg = InpainterConfig(method = InpainterConfig.METHOD_BOXFILL, tileSize = 512, maskDilate = 12f, bboxPad = 8)
+        val cfg =
+            InpainterConfig(method = InpainterConfig.METHOD_BOXFILL, tileSize = 512, maskDilate = 12f, bboxPad = 8)
         assertEquals("boxfill", cfg.method)
         assertEquals(512, cfg.tileSize)
         assertEquals(12f, cfg.maskDilate)

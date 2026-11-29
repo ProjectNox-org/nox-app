@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
@@ -56,7 +57,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.Slider
 import eu.kanade.tachiyomi.R
 import tachiyomi.presentation.core.components.Pill
 import tachiyomi.presentation.core.components.material.padding
@@ -316,7 +316,6 @@ fun BaseVerticalSliderItem(
         track = track,
     )
 }
-
 
 fun generateSliderColors(baseColor: Color): SliderColors {
     // Utility function to darken a color

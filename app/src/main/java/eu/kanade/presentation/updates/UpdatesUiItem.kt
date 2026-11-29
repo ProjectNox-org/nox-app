@@ -51,13 +51,13 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import tachiyomi.presentation.core.components.ListGroupHeader
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.selectedBackground
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 internal fun LazyListScope.updatesLastUpdatedItem(
     lastUpdated: Long,
@@ -126,7 +126,9 @@ internal fun LazyListScope.updatesUiItems(
                     isExpanded = item.isExpanded,
                     onToggleExpand = if (item.isLeader && item.extraCount > 0) {
                         { onToggleExpand?.invoke(updatesItem.update.mangaId) }
-                    } else null,
+                    } else {
+                        null
+                    },
                     readProgress = updatesItem.update.lastPageRead
                         .takeIf { !updatesItem.update.read && it > 0L }
                         ?.let {

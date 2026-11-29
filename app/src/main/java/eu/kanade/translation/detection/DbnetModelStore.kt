@@ -38,7 +38,8 @@ class DbnetModelStore(
                     continue
                 }
                 if (target.inputStream().use { digest(it, asset.size, checkCancelled) } == asset.sha256) {
-                    verifiedStamps[canonicalPath] = VerifiedModelStamp(target.length(), target.lastModified(), asset.sha256)
+                    verifiedStamps[canonicalPath] =
+                        VerifiedModelStamp(target.length(), target.lastModified(), asset.sha256)
                     continue
                 }
                 verifiedStamps.remove(canonicalPath)

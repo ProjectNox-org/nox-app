@@ -1,6 +1,5 @@
 package eu.kanade.translation.translator
 
-import kotlinx.coroutines.tasks.await
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
@@ -9,6 +8,7 @@ import eu.kanade.translation.memory.TranslationCache
 import eu.kanade.translation.memory.TranslationGlossary
 import eu.kanade.translation.model.PageTranslation
 import eu.kanade.translation.recognizer.TextRecognizerLanguage
+import kotlinx.coroutines.tasks.await
 
 class MLKitTranslator(
     override val fromLang: TextRecognizerLanguage,

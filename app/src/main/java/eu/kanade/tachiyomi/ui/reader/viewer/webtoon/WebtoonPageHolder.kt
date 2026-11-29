@@ -222,7 +222,9 @@ class WebtoonPageHolder(
         return if (isDoublePage) {
             val rotation = if (viewer.config.dualPageRotateToFitInvert) -90f else 90f
             ImageUtil.rotateImage(imageSource, rotation)
-        } else imageSource
+        } else {
+            imageSource
+        }
     }
 
     private fun setError(error: Throwable?) {

@@ -165,7 +165,7 @@ class AotPageInpainterTest {
         val count = pageInpainter.inpaintPageWithReader(
             reader = reader,
             page = page,
-            encodePatch = { px, w, h -> "patch:${w}x${h}:${px.size}" },
+            encodePatch = { px, w, h -> "patch:${w}x$h:${px.size}" },
         )
 
         assertEquals(1, count, "Only the artwork block needs neural reconstruction")
@@ -229,11 +229,15 @@ class AotPageInpainterTest {
         val count = pageInpainter.inpaintPageWithReader(
             reader = reader,
             page = page,
-            encodePatch = { _, w, h -> "webp:${w}x${h}" },
+            encodePatch = { _, w, h -> "webp:${w}x$h" },
         )
 
         assertEquals(3, count)
-        assertEquals(2, backend.inpaintCalls, "Two nearby top blocks share one 512x512 pass; bottom block uses a second")
+        assertEquals(
+            2,
+            backend.inpaintCalls,
+            "Two nearby top blocks share one 512x512 pass; bottom block uses a second",
+        )
     }
 
     @Test
@@ -448,10 +452,14 @@ class AotPageInpainterTest {
         val count = pageInpainter.inpaintPageWithReader(
             reader = reader,
             page = page,
-            encodePatch = { _, w, h -> "patch:${w}x${h}" },
+            encodePatch = { _, w, h -> "patch:${w}x$h" },
         )
 
         assertEquals(1, count)
-        assertEquals(-0x1000000, burstBlock.foregroundColor, "Light burst interior must keep black text despite black outer corners")
+        assertEquals(
+            -0x1000000,
+            burstBlock.foregroundColor,
+            "Light burst interior must keep black text despite black outer corners",
+        )
     }
 }

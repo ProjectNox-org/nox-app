@@ -24,8 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.dp
 import eu.kanade.core.preference.asToggleableState
 import eu.kanade.presentation.category.visualName
 import tachiyomi.core.common.preference.CheckboxState
@@ -88,24 +88,27 @@ fun CategoryCreateDialog(
                     isError = name.isNotEmpty() && nameAlreadyExists,
                     singleLine = true,
                 )
-                
+
                 Spacer(modifier = Modifier.padding(top = 16.dp))
-                
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly) {
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+                ) {
                     androidx.compose.material3.FilterChip(
                         selected = selectedMedia == tachiyomi.domain.category.model.Category.MediaType.MANGA,
                         onClick = { selectedMedia = tachiyomi.domain.category.model.Category.MediaType.MANGA },
-                        label = { Text("Mangá") }
+                        label = { Text("Mangá") },
                     )
                     androidx.compose.material3.FilterChip(
                         selected = selectedMedia == tachiyomi.domain.category.model.Category.MediaType.ANIME,
                         onClick = { selectedMedia = tachiyomi.domain.category.model.Category.MediaType.ANIME },
-                        label = { Text("Anime") }
+                        label = { Text("Anime") },
                     )
                     androidx.compose.material3.FilterChip(
                         selected = selectedMedia == tachiyomi.domain.category.model.Category.MediaType.NOVEL,
                         onClick = { selectedMedia = tachiyomi.domain.category.model.Category.MediaType.NOVEL },
-                        label = { Text("Novel") }
+                        label = { Text("Novel") },
                     )
                 }
             }

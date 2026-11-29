@@ -87,7 +87,9 @@ internal object MlKitLineClusterer {
 
         val lastLine = cluster.last()
         val lastEndsSentence = endsWithTerminalPunctuation(lastLine.text)
-        if (lastEndsSentence && overlapRatio < SENTENCE_SPLIT_HORIZONTAL_OVERLAP && centerDiffX > maxW * SENTENCE_SPLIT_CENTER_RATIO) {
+        if (lastEndsSentence && overlapRatio < SENTENCE_SPLIT_HORIZONTAL_OVERLAP &&
+            centerDiffX > maxW * SENTENCE_SPLIT_CENTER_RATIO
+        ) {
             return true
         }
 

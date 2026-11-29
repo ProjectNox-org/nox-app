@@ -28,7 +28,9 @@ class WebtoonBubbleAnalysisPlannerTest {
 
         slices.forEach { slice ->
             assertTrue(slice.height > 0)
-            assertTrue(pageWidth.toLong() * slice.height.toLong() <= WebtoonBubbleAnalysisPlanner.DEFAULT_MAX_ANALYSIS_PIXELS)
+            assertTrue(
+                pageWidth.toLong() * slice.height.toLong() <= WebtoonBubbleAnalysisPlanner.DEFAULT_MAX_ANALYSIS_PIXELS,
+            )
         }
 
         for (i in 0 until slices.lastIndex) {

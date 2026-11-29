@@ -55,13 +55,13 @@ import tachiyomi.core.metadata.comicinfo.ComicInfo
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import tachiyomi.domain.manga.interactor.GetLibraryManga
 import java.io.File
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
@@ -349,14 +349,13 @@ class Downloader(
             mangaTitle = download.manga.title,
             chapterName = download.chapter.name,
             chapterDirname = chapterDirname,
-            localSourceMangaDir = mangaDir
+            localSourceMangaDir = mangaDir,
         )
 
         if (restoredFromCloud) {
             // Se puxou com sucesso da nuvem, finge que acabou de baixar e encerra o fluxo!
             cache.addChapter(chapterDirname, mangaDir, download.manga)
             download.status = Download.State.DOWNLOADED
-            scope.launch { eu.kanade.tachiyomi.data.profile.ProfileChecker.checkAchievements(context) }
             return
         }
 
@@ -445,7 +444,6 @@ class Downloader(
             DiskUtil.createNoMediaFile(tmpDir, context)
 
             download.status = Download.State.DOWNLOADED
-            scope.launch { eu.kanade.tachiyomi.data.profile.ProfileChecker.checkAchievements(context) }
 
             val chapterFile = mangaDir.findFile("$chapterDirname.cbz") ?: mangaDir.findFile(chapterDirname)
             if (chapterFile != null) {

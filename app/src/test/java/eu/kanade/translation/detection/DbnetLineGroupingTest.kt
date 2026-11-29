@@ -1,12 +1,12 @@
 package eu.kanade.translation.detection
 
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 class DbnetLineGroupingTest {
     private fun horizontal(x: Float, y: Float, width: Float = 40f, height: Float = 10f) =

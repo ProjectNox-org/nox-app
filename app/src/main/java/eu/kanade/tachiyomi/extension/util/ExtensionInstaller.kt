@@ -118,7 +118,9 @@ internal class ExtensionInstaller(
         isUpdateForPrivatelyInstalled: Boolean = false,
         isAnime: Boolean = false,
     ) {
-        if (isUpdateForPrivatelyInstalled || isAnime || extensionInstaller.get() == BasePreferences.ExtensionInstaller.PRIVATE) {
+        if (isUpdateForPrivatelyInstalled || isAnime ||
+            extensionInstaller.get() == BasePreferences.ExtensionInstaller.PRIVATE
+        ) {
             installApkPrivately(downloadId, tempFile)
             return
         }

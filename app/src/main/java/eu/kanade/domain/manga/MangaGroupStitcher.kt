@@ -3,7 +3,6 @@ package eu.kanade.domain.manga
 import eu.kanade.domain.merge.MergedGroupStitcher
 import eu.kanade.domain.merge.storedUnitsOf
 import eu.kanade.presentation.util.normalizeMergedEpisodeNumber
-import tachiyomi.domain.merge.rankingStamps
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.ChapterAggregation
@@ -11,6 +10,7 @@ import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.merge.MergeGroupRepository
 import tachiyomi.domain.merge.MergedChapterUnitRepository.GroupStitch
 import tachiyomi.domain.merge.model.ContentType
+import tachiyomi.domain.merge.rankingStamps
 import tachiyomi.domain.source.service.SourceManager
 
 open class MangaGroupStitcher(

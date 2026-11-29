@@ -23,20 +23,34 @@ class TranslationCleanupCoverageTest {
 
     @Test
     fun `grouped cleanup covers the corners of the wide final OCR fragment`() {
-        val merged = TranslationBlockGrouper.group(listOf(fragment(170f, 100f, 40f), fragment(100f, 200f, 200f))).single()
+        val merged = TranslationBlockGrouper.group(
+            listOf(fragment(170f, 100f, 40f), fragment(100f, 200f, 200f)),
+        ).single()
         val patches = merged.resolvedCleanupPatches(400f, 400f)
 
         for (point in listOf(100.1f to 219.9f, 299.9f to 219.9f, 170.1f to 100.1f)) {
-            assertTrue(patches.any { covers(it, point.first, point.second) }, "Source glyph corner $point is left visible")
+            assertTrue(
+                patches.any {
+                    covers(it, point.first, point.second)
+                },
+                "Source glyph corner $point is left visible",
+            )
         }
     }
 
     @Test
     fun `merging source fragments does not erase artwork in the gap between them`() {
-        val merged = TranslationBlockGrouper.group(listOf(fragment(170f, 100f, 40f), fragment(100f, 200f, 200f))).single()
+        val merged = TranslationBlockGrouper.group(
+            listOf(fragment(170f, 100f, 40f), fragment(100f, 200f, 200f)),
+        ).single()
         val patches = merged.resolvedCleanupPatches(400f, 400f)
 
-        assertFalse(patches.any { covers(it, 190f, 160f) }, "No source glyphs belong to the space between the fragments")
+        assertFalse(
+            patches.any {
+                covers(it, 190f, 160f)
+            },
+            "No source glyphs belong to the space between the fragments",
+        )
         assertFalse(patches.any { covers(it, 330f, 210f) }, "A neighboring balloon must remain untouched")
     }
 
