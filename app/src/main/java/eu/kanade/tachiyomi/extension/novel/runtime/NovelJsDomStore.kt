@@ -23,6 +23,13 @@ class NovelJsDomStore {
     private val nodes = LinkedHashMap<Int, Node>(256, 0.75f, true)
     private val nodeToHandle = java.util.IdentityHashMap<Node, Int>(256)
 
+    /** Per-document handle bookkeeping, oldest parsed document first. */
+    private val documents = LinkedHashMap<Document, DocumentHandles>()
+
+    private class DocumentHandles(val rootHandle: Int) {
+        val handles = LinkedHashSet<Int>()
+    }
+
     // ------------------------------------------------------------------
     // Document lifecycle
     // ------------------------------------------------------------------
@@ -36,6 +43,11 @@ class NovelJsDomStore {
      */
     fun loadDocument(html: String): Int {
         val doc: Document = Jsoup.parse(html)
+        // Bound how many whole documents stay pinned in memory.
+        while (documents.size >= MAX_DOCUMENTS) {
+            val oldest = documents.keys.firstOrNull() ?: break
+            releaseDocument(oldest)
+        }
         return assignHandle(doc)
     }
 
@@ -358,15 +370,15 @@ class NovelJsDomStore {
     // ------------------------------------------------------------------
 
     fun release(handle: Int) {
-        val removed = nodes.remove(handle)
-        if (removed != null) {
-            nodeToHandle.remove(removed)
-        }
+        val removed = nodes.remove(handle) ?: return
+        nodeToHandle.remove(removed)
+        documentHandlesFor(removed)?.handles?.remove(handle)
     }
 
     fun releaseAll() {
         nodes.clear()
         nodeToHandle.clear()
+        documents.clear()
         nextHandle = 1
     }
 
@@ -383,8 +395,40 @@ class NovelJsDomStore {
         val h = nextHandle++
         nodes[h] = node
         nodeToHandle[node] = h
+
+        val doc = node.root() as? Document
+        if (doc != null) {
+            val state = documents.getOrPut(doc) { DocumentHandles(h) }
+            state.handles.add(h)
+            // Cap handles pinned by a single document: drop its oldest handles first,
+            // but never the document root handle itself.
+            while (state.handles.size > MAX_HANDLES_PER_DOCUMENT) {
+                val oldest = state.handles.firstOrNull { it != state.rootHandle } ?: break
+                state.handles.remove(oldest)
+                nodes.remove(oldest)?.let { nodeToHandle.remove(it) }
+            }
+            // Cap the number of documents itself (each document pins its whole tree).
+            while (documents.size > MAX_DOCUMENTS) {
+                val oldestDoc = documents.keys.firstOrNull() ?: break
+                releaseDocument(oldestDoc)
+            }
+        }
+
         evictIfNeeded()
         return h
+    }
+
+    private fun documentHandlesFor(node: Node): DocumentHandles? {
+        val doc = node.root() as? Document ?: return null
+        return documents[doc]
+    }
+
+    private fun releaseDocument(doc: Document) {
+        val state = documents.remove(doc) ?: return
+        state.handles.forEach { handle ->
+            nodes.remove(handle)?.let { nodeToHandle.remove(it) }
+        }
+        state.handles.clear()
     }
 
     private fun elementOrNull(handle: Int): Element? {
@@ -400,6 +444,7 @@ class NovelJsDomStore {
         while (iterator.hasNext() && removed < toRemove) {
             val entry = iterator.next()
             nodeToHandle.remove(entry.value)
+            documentHandlesFor(entry.value)?.handles?.remove(entry.key)
             iterator.remove()
             removed++
         }
@@ -407,5 +452,7 @@ class NovelJsDomStore {
 
     companion object {
         private const val MAX_HANDLES = 50_000
+        private const val MAX_HANDLES_PER_DOCUMENT = 5_000
+        private const val MAX_DOCUMENTS = 4
     }
 }

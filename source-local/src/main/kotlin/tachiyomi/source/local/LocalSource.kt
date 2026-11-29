@@ -330,6 +330,12 @@ class LocalSource(
         }
     }
 
+    /** True when the archive entry exists and its header identifies a supported image. */
+    private fun isImageEntry(reader: mihon.core.archive.ArchiveReader, name: String): Boolean {
+        val stream = reader.getInputStream(name) ?: return false
+        return stream.use { ImageUtil.findImageType(it) != null }
+    }
+
     private fun updateCover(chapter: SChapter, manga: SManga): UniFile? {
         return try {
             when (val format = getFormat(chapter)) {
@@ -351,17 +357,19 @@ class LocalSource(
                         val entry = reader.useEntries { entries ->
                             entries
                                 .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
-                                .find { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
+                                .find { it.isFile && isImageEntry(reader, it.name) }
                         }
 
-                        entry?.let { coverManager.update(manga, reader.getInputStream(it.name)!!) }
+                        val stream = entry?.let { reader.getInputStream(it.name) }
+                        stream?.let { coverManager.update(manga, it) }
                     }
                 }
                 is Format.Epub -> {
                     format.file.epubReader(context).use { epub ->
                         val entry = epub.getImagesFromPages().firstOrNull()
 
-                        entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
+                        val stream = entry?.let { epub.getInputStream(it) }
+                        stream?.let { coverManager.update(manga, it) }
                     }
                 }
             }
