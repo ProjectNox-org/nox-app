@@ -27,3 +27,6 @@
 *.so binary
 *.pem binary
 *.crt binary
+
+# SQLDelight schema snapshots (SQLite binary)
+*.db binary
