@@ -13,14 +13,14 @@ import uy.kohesive.injekt.api.get
 /**
  * Registers the Project Nox extension stores on first launch.
  *
- * The two APK stores are added as v2 stores (the gzipped protobuf `index.pb`), which is what current
- * Mihon/Aniyomi repositories publish; the brand-new extension store subsystem reads them natively.
- * The novel store is the LNReader plugin catalogue, which the novel subsystem identifies by the
+ * The two APK stores are added through their v2 index (`index.pb`, the gzipped protobuf format
+ * current Mihon/Aniyomi repositories publish), which the extension-store subsystem reads natively.
+ * The novel store is the LNReader plugin catalogue, which the novel subsystem recognises by the
  * `NOVEL_REPO` signing key.
  *
- * Seeding is skipped when the user already has any store configured, so a manual setup or a restored
- * backup is never overwritten. If a network fetch fails the flag is not set, so the next launch
- * retries.
+ * Seeding only happens while the store list is empty or already contains nothing but our defaults,
+ * so a manual setup or a restored backup is never overwritten. A failed network fetch leaves the
+ * flag unset, and the next launch retries only the stores that are still missing.
  */
 class SetupNoxExtensionStoresMigration : Migration {
     override val version: Float = Migration.ALWAYS
@@ -31,28 +31,29 @@ class SetupNoxExtensionStoresMigration : Migration {
         if (seeded.get()) return false
 
         val repository = Injekt.get<ExtensionStoreRepository>()
-        if (repository.getAll().isEmpty()) {
-            MANGA_STORE.let { url ->
-                repository.insert(url).onFailure {
-                    logcat(LogPriority.ERROR, it) { "Failed to seed the manga store" }
-                    return false
-                }
-            }
-            ANIME_STORE.let { url ->
-                repository.insert(url).onFailure {
-                    logcat(LogPriority.ERROR, it) { "Failed to seed the anime store" }
-                    return false
-                }
-            }
+        val existing = repository.getAll().map { it.indexUrl }.toSet()
+        val onlyDefaults = existing.all { it in DEFAULTS }
+        if (!onlyDefaults) {
+            // The user configured their own stores; do not add ours on top.
+            seeded.set(true)
+            return false
         }
 
-        repository.insert(NOVEL_STORE)
-            .onFailure {
-                // The catalogue URL is stable, but keep the novel store registered even offline: the
-                // plugin manager resolves it lazily.
-                logcat(LogPriority.WARN, it) { "Failed to fetch the novel catalogue, storing it as-is" }
+        if (MANGA_STORE !in existing && repository.insert(MANGA_STORE).isFailure) {
+            logcat(LogPriority.ERROR) { "Failed to seed the manga store; retrying next launch" }
+            return false
+        }
+        if (ANIME_STORE !in existing && repository.insert(ANIME_STORE).isFailure) {
+            logcat(LogPriority.ERROR) { "Failed to seed the anime store; retrying next launch" }
+            return false
+        }
+        if (NOVEL_STORE !in existing) {
+            repository.insert(NOVEL_STORE).onFailure {
+                // Keep the catalogue registered even offline; the novel manager resolves it lazily.
+                logcat(LogPriority.WARN, it) { "Novel catalogue unavailable, registering it as-is" }
                 repository.insertFromPreference(NOVEL_STORE, "Project Nox Novels")
             }
+        }
 
         seeded.set(true)
         return true
@@ -65,5 +66,7 @@ class SetupNoxExtensionStoresMigration : Migration {
             "https://raw.githubusercontent.com/ProjectNox-org/anime-extensoes/repo/index.pb"
         const val NOVEL_STORE =
             "https://raw.githubusercontent.com/ProjectNox-org/novel-extensoes/repo/.dist/plugins.min.json"
+
+        val DEFAULTS = setOf(MANGA_STORE, ANIME_STORE, NOVEL_STORE)
     }
 }
