@@ -23,27 +23,29 @@ class BackupDecoder(
      * Decode a potentially-gzipped backup.
      */
     fun decode(uri: Uri): Backup {
-        return context.contentResolver.openInputStream(uri)!!.use { inputStream ->
-            val source = inputStream.source().buffer()
+        val inputStream = context.contentResolver.openInputStream(uri)
+            ?: throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
 
-            val peeked = source.peek().apply {
-                require(2)
-            }
-            val id1id2 = peeked.readShort()
-            val isGzip = id1id2.toInt() == 0x1f8b
+        return inputStream.use { stream ->
+            val source = stream.source().buffer()
+
+            val isGzip = runCatching {
+                source.peek().apply { require(2) }.readShort().toInt() == 0x1f8b
+            }.getOrDefault(false)
             val bytes = (if (isGzip) source.gzip().buffer() else source)
                 .use { it.readByteArray() }
-            val jsonLike = bytes.isNotEmpty() &&
-                (bytes[0] == '{'.code.toByte() || bytes[0] == '['.code.toByte())
 
-            // JSON backups (Mihon/Aniyomi forks and older Nox exports) use the same model shape.
+            // JSON backups (Mihon/Aniyomi forks and older Nox exports) start with `{`.
+            val jsonLike = bytes.firstNonWhitespaceByte() == '{'.code.toByte()
+
+            // JSON backups use the same model shape.
             if (jsonLike) {
                 runCatching {
                     json.decodeFromString(Backup.serializer(), bytes.decodeToString())
-                }.onSuccess { return@use it }
+                }.onSuccess { return@use requireKnownBackup(it) }
             }
 
-            try {
+            val backup = try {
                 parser.decodeFromByteArray(Backup.serializer(), bytes)
             } catch (_: SerializationException) {
                 if (jsonLike) {
@@ -51,7 +53,35 @@ class BackupDecoder(
                 }
                 throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
             }
+            return@use requireKnownBackup(backup)
         }
+    }
+
+    private fun ByteArray.firstNonWhitespaceByte(): Byte? = firstOrNull { byte ->
+        byte != ' '.code.toByte() &&
+            byte != '\n'.code.toByte() &&
+            byte != '\r'.code.toByte() &&
+            byte != '\t'.code.toByte()
+    }
+
+    /**
+     * Guards against payloads from an unparseable (future) version: protobuf silently drops fields
+     * it does not know, so such a backup decodes to an empty shell instead of failing. An old
+     * backup without the newer optional fields still decodes with its library intact.
+     */
+    private fun requireKnownBackup(backup: Backup): Backup {
+        val empty = backup.backupManga.isEmpty() &&
+            backup.backupCategories.isEmpty() &&
+            backup.backupSources.isEmpty() &&
+            backup.backupPreferences.isEmpty() &&
+            backup.backupSourcePreferences.isEmpty() &&
+            backup.backupExtensionStores.isEmpty() &&
+            backup.backupPrivateExtensions.isEmpty() &&
+            backup.backupMergeGroups.isEmpty()
+        if (empty) {
+            throw IOException(context.stringResource(MR.strings.invalid_backup_file_missing_manga))
+        }
+        return backup
     }
 
     private val json = Json {

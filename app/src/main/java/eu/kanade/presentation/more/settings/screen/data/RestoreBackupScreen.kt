@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.viewModelScope
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
@@ -34,7 +35,9 @@ import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import mihon.core.viewmodel.StateViewModel
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.LazyColumnWithAction
@@ -192,7 +195,13 @@ class RestoreBackupViewModel(
     }
 
     init {
-        validate(uri.toUri())
+        // Decoding a full backup (up to ~48 MB with embedded extensions) must not run on the main
+        // thread; validate off the UI dispatcher and publish the result through the StateFlow.
+        viewModelScope.launch {
+            withIOContext {
+                validate(uri.toUri())
+            }
+        }
     }
 
     fun toggle(setter: (RestoreOptions, Boolean) -> RestoreOptions, enabled: Boolean) {

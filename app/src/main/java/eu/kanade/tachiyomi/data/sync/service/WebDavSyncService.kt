@@ -4,6 +4,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.GlobalProgressBus
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.coroutines.delay
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import okhttp3.Credentials
@@ -16,11 +17,22 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.IOException
+
+/** Invalid WebDAV configuration (URL scheme or empty credentials). */
+class WebDavSettingsException(message: String) : IOException(message)
+
+/** The WebDAV server rejected our credentials or our permissions. */
+class WebDavAuthException(message: String) : IOException(message)
+
+/** The remote copy kept changing while we were publishing the merged backup. */
+class WebDavConflictException(message: String) : IOException(message)
 
 /**
  * WebDAV backend (Nextcloud, ownCloud, Synology, ...). The remote file is the plain protobuf
  * `Backup`, the same payload the local backup uses, so a file can be inspected/restored manually.
- * ETags guard against two devices writing at once; a precondition failure asks the user to retry.
+ * ETags guard against two devices writing at once; a precondition failure triggers a re-pull,
+ * re-merge and bounded retry.
  */
 class WebDavSyncService(
     syncPreferences: SyncPreferences,
@@ -39,55 +51,90 @@ class WebDavSyncService(
         get() = if (folder.isEmpty()) "$baseUrl/$FILE_NAME" else "$baseUrl/$folder/$FILE_NAME"
 
     override suspend fun doSync(local: Backup): Backup? = withIOContext {
-        if (!validateSettings()) return@withIOContext null
+        checkSettings()
         GlobalProgressBus.start("Sincronizando biblioteca")
         try {
             ensureFolder()
 
-            val lastEtag = syncPreferences.lastSyncEtag().get()
-            val remote = pull(lastEtag)
-            if (remote == null && lastEtag.isNotEmpty()) {
-                // Not modified since the last sync.
-                return@withIOContext local
-            }
+            var attempt = 1
+            var outcome: Backup? = null
+            while (outcome == null) {
+                val lastEtag = syncPreferences.lastSyncEtag().get()
+                val pulled = pull(lastEtag)
+                if (pulled.status == PullStatus.NOT_MODIFIED) {
+                    // Not modified since the last successful sync.
+                    return@withIOContext local
+                }
+                if (pulled.status == PullStatus.NOT_FOUND && lastEtag.isNotEmpty()) {
+                    // The remote copy was deleted or replaced elsewhere: the stored validator is
+                    // stale, so drop it and republish the local data.
+                    syncPreferences.lastSyncEtag().set("")
+                }
 
-            val merged = if (remote == null) local else mergeSyncData(local, remote)
-            if (remote == null || merged != local) {
-                push(merged, lastEtag)
+                val remote = pulled.backup
+                val etagToMatch = if (pulled.status == PullStatus.NOT_FOUND) "" else lastEtag
+                val merged = if (remote == null) local else mergeSyncData(local, remote)
+
+                if (remote != null && merged == local && attempt == 1) {
+                    // Nothing changed on either side; the remote copy is already up to date.
+                    return@withIOContext merged
+                }
+
+                when (push(merged, etagToMatch)) {
+                    PushResult.SUCCESS -> outcome = merged
+                    PushResult.PRECONDITION_FAILED, PushResult.SERVER_ERROR -> {
+                        if (attempt >= MAX_ATTEMPTS) {
+                            throw WebDavConflictException(
+                                "Sync conflict: the remote backup kept changing. Try again later.",
+                            )
+                        }
+                        delay(RETRY_DELAY_MS * attempt)
+                        attempt++
+                    }
+                }
             }
-            merged
+            outcome
         } finally {
             GlobalProgressBus.finish()
         }
     }
 
-    private fun validateSettings(): Boolean {
+    private fun checkSettings() {
         val parsed = baseUrl.toHttpUrlOrNull()
-        if (parsed == null || (parsed.scheme != "https" && parsed.scheme != "http")) {
-            logcat(LogPriority.ERROR) { "Invalid WebDAV URL" }
-            return false
+            ?: throw WebDavSettingsException("Invalid WebDAV URL")
+        if (parsed.scheme != "https" && !(parsed.scheme == "http" && parsed.host.isLoopbackHost())) {
+            throw WebDavSettingsException(
+                "WebDAV over plain HTTP is not allowed. Use HTTPS (or localhost for local servers).",
+            )
         }
         if (username.isBlank() || password.isBlank()) {
-            logcat(LogPriority.ERROR) { "WebDAV credentials are empty" }
-            return false
+            throw WebDavAuthException("WebDAV credentials are empty")
         }
-        return true
     }
+
+    private fun String.isLoopbackHost(): Boolean = this == "localhost" || this == "127.0.0.1" || this == "::1" || this == "[::1]"
 
     private fun ensureFolder() {
         if (folder.isEmpty()) return
         var current = baseUrl
         folder.split('/').filter { it.isNotBlank() }.forEach { part ->
             current = "$current/$part"
-            val response = client.newCall(
+            client.newCall(
                 Request.Builder().url(current).method("MKCOL", null).header("Authorization", authorization).build(),
-            ).execute()
-            response.close()
-            // 405/409 mean the collection already exists.
+            ).execute().use { response ->
+                when {
+                    response.isSuccessful -> Unit
+                    // 405/409 mean the collection already exists.
+                    response.code == 405 || response.code == 409 -> Unit
+                    response.code == 401 || response.code == 403 ->
+                        throw WebDavAuthException("WebDAV folder creation denied: HTTP ${response.code}")
+                    else -> throw IOException("WebDAV folder creation failed: HTTP ${response.code}")
+                }
+            }
         }
     }
 
-    private fun pull(lastEtag: String): Backup? {
+    private fun pull(lastEtag: String): Pulled {
         val builder = Request.Builder()
             .url(fileUrl)
             .header("Authorization", authorization)
@@ -95,23 +142,26 @@ class WebDavSyncService(
 
         client.newCall(builder.build()).execute().use { response ->
             return when {
-                response.code == 304 -> null
-                response.code == 404 -> null
+                response.code == 304 -> Pulled(PullStatus.NOT_MODIFIED, null)
+                response.code == 404 -> Pulled(PullStatus.NOT_FOUND, null)
                 response.isSuccessful -> {
-                    val etag = response.header("ETag")?.trim('"').orEmpty()
-                    if (etag.isNotEmpty()) syncPreferences.lastSyncEtag().set(etag)
-                    runCatching {
+                    // Never persist the ETag here: a failing merge/PUT would leave the new
+                    // validator stored and the next run would get 304 and skip the remote changes.
+                    val backup = runCatching {
                         protoBuf.decodeFromByteArray(Backup.serializer(), response.body.bytes())
                     }.onFailure {
                         logcat(LogPriority.ERROR, it) { "Remote sync file is not a valid backup" }
                     }.getOrNull()
+                    Pulled(PullStatus.LOADED, backup)
                 }
-                else -> throw IllegalStateException("WebDAV download failed: HTTP ${response.code}")
+                response.code == 401 || response.code == 403 ->
+                    throw WebDavAuthException("WebDAV download denied: HTTP ${response.code}")
+                else -> throw IOException("WebDAV download failed: HTTP ${response.code}")
             }
         }
     }
 
-    private fun push(backup: Backup, etag: String) {
+    private fun push(backup: Backup, etag: String): PushResult {
         val body = protoBuf.encodeToByteArray(Backup.serializer(), backup)
             .toRequestBody("application/octet-stream".toMediaType())
         val builder = Request.Builder()
@@ -121,19 +171,32 @@ class WebDavSyncService(
         if (etag.isNotEmpty()) builder.header("If-Match", etag)
 
         client.newCall(builder.build()).execute().use { response ->
-            if (response.code == 412) {
-                throw IllegalStateException("Sync conflict: another device updated the remote backup. Try again.")
-            }
-            if (!response.isSuccessful) {
-                throw IllegalStateException("WebDAV upload failed: HTTP ${response.code}")
-            }
-            response.header("ETag")?.trim('"')?.takeIf { it.isNotEmpty() }?.let {
-                syncPreferences.lastSyncEtag().set(it)
+            return when {
+                response.isSuccessful -> {
+                    // Only a successful PUT establishes the validator for the next sync.
+                    response.header("ETag")?.trim('"')?.takeIf { it.isNotEmpty() }?.let {
+                        syncPreferences.lastSyncEtag().set(it)
+                    }
+                    PushResult.SUCCESS
+                }
+                response.code == 412 -> PushResult.PRECONDITION_FAILED
+                response.code in 500..599 -> PushResult.SERVER_ERROR
+                response.code == 401 || response.code == 403 ->
+                    throw WebDavAuthException("WebDAV upload denied: HTTP ${response.code}")
+                else -> throw IOException("WebDAV upload failed: HTTP ${response.code}")
             }
         }
     }
 
+    private enum class PullStatus { NOT_MODIFIED, NOT_FOUND, LOADED }
+
+    private data class Pulled(val status: PullStatus, val backup: Backup?)
+
+    private enum class PushResult { SUCCESS, PRECONDITION_FAILED, SERVER_ERROR }
+
     private companion object {
         const val FILE_NAME = "nox_sync.proto"
+        const val MAX_ATTEMPTS = 3
+        const val RETRY_DELAY_MS = 1_000L
     }
 }

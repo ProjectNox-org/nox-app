@@ -3,7 +3,9 @@ package eu.kanade.tachiyomi.data.sync.service
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupMergeGroup
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -37,12 +39,29 @@ abstract class SyncService(
                 .distinctBy { it.name },
             backupNovelPlugins = (local.backupNovelPlugins + remote.backupNovelPlugins)
                 .distinctBy { it.id },
-            backupMergeGroups = local.backupMergeGroups,
+            backupMergeGroups = mergeMergeGroups(local.backupMergeGroups, remote.backupMergeGroups),
+            backupEntryMediaTypes = (local.backupEntryMediaTypes + remote.backupEntryMediaTypes)
+                .distinctBy { it.source to it.url },
         )
     }
 
     private fun mergeCategories(local: Backup, remote: Backup) =
         (local.backupCategories + remote.backupCategories).distinctBy { it.order }
+
+    /**
+     * Groups are the same when they share a content type and member set. A group that only exists
+     * on one side is kept as-is, so restoring on a device that has not merged yet still works.
+     */
+    private fun mergeMergeGroups(
+        local: List<BackupMergeGroup>,
+        remote: List<BackupMergeGroup>,
+    ): List<BackupMergeGroup> = (local + remote)
+        .groupBy { group ->
+            group.contentType to group.members.map { it.source to it.url }.sortedBy { "${it.first}|${it.second}" }
+        }
+        .map { (_, copies) ->
+            copies.first().copy(overrideSourceRanking = copies.any { it.overrideSourceRanking })
+        }
 
     private fun mergeMangas(local: List<BackupManga>, remote: List<BackupManga>): List<BackupManga> {
         val merged = LinkedHashMap<String, BackupManga>()
@@ -83,10 +102,22 @@ abstract class SyncService(
 
         return newer.apply {
             this.chapters = chapters
+            favorite = local.favorite || remote.favorite
+            categories = (local.categories + remote.categories).distinct()
+            excludedScanlators = (local.excludedScanlators + remote.excludedScanlators).distinct()
+            history = mergeHistory(local.history, remote.history)
             lastModifiedAt = maxOf(local.lastModifiedAt, remote.lastModifiedAt)
             favoriteModifiedAt = listOfNotNull(local.favoriteModifiedAt, remote.favoriteModifiedAt).maxOrNull()
         }
     }
+
+    /** One entry per chapter URL; the most recent read wins, no progress is lost. */
+    private fun mergeHistory(
+        local: List<BackupHistory>,
+        remote: List<BackupHistory>,
+    ): List<BackupHistory> = (local + remote)
+        .groupBy { it.url }
+        .map { (_, copies) -> copies.maxBy { it.lastRead } }
 
     private fun BackupManga.key(): String = "$source|$url"
 }

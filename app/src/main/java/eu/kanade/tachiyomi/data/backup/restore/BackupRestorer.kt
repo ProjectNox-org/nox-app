@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.animedownload.AnimeDownloadCache
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupEntryMediaType
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupMergeGroup
@@ -31,6 +32,7 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
+import tachiyomi.domain.manga.repository.EntryMediaTypeRepository
 import tachiyomi.domain.merge.MergeGroupRepository
 import tachiyomi.domain.merge.model.ContentType
 import tachiyomi.i18n.MR
@@ -58,6 +60,7 @@ class BackupRestorer(
     private val mangaRestorer: MangaRestorer = MangaRestorer(),
     private val mergeGroupRepository: MergeGroupRepository = Injekt.get(),
     private val getMangaByUrlAndSourceId: GetMangaByUrlAndSourceId = Injekt.get(),
+    private val entryMediaTypeRepository: EntryMediaTypeRepository = Injekt.get(),
 ) {
 
     private var restoreAmount = 0
@@ -147,6 +150,14 @@ class BackupRestorer(
             }
         }
 
+        if (options.libraryEntries) {
+            // Restore writes with is_syncing=1 so the version/last-modified triggers stay quiet.
+            // Clear the flag so later user edits are tracked again.
+            database.mangasQueries.resetIsSyncing()
+            database.chaptersQueries.resetIsSyncing()
+            restoreEntryMediaTypes(backup.backupEntryMediaTypes)
+        }
+
         if (options.libraryEntries && backup.backupMergeGroups.isNotEmpty()) {
             coroutineScope {
                 restoreMergeGroups(backup.backupMergeGroups)
@@ -170,18 +181,21 @@ class BackupRestorer(
                         getMangaByUrlAndSourceId.await(member.url, member.source)?.id
                     }
                     .distinct()
-                if (orderedIds.size >= 2) {
+                // Keep the resolved members even when some are missing: a partial group is still
+                // better than throwing the whole group away.
+                if (orderedIds.isNotEmpty()) {
                     mergeGroupRepository.materializeGroup(
                         contentType = ContentType.fromId(group.contentType),
                         orderedMemberIds = orderedIds,
                         overrideSourceRanking = group.overrideSourceRanking,
                     )
-                } else {
+                }
+                if (orderedIds.size < group.members.size) {
                     errors.add(
                         Date() to
-                            "Skipped merge group (${ContentType.fromId(
+                            "Merge group (${ContentType.fromId(
                                 group.contentType,
-                            )}): resolved ${orderedIds.size}/${group.members.size} members",
+                            )}) restored with ${orderedIds.size}/${group.members.size} members",
                     )
                 }
             } catch (e: Exception) {
@@ -189,6 +203,28 @@ class BackupRestorer(
                 logcat(LogPriority.ERROR, e) { "Failed to restore merge group" }
                 errors.add(Date() to "Failed to restore merge group: ${e.message}")
             }
+        }
+    }
+
+    /**
+     * Media type per entry, keyed by source + url in the backup. Ids are resolved against the
+     * restored library; entries whose source never resolved are skipped.
+     */
+    private suspend fun restoreEntryMediaTypes(entryMediaTypes: List<BackupEntryMediaType>) {
+        if (entryMediaTypes.isEmpty()) return
+        val resolved = entryMediaTypes
+            .mapNotNull { entry ->
+                getMangaByUrlAndSourceId.await(entry.url, entry.source)?.let { manga ->
+                    manga.id to ContentType.fromId(entry.contentType)
+                }
+            }
+            .toMap()
+        if (resolved.isEmpty()) return
+        try {
+            entryMediaTypeRepository.setAll(resolved)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Failed to restore entry media types" }
+            errors.add(Date() to "Failed to restore entry media types: ${e.message}")
         }
     }
 

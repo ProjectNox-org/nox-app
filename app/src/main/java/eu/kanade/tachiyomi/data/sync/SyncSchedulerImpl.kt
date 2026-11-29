@@ -28,6 +28,8 @@ class SyncSchedulerImpl(
         pending?.cancel()
         pending = scope.launch {
             delay(DEBOUNCE_MS)
+            // SyncManager serializes concurrent runs (app start, manual button, this trigger), so
+            // a running sync is never clobbered by a second one.
             SyncManager(context).syncData()
         }
     }
