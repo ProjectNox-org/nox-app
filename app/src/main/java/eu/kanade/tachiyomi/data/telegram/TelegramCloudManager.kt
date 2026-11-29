@@ -81,6 +81,14 @@ class TelegramCloudManager(
     val isAuthReady = MutableStateFlow(false)
     var lastDownloadError: String? = null
 
+    /**
+     * TDLib ships a large native library per ABI and release builds may exclude it to keep the
+     * APK small. Every entry point must degrade gracefully instead of crashing the app (the
+     * previous behaviour aborted source discovery and left the library empty).
+     */
+    @Volatile
+    private var tdlibAvailable: Boolean? = null
+
     // Usando as chaves publicas do Telegram Desktop (Open Source) para evitar API_ID_INVALID
     private val apiId = 2040
     private val apiHash = "b18441a1ff607e10a989891a5462e627"
@@ -101,6 +109,22 @@ class TelegramCloudManager(
             initializeTdlib()
         }
         observePreferenceChanges()
+    }
+
+    /** Whether the TDlib native library is bundled in this build. */
+    val isTdlibAvailable: Boolean
+        get() = ensureTdlibLoaded()
+
+    private fun ensureTdlibLoaded(): Boolean {
+        tdlibAvailable?.let { return it }
+        val available = runCatching { System.loadLibrary("tdjni") }.isSuccess
+        tdlibAvailable = available
+        if (!available) {
+            logcat(LogPriority.WARN) {
+                "Biblioteca nativa do Telegram ausente neste APK; a nuvem do Telegram fica indisponível."
+            }
+        }
+        return available
     }
 
     private fun normalizedBotToken(): String {
@@ -159,7 +183,12 @@ class TelegramCloudManager(
     @Synchronized
     fun initializeTdlib() {
         if (tdClient != null) return
-        tdClient = Client.create(this, null, null)
+        if (!ensureTdlibLoaded()) return
+        tdClient = runCatching { Client.create(this, null, null) }
+            .onFailure { error ->
+                logcat(LogPriority.ERROR, error) { "Falha ao iniciar o TDLib" }
+            }
+            .getOrNull()
     }
 
     fun releaseDownloadedFile(path: String, fileId: Int = 0) {

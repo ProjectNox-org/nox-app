@@ -101,6 +101,8 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.math.floor
 
+private const val RECOMMENDATIONS_LIMIT = 12
+
 class MangaViewModel(
     private val context: Context,
     private val mangaId: Long,
@@ -136,6 +138,7 @@ class MangaViewModel(
     private val mergeManager: eu.kanade.domain.manga.MangaMergeManager = Injekt.get(),
     private val mergedChapterProvider: eu.kanade.domain.manga.MergedChapterProvider = Injekt.get(),
     private val getManga: tachiyomi.domain.manga.interactor.GetManga = Injekt.get(),
+    private val getLibraryManga: tachiyomi.domain.manga.interactor.GetLibraryManga = Injekt.get(),
     private val mangaChapterSettings: eu.kanade.domain.manga.MangaChapterSettings = Injekt.get(),
     private val mangaGroupCategories: eu.kanade.domain.manga.MangaGroupCategories = Injekt.get(),
     val snackbarHostState: SnackbarHostState = SnackbarHostState(),
@@ -436,6 +439,9 @@ class MangaViewModel(
             // Start observe tracking since it only needs mangaId
             observeTrackers()
 
+            // Local recommendations: merge-group siblings plus library entries sharing genres/author.
+            loadRecommendations(manga)
+
             // Fetch info-chapters when needed
             if ((needRefreshInfo || needRefreshChapter) && viewModelScope.isActive) {
                 fetchAllFromSource(
@@ -447,6 +453,69 @@ class MangaViewModel(
 
             // Initial loading finished
             updateSuccessState { it.copy(isRefreshingData = false) }
+        }
+    }
+
+    /**
+     * Komikku-style suggestions panel. Uses data already available locally: the other members of
+     * the merge group are always related, and library entries sharing genres/author are ranked by
+     * relevance. This keeps the screen instant and offline-friendly.
+     */
+    private fun loadRecommendations(manga: Manga) {
+        viewModelScope.launchIO {
+            updateSuccessState { it.copy(isLoadingRecommendations = true) }
+
+            val relatedIds = runCatching { mergeManager.computeRelatedIds(manga.id).toSet() }
+                .getOrDefault(emptySet())
+            val groupSuggestions = relatedIds
+                .filterNot { it == manga.id }
+                .mapNotNull { runCatching { getManga.await(it) }.getOrNull() }
+
+            val genres = manga.genre.orEmpty()
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            val author = manga.author.orEmpty().trim().lowercase()
+            val targetBucket = mediaBucketOf(manga.source)
+
+            val librarySuggestions = runCatching {
+                getLibraryManga.await()
+                    .asSequence()
+                    .map { it.manga }
+                    .filter { it.id != manga.id && it.id !in relatedIds }
+                    .filter { mediaBucketOf(it.source) == targetBucket }
+                    .mapNotNull { candidate ->
+                        if (genres.isEmpty() && author.isEmpty()) return@mapNotNull null
+                        val sharedGenres = candidate.genre.orEmpty()
+                            .count { it.trim().lowercase() in genres }
+                        val sameAuthor = author.isNotEmpty() &&
+                            candidate.author.orEmpty().trim().lowercase() == author
+                        val sameSource = candidate.source == manga.source
+                        val score = sharedGenres * 2 + (if (sameAuthor) 3 else 0) + (if (sameSource) 1 else 0)
+                        if (score > 0) candidate to score else null
+                    }
+                    .sortedByDescending { it.second }
+                    .map { it.first }
+                    .toList()
+            }.getOrDefault(emptyList())
+
+            val recommendations = (groupSuggestions + librarySuggestions)
+                .distinctBy { it.id }
+                .take(RECOMMENDATIONS_LIMIT)
+
+            updateSuccessState {
+                it.copy(recommendations = recommendations, isLoadingRecommendations = false)
+            }
+        }
+    }
+
+    private fun mediaBucketOf(sourceId: Long): String {
+        val source = sourceManager.getOrStub(sourceId)
+        return when {
+            source is eu.kanade.tachiyomi.animesource.AnimeSource -> "Anime"
+            source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                source is eu.kanade.tachiyomi.source.INovelSource -> "Novel"
+            else -> "Manga"
         }
     }
 
@@ -1837,6 +1906,8 @@ class MangaViewModel(
             val mergeSources: List<ManageMergeSourceRow> = emptyList(),
             val selectedMergeSource: Long? = null,
             val isMergeRankingOverridden: Boolean = false,
+            val recommendations: List<Manga> = emptyList(),
+            val isLoadingRecommendations: Boolean = false,
         ) : State {
             val isMerged: Boolean get() = mergeSources.size > 1
 

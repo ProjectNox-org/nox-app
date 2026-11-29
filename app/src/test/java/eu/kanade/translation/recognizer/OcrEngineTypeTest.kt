@@ -29,12 +29,12 @@ class OcrEngineTypeTest {
     }
 
     @Test
-    fun `paddle is explicit and supports languages`() {
-        assertEquals(OcrEngineType.PADDLE_OCR, OcrEngineType.fromPreferenceValue(1))
-        assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.ENGLISH))
-        assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.CHINESE))
-        assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.JAPANESE))
-        assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.KOREAN))
+    fun `paddle is not shipped and falls back to ml kit`() {
+        assertEquals(OcrEngineType.ML_KIT, OcrEngineType.fromPreferenceValue(1))
+        assertTrue(OcrEngineType.ML_KIT.supports(TextRecognizerLanguage.ENGLISH))
+        assertTrue(OcrEngineType.ML_KIT.supports(TextRecognizerLanguage.CHINESE))
+        assertTrue(OcrEngineType.ML_KIT.supports(TextRecognizerLanguage.JAPANESE))
+        assertTrue(OcrEngineType.ML_KIT.supports(TextRecognizerLanguage.KOREAN))
     }
 
     @Test

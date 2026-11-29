@@ -66,10 +66,17 @@ class AndroidSourceManager(
                             Injekt.get(),
                             Injekt.get(),
                         ),
-                        eu.kanade.tachiyomi.source.TelegramSource.ID to
-                            eu.kanade.tachiyomi.source.TelegramSource(context),
                     ),
                 )
+                // The Telegram source pulls in a large optional native library. Never let a
+                // failure here abort source discovery (it used to leave the library empty and
+                // make merged entries look like they had disappeared).
+                runCatching {
+                    mutableMap[eu.kanade.tachiyomi.source.TelegramSource.ID] =
+                        eu.kanade.tachiyomi.source.TelegramSource(context)
+                }.onFailure {
+                    logcat(LogPriority.ERROR, it) { "Failed to register the Telegram source" }
+                }
                 mangaExtensions.forEach { extension ->
                     extension.sources.forEach {
                         try {

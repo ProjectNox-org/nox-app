@@ -1365,4 +1365,17 @@
     <string name="feed">Feed</string>
     <string name="feed_empty">No recent entries</string>
     <string name="feed_entries">%1$d recent</string>
+    <string name="feed_configure">Configurar feed</string>
+    <string name="feed_use_sources">Usar minhas fontes</string>
+    <string name="feed_customize_hint">Monte seu feed escolhendo fontes, populares e buscas salvas.</string>
+    <string name="feed_manage_title">Gerenciar feed</string>
+    <string name="feed_add_section">Adicionar seção</string>
+    <string name="feed_saved_search">Busca salva</string>
+    <string name="feed_saved_search_hint">Termo da busca</string>
+    <string name="feed_empty_sections">Nenhuma seção configurada ainda.</string>
+    <string name="manga_recommendations">Sugestões para você</string>
+    <string name="manga_recommendations_empty">Nenhuma sugestão encontrada ainda.</string>
+    <string name="action_see_more">Ver mais</string>
+    <string name="action_move_up">Mover para cima</string>
+    <string name="action_move_down">Mover para baixo</string>
 </resources>

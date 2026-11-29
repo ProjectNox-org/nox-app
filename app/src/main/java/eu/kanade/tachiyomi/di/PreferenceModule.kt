@@ -60,6 +60,9 @@ class PreferenceModule(val app: Application) : InjektModule {
             SyncPreferences(get())
         }
         addSingletonFactory {
+            eu.kanade.domain.feed.FeedPreferences(get())
+        }
+        addSingletonFactory {
             UpcomingPreferences(get())
         }
         addSingletonFactory {

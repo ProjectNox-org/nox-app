@@ -71,6 +71,8 @@ import tachiyomi.domain.track.interactor.GetTracksPerManga
 import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
 import kotlinx.coroutines.flow.first
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -102,6 +104,7 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
     private val mergedChapterProvider: eu.kanade.domain.manga.MergedChapterProvider by injectLazy()
     private val mangaGroupCategories: eu.kanade.domain.manga.MangaGroupCategories by injectLazy()
     private val mergedChapterUnitRepository: MergedChapterUnitRepository by injectLazy()
+    private val mergeGroupRepository: tachiyomi.domain.merge.MergeGroupRepository by injectLazy()
     private val getManga: GetManga by injectLazy()
     private val uiPreferences: eu.kanade.domain.ui.UiPreferences by injectLazy()
 
@@ -119,6 +122,11 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         viewModelScope.launchIO {
             // Wait on IO for SourceManager extension discovery so media-type filtering never misclassifies entries on cold start
             sourceManager.isInitialized.first { it }
+
+            // Self-heal merge groups whose members vanished (e.g. library cleanup) before the
+            // library snapshot is computed, so merged titles never render in a broken state.
+            runCatching { mergeGroupRepository.repairGroups() }
+                .onFailure { logcat(LogPriority.ERROR, it) { "Failed to repair merge groups" } }
 
             combine(
                 state.map { it.searchQuery }.distinctUntilChanged().debounce(0.25.seconds),

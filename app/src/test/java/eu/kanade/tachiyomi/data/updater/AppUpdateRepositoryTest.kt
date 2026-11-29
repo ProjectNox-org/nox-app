@@ -7,6 +7,6 @@ class AppUpdateRepositoryTest {
 
     @Test
     fun `updates are fetched from the official repository`() {
-        assertEquals("kiritsuguxs/yomotsu", GITHUB_REPO)
+        assertEquals("ProjectNox-org/nox-app", GITHUB_REPO)
     }
 }
