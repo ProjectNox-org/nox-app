@@ -197,11 +197,11 @@ object NovelDownloadManager {
     suspend fun downloadChapter(manga: Manga, chapter: Chapter): Boolean = withContext(Dispatchers.IO) {
         currentCoroutineContext()[Job]?.let { activeJobs[chapter.id] = it }
         _downloadingChapters.update { it + chapter.id }
+        val file = getChapterFile(manga.id, chapter.id)
+        val tempFile = File(file.parentFile, "${file.name}.tmp")
         try {
             val source = sourceManager.get(manga.source) as? NovelSourceWrapper
                 ?: throw Exception("Fonte não é um plugin de novel")
-
-            val file = getChapterFile(manga.id, chapter.id)
 
             // Nuvem Telegram: Tenta puxar de volta primeiro
             val telegramCloudManager = Injekt.get<eu.kanade.tachiyomi.data.telegram.TelegramCloudManager>()
@@ -213,7 +213,7 @@ object NovelDownloadManager {
                 val raw = source.getChapterText(manga.url, chapter.url)
                 currentCoroutineContext().ensureActive()
                 if (raw.isBlank()) return@withContext false
-                file.writeText(raw)
+                tempFile.writeText(raw)
                 raw
             } else {
                 file.readText()
@@ -236,6 +236,12 @@ object NovelDownloadManager {
                         seriesTitle = manga.title,
                     )
                 }.getOrNull()
+            }
+
+            // Only publish the chapter after cleaning/translation succeeded.
+            if (!restored && !tempFile.renameTo(file)) {
+                logcat(LogPriority.ERROR) { "Failed to finalize novel chapter ${chapter.name}" }
+                return@withContext false
             }
 
             // Salva também na pasta oficial do Nox (downloads/<Fonte>/<Novel>/<Capítulo>/)
@@ -262,12 +268,14 @@ object NovelDownloadManager {
             logcat(LogPriority.ERROR, e) { "Failed to download novel chapter ${chapter.name}" }
             false
         } finally {
+            if (tempFile.exists()) tempFile.delete()
             activeJobs.remove(chapter.id)
             _downloadingChapters.update { it - chapter.id }
         }
     }
 
-    fun downloadChapters(manga: Manga, chapters: List<Chapter>) {
+    fun downloadChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean = true) {
+        if (!autoStart) return
         chapters.forEach { chapter ->
             if (activeJobs.containsKey(chapter.id)) return@forEach
             _downloadingChapters.update { it + chapter.id }

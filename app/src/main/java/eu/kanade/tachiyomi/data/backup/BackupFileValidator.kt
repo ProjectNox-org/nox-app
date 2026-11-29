@@ -45,9 +45,15 @@ class BackupFileValidator(
             .map { it.syncId }
             .distinct()
         val missingTrackers = trackers
-            .mapNotNull { trackerManager.get(it.toLong()) }
-            .filter { !it.isLoggedIn }
-            .map { it.name }
+            .mapNotNull { id ->
+                val tracker = trackerManager.get(id.toLong())
+                when {
+                    tracker == null -> "Tracker desconhecido ($id)"
+                    !tracker.isLoggedIn -> tracker.name
+                    else -> null
+                }
+            }
+            .distinct()
             .sorted()
 
         return Results(missingSources, missingTrackers)

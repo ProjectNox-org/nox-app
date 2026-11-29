@@ -420,6 +420,7 @@ class Downloader(
 
             if (!isDownloadSuccessful(download, tmpDir)) {
                 download.status = Download.State.ERROR
+                tmpDir.delete()
                 return
             }
 
@@ -468,6 +469,8 @@ class Downloader(
             // If the page list threw, it will resume here
             logcat(LogPriority.ERROR, error)
             download.status = Download.State.ERROR
+            // Do not leave partial `_tmp` directories behind after a failed/cancelled download.
+            runCatching { tmpDir.delete() }
             notifier.onError(error.message, download.chapter.name, download.manga.title, download.manga.id)
         }
     }

@@ -6,12 +6,17 @@ import tachiyomi.domain.merge.stampedReadingOrder
 fun <T> renderStoredStitch(chapters: List<T>, stitch: List<ChapterUnit>, id: (T) -> Long): List<T> {
     if (stitch.isEmpty()) return chapters
     val available = chapters.associateBy(id)
-    return stitch.asSequence()
+    val stitched = stitch.asSequence()
         .filter { it.chapterId in available }
         .bestCopyByUnit()
         .toSortedMap()
         .values
         .mapNotNull(available::get)
+        .toList()
+    val stitchedIds = stitched.mapTo(HashSet(), id)
+    // Keep chapters that the stored stitch does not know about (new member, unfavorited copy,
+    // reconciliation pending) instead of silently dropping them from the list.
+    return stitched + chapters.filterNot { id(it) in stitchedIds }
 }
 
 private fun Sequence<ChapterUnit>.bestCopyByUnit(): Map<Int, Long> =

@@ -127,22 +127,23 @@ class BackupRestorer(
         }
 
         coroutineScope {
+            // Categories and preferences must exist before manga restore resolves category names.
             if (options.categories) {
-                restoreCategories(backup.backupCategories)
+                restoreCategories(backup.backupCategories).join()
             }
             if (options.appSettings) {
-                restoreAppPreferences(backup.backupPreferences, backup.backupCategories.takeIf { options.categories })
+                restoreAppPreferences(backup.backupPreferences, backup.backupCategories.takeIf { options.categories }).join()
             }
             if (options.sourceSettings) {
-                restoreSourcePreferences(backup.backupSourcePreferences)
+                restoreSourcePreferences(backup.backupSourcePreferences).join()
             }
             if (options.extensionStores) {
-                restorePrivateExtensions(backup.backupPrivateExtensions)
-                restoreNovelPlugins(backup.backupNovelPlugins)
-                restoreExtensionStores(backup.backupExtensionStores)
+                restorePrivateExtensions(backup.backupPrivateExtensions).join()
+                restoreNovelPlugins(backup.backupNovelPlugins).join()
+                restoreExtensionStores(backup.backupExtensionStores).join()
             }
             if (options.libraryEntries) {
-                restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
+                restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList()).join()
             }
         }
 

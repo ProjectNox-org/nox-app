@@ -1,0 +1,13 @@
+-- Hot-path indices for updates/history/duplicate detection.
+CREATE INDEX IF NOT EXISTS idx_chapters_date_upload ON chapters(date_upload);
+CREATE INDEX IF NOT EXISTS idx_mangas_next_update ON mangas(next_update);
+CREATE INDEX IF NOT EXISTS idx_manga_sync_remote ON manga_sync(remote_id, sync_id);
+
+-- Deduplicate category assignments before enforcing uniqueness.
+DELETE FROM mangas_categories
+WHERE _id NOT IN (
+    SELECT MIN(_id)
+    FROM mangas_categories
+    GROUP BY manga_id, category_id
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mangas_categories_unique ON mangas_categories(manga_id, category_id);
