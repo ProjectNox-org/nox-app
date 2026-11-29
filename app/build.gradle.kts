@@ -103,12 +103,21 @@ android {
     packaging {
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so")
+            // The optional PaddleOCR/DBNet engine carries ~100 MB of native libs and models and is
+            // not reachable in Nox (translation uses ML Kit); keep it out of the APK.
+            excludes += listOf(
+                "**/libtdjni.so",
+                "**/libonnxruntime.so",
+                "**/libopencv_java4.so",
+                "**/libopencv_*.so",
+                "**/libyomotsu_dbnet.so",
+            )
             // Compress the native libraries inside the APK; this roughly halves the download at
             // the cost of extracting them on install.
             useLegacyPackaging = true
         }
         resources {
-            excludes += setOf("kotlin-tooling-metadata.json", "LICENSE.txt", "META-INF/**/*.properties", "META-INF/**/LICENSE.txt", "META-INF/*.properties", "META-INF/*.version", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST", "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/README.md")
+            excludes += setOf("assets/models/**", "assets/dbnet/**", "kotlin-tooling-metadata.json", "LICENSE.txt", "META-INF/**/*.properties", "META-INF/**/LICENSE.txt", "META-INF/*.properties", "META-INF/*.version", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST", "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/README.md")
         }
     }
     dependenciesInfo { includeInApk = Config.includeDependencyInfo; includeInBundle = Config.includeDependencyInfo }
