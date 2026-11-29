@@ -25,7 +25,7 @@ fun LogoHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
-            painter = painterResource(R.drawable.ic_yomotsu_logo),
+            painter = painterResource(R.drawable.ic_nox_large),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier

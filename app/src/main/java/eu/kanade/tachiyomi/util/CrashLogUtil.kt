@@ -29,7 +29,7 @@ class CrashLogUtil(
 
     suspend fun dumpLogs(exception: Throwable? = null) = withNonCancellableContext {
         try {
-            val file = context.createFileInCacheDir("yomotsu_crash_logs.txt")
+            val file = context.createFileInCacheDir("nox_crash_logs.txt")
 
             file.appendText(getDebugInfo() + "\n\n")
             runCatching { getExtensionsInfo() }.getOrNull()?.let { file.appendText("$it\n\n") }

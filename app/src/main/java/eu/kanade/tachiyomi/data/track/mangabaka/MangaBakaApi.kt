@@ -51,9 +51,9 @@ class MangaBakaApi(
             .header(
                 "User-Agent",
                 buildString {
-                    append("Yomotsu/v${BuildConfig.VERSION_NAME} ")
+                    append("ProjectNox/v${BuildConfig.VERSION_NAME} ")
                     append("(${BuildConfig.APPLICATION_ID} ${BuildConfig.COMMIT_SHA}) ")
-                    append("(Android) (https://github.com/kiritsuguxs/yomotsu)")
+                    append("(Android) (https://github.com/ProjectNox-org/nox-app)")
                 },
             )
             .build()

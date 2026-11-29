@@ -29,8 +29,12 @@ class OcrEngineTypeTest {
     }
 
     @Test
-    fun `paddle is explicit and supports languages`() {
-        assertEquals(OcrEngineType.PADDLE_OCR, OcrEngineType.fromPreferenceValue(1))
+    fun `legacy paddle preference falls back to ml kit and engine keeps language support`() {
+        val preference = TestPreference(OcrEngineType.PADDLE_OCR.preferenceValue)
+
+        assertEquals(OcrEngineType.ML_KIT, OcrEngineType.fromPreferenceValue(1))
+        assertEquals(OcrEngineType.ML_KIT, OcrEngineType.fromPref(preference))
+        assertEquals(OcrEngineType.ML_KIT.preferenceValue, preference.get())
         assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.ENGLISH))
         assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.CHINESE))
         assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.JAPANESE))

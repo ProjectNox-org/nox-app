@@ -551,6 +551,8 @@
     <string name="clear_database_source_item_count">%1$d títulos que no pertenecen a la biblioteca en la base de datos</string>
     <string name="extension_api_error">No se han podido obtener las extensiones disponibles</string>
     <string name="privacy_policy">Política de privacidad</string>
+    <string name="report_issue">Reportar un problema</string>
+    <string name="suggest_improvement">Sugerir una mejora</string>
     <string name="pref_update_only_completely_read">Saltarse títulos con capítulos por leer</string>
     <string name="library_errors_help">Si necesitas ayuda para resolver los errores de actualización de la biblioteca mira en %1$s</string>
     <string name="save_chapter_as_cbz">Guardar como archivo CBZ</string>
@@ -929,7 +931,7 @@
     <string name="pref_telegram_restore_to_local_source_summary">Al restaurar desde la nube, guarda directamente en la carpeta Fuente Local con portada y metadatos</string>
     <string name="pref_telegram_cloud_manager">Gestor de Manga en la Nube</string>
     <string name="pref_telegram_cloud_manager_summary">Ver todos los mangas guardados en Telegram y descargar por lotes a Fuente Local</string>
-    <string name="label_yomotsu_profile">Perfil Yomotsu</string>
+    <string name="label_yomotsu_profile">Perfil Nox</string>
     <string name="telegram_cloud_syncing">Sincronizando con la Nube de Telegram…</string>
     <string name="telegram_cloud_sync_completed">¡Sincronización completada! %1$d mangas sincronizados.</string>
     <string name="telegram_cloud_sync_error">Error al sincronizar: %1$s</string>
@@ -997,7 +999,7 @@
 
     <string name="telegram_cloud_no_results_for">Ningún resultado para «%1$s»</string>
     <string name="backup_saving_custom_location">Guardar en otra ubicación</string>
-    <string name="backup_creating_yomotsu_folder">Creando copia de seguridad en la carpeta Yomotsu…</string>
+    <string name="backup_creating_yomotsu_folder">Creando copia de seguridad en la carpeta Nox…</string>
 
     <string name="pref_player_summary">Ajustes del reproductor, controles, audio y subtítulos</string>
     <string name="theme_onyx">Ónix</string>

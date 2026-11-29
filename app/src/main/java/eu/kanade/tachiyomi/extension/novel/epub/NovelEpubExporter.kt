@@ -110,7 +110,7 @@ object NovelEpubExporter {
             val epubFile = File(exportDir, "$safeTitle.epub")
             if (epubFile.exists()) epubFile.delete()
 
-            val bookUuid = UUID.nameUUIDFromBytes("yomotsu-novel-${manga.id}".toByteArray()).toString()
+            val bookUuid = UUID.nameUUIDFromBytes("projectnox-novel-${manga.id}".toByteArray()).toString()
             val bookTitle = escapeXml(manga.title.ifBlank { "Novel" })
             val bookAuthor = escapeXml(manga.author ?: "Desconhecido")
             val bookDesc = escapeXml(manga.description ?: "")

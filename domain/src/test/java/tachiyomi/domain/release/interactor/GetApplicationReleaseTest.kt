@@ -114,7 +114,7 @@ class GetApplicationReleaseTest {
                 isPreview = true,
                 commitCount = 500,
                 versionName = "0.22.2",
-                repository = "kiritsuguxs/yomotsu",
+                repository = "ProjectNox-org/nox-app",
             ),
         )
 
