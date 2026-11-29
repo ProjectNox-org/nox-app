@@ -56,6 +56,13 @@ object SettingsTelegramCloudScreen : SearchableSettings {
                     navigator.push(TelegramCloudManagerScreen())
                 },
             ),
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(MR.strings.pref_telegram_drive),
+                subtitle = stringResource(MR.strings.pref_telegram_drive_summary),
+                onClick = {
+                    navigator.push(SettingsTelegramDriveScreen())
+                },
+            ),
         )
     }
 }

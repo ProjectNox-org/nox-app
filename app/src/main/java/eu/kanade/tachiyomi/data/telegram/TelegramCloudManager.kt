@@ -128,6 +128,19 @@ class TelegramCloudManager(
     val isTdlibAvailable: Boolean
         get() = ensureTdlibLoaded()
 
+    /**
+     * The single TDLib client of this process.
+     *
+     * Two clients over the same data directory corrupt the session, so every feature shares this
+     * instance instead of opening its own.
+     */
+    internal val sharedClient: Client?
+        get() = if (ensureTdlibLoaded()) tdClient else null
+
+    /** Chat configured for cloud storage; 0 when the user has not set one. */
+    val configuredChatId: Long
+        get() = preferences.chatId.get().trim().toLongOrNull() ?: 0L
+
     private fun ensureTdlibLoaded(): Boolean {
         tdlibAvailable?.let { return it }
         val available = runCatching { System.loadLibrary("tdjni") }.isSuccess
