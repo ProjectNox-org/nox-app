@@ -24,7 +24,7 @@ Ele é construído sobre o [**Yomotsu**](https://github.com/kiritsuguxs/yomotsu)
 
 ## Como instalar
 
-1. Baixe o APK mais recente em [**Releases**](https://github.com/ProjectNox-org/nox/releases).
+1. Baixe o APK mais recente em [**Releases**](https://github.com/ProjectNox-org/nox-app/releases).
 2. No Android, permita a instalação de apps de fontes desconhecidas para o navegador ou gerenciador de arquivos usado.
 3. Instale e abra o Nox. Requer **Android 8.0 ou superior**.
 

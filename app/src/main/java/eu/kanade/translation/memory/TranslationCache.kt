@@ -187,19 +187,26 @@ object TranslationCache {
     }
 
     private fun clearManga(mangaKey: String, preferenceStore: PreferenceStore) {
-        registeredScopes(preferenceStore)
-            .filter { it.mangaKey == mangaKey }
-            .forEach { scope ->
-                val key = scopeKey(scope)
-                cache.remove(key)
-                preferenceStore.getStringSet(preferenceKey(key)).set(emptySet())
+        val scopesToClear = synchronized(scopeIndexLock) {
+            val scopePreference = preferenceStore.getStringSet(SCOPE_INDEX_KEY)
+            val scopes = scopePreference.get().mapNotNull(::decodeScope)
+            val remaining = scopes.filterNot { it.mangaKey == mangaKey }
+            if (remaining.size != scopes.size) {
+                scopePreference.set(remaining.mapTo(mutableSetOf(), ::encodeScope))
             }
+            scopes.filter { it.mangaKey == mangaKey }
+        }
+        scopesToClear.forEach { scope ->
+            val key = scopeKey(scope)
+            cache.remove(key)
+            preferenceStore.getStringSet(preferenceKey(key)).set(emptySet())
+        }
     }
 
     private fun memoryFor(
         scope: String,
         preferenceStore: PreferenceStore,
-    ): LinkedHashMap<String, CachedTranslation> = cache.getOrPut(scope) {
+    ): LinkedHashMap<String, CachedTranslation> = cache.computeIfAbsent(scope) {
         val stored = preferenceStore.getStringSet(preferenceKey(scope)).get()
         LinkedHashMap(
             stored.mapNotNull(::decodeEntry).associate { it.first to it.second },

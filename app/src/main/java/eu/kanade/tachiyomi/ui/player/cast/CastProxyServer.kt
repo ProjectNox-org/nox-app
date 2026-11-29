@@ -226,11 +226,26 @@ class CastProxyServer(
                             if (s <= 0) break
                             skipped += s
                         }
+                        if (skipped != start) {
+                            try { afdStream.close() } catch (_: Exception) {}
+                            val reopened = try {
+                                contentResolver.openInputStream(uri)
+                            } catch (_: Exception) {
+                                null
+                            } ?: return notFound("File not found")
+                            val fallback = if (fileLength >= 0) {
+                                newFixedLengthResponse(Response.Status.OK, mime, reopened, fileLength)
+                            } else {
+                                newChunkedResponse(Response.Status.OK, mime, reopened)
+                            }
+                            fallback.addHeader("Accept-Ranges", "bytes")
+                            addCorsHeaders(fallback)
+                            return fallback
+                        }
                     }
 
                     val response = newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mime, afdStream, length)
                     response.addHeader("Content-Range", "bytes $start-$end/$fileLength")
-                    response.addHeader("Content-Length", length.toString())
                     response.addHeader("Accept-Ranges", "bytes")
                     addCorsHeaders(response)
                     return response
@@ -245,7 +260,6 @@ class CastProxyServer(
         } else {
             newChunkedResponse(Response.Status.OK, mime, afdStream)
         }
-        if (fileLength >= 0) response.addHeader("Content-Length", fileLength.toString())
         response.addHeader("Accept-Ranges", "bytes")
         addCorsHeaders(response)
         return response
@@ -277,7 +291,6 @@ class CastProxyServer(
 
                     val response = newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mime, inputStream, length)
                     response.addHeader("Content-Range", "bytes $start-$end/$fileLength")
-                    response.addHeader("Content-Length", length.toString())
                     response.addHeader("Accept-Ranges", "bytes")
                     addCorsHeaders(response)
                     return response
@@ -292,7 +305,6 @@ class CastProxyServer(
 
         val inputStream = FileInputStream(file)
         val response = newFixedLengthResponse(Response.Status.OK, mime, inputStream, fileLength)
-        response.addHeader("Content-Length", fileLength.toString())
         response.addHeader("Accept-Ranges", "bytes")
         addCorsHeaders(response)
         return response

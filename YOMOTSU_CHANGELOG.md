@@ -3,6 +3,30 @@
 Este arquivo contém somente as mudanças importantes para quem usa o aplicativo.
 O workflow de lançamento lê automaticamente a seção correspondente à versão publicada.
 
+## 0.22.4
+
+🇧🇷 **Português (Brasil)**
+
+### 🛠️ Correções
+- Corrigido o proxy do Cast para reiniciar quando o endereço IP ou a porta mudam.
+- Corrigido o tratamento de requisições por intervalo: se não for possível localizar o início solicitado, o servidor envia o conteúdo completo.
+- Removidos cabeçalhos `Content-Length` duplicados das respostas do proxy.
+- Tornada atômica a criação de entradas no cache de tradução e corrigida a remoção dos escopos da obra ao limpar o cache.
+- Atualizado o protocolo de segurança do Edge TTS para restaurar a compatibilidade com as vozes neurais na leitura de novels.
+
+---
+
+🇺🇸 **English**
+
+### 🛠️ Fixes
+- Fixed the Cast proxy so it restarts when the IP address or port changes.
+- Fixed range request handling: if the requested start position cannot be reached, the server sends the full content.
+- Removed duplicate `Content-Length` headers from proxy responses.
+- Made translation cache entry creation atomic and fixed removal of manga scopes when clearing the cache.
+- Updated the Edge TTS security protocol to restore compatibility with neural voices in the novel reader.
+
+---
+
 ## 0.22.3
 
 🇧🇷 **Português (Brasil)**
