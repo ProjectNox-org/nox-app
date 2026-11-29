@@ -84,13 +84,25 @@ class DownloadPendingDeleter(
     @Synchronized
     fun getPendingChapters(): Map<Manga, List<Chapter>> {
         val entries = decodeAll()
-        preferences.edit {
-            clear()
-        }
-        lastAddedEntry = null
 
         return entries.associate { (chapters, manga) ->
             manga.toModel() to chapters.map { it.toModel() }
+        }
+    }
+
+    /**
+     * Removes the pending deletion entry of [manga] once its chapters were actually deleted.
+     *
+     * Entries are only dropped after a successful deletion, so a crash or a failure in the middle
+     * of the process keeps the request around for the next attempt.
+     */
+    @Synchronized
+    fun removeEntry(manga: Manga) {
+        preferences.edit {
+            remove(manga.id.toString())
+        }
+        if (lastAddedEntry?.manga?.id == manga.id) {
+            lastAddedEntry = null
         }
     }
 

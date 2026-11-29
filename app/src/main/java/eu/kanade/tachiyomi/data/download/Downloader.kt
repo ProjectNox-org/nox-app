@@ -58,6 +58,7 @@ import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
@@ -98,6 +99,7 @@ class Downloader(
      * Notifier for the downloader state and progress.
      */
     private val notifier by lazy { DownloadNotifier(context) }
+    private val storageManager: StorageManager by lazy { Injekt.get() }
     private val translationManager by lazy { Injekt.get<TranslationManager>() }
     private val telegramCloudManager: eu.kanade.tachiyomi.data.telegram.TelegramCloudManager by lazy { Injekt.get() }
 
@@ -120,6 +122,34 @@ class Downloader(
         launchNow {
             val chapters = async { store.restore() }
             addAllToQueue(chapters.await())
+        }
+        sweepStaleTempDirs()
+    }
+
+    /**
+     * Deletes leftover temporary chapter directories from interrupted downloads, so a resumed
+     * download never reuses a half-written chapter. Directories being written right now are kept.
+     */
+    private fun sweepStaleTempDirs() {
+        launchIO {
+            val downloadsDir = storageManager.getDownloadsDirectory() ?: return@launchIO
+            val staleBefore = System.currentTimeMillis() - STALE_TEMP_AGE_MS
+            runCatching {
+                for (sourceDir in downloadsDir.listFiles().orEmpty()) {
+                    if (!sourceDir.isDirectory) continue
+                    for (mangaDir in sourceDir.listFiles().orEmpty()) {
+                        if (!mangaDir.isDirectory) continue
+                        for (entry in mangaDir.listFiles().orEmpty()) {
+                            if (entry.name?.endsWith(TMP_DIR_SUFFIX) != true) continue
+                            if (entry.lastModified() >= staleBefore) continue
+                            logcat(LogPriority.WARN) { "Deleting stale temporary download: ${entry.name}" }
+                            entry.delete()
+                        }
+                    }
+                }
+            }.onFailure { error ->
+                logcat(LogPriority.ERROR, error) { "Failed to sweep stale temporary downloads" }
+            }
         }
     }
 
@@ -374,8 +404,20 @@ class Downloader(
             )
             return
         }
-        val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
+        val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)
+        if (tmpDir == null) {
+            logcat(LogPriority.ERROR) { "Failed to create temporary directory for ${download.chapter.name}" }
+            download.status = Download.State.ERROR
+            notifier.onError(
+                context.stringResource(MR.strings.storage_failed_to_create_directory, chapterDirname),
+                download.chapter.name,
+                download.manga.title,
+                download.manga.id,
+            )
+            return
+        }
 
+        var completed = false
         try {
             // If the page list already exists, start from the file
             val pageList = download.pages ?: run {
@@ -433,10 +475,17 @@ class Downloader(
 
             // Only rename the directory if it's downloaded
             if (downloadPreferences.saveChaptersAsCBZ.get()) {
-                archiveChapter(mangaDir, chapterDirname, tmpDir)
-            } else {
-                tmpDir.renameTo(chapterDirname)
+                if (!archiveChapter(mangaDir, chapterDirname, tmpDir)) {
+                    download.status = Download.State.ERROR
+                    return
+                }
+            } else if (!tmpDir.renameTo(chapterDirname)) {
+                logcat(LogPriority.ERROR) { "Failed to finalize chapter directory for ${download.chapter.name}" }
+                download.status = Download.State.ERROR
+                return
             }
+            // The temporary directory no longer owns the chapter content from here on.
+            completed = true
             cache.addChapter(chapterDirname, mangaDir, download.manga)
 
             // Keep downloaded page images out of gallery apps even after the
@@ -469,9 +518,12 @@ class Downloader(
             // If the page list threw, it will resume here
             logcat(LogPriority.ERROR, error)
             download.status = Download.State.ERROR
-            // Do not leave partial `_tmp` directories behind after a failed/cancelled download.
-            runCatching { tmpDir.delete() }
             notifier.onError(error.message, download.chapter.name, download.manga.title, download.manga.id)
+        } finally {
+            // Do not leave partial `_tmp` directories behind after a failed/cancelled download.
+            if (!completed) {
+                runCatching { tmpDir.delete() }
+            }
         }
     }
 
@@ -664,20 +716,32 @@ class Downloader(
 
     /**
      * Archive the chapter pages as a CBZ.
+     *
+     * @return true if the archive was created.
      */
     private fun archiveChapter(
         mangaDir: UniFile,
         dirname: String,
         tmpDir: UniFile,
-    ) {
-        val zip = mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")!!
+    ): Boolean {
+        val zip = mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")
+        if (zip == null) {
+            logcat(LogPriority.ERROR) { "Failed to create temporary archive for $dirname" }
+            return false
+        }
         ZipWriter(context, zip).use { writer ->
             tmpDir.listFiles()?.forEach { file ->
                 writer.write(file)
             }
         }
-        zip.renameTo("$dirname.cbz")
-        tmpDir.delete()
+        return if (zip.renameTo("$dirname.cbz")) {
+            tmpDir.delete()
+            true
+        } else {
+            logcat(LogPriority.ERROR) { "Failed to rename temporary archive for $dirname" }
+            zip.delete()
+            false
+        }
     }
 
     /**
@@ -800,6 +864,9 @@ class Downloader(
         const val WARNING_NOTIF_TIMEOUT_MS = 30_000L
         const val CHAPTERS_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 15
         private const val DOWNLOADS_QUEUED_WARNING_THRESHOLD = 30
+
+        /** Age after which a leftover temporary download is considered stale. */
+        private const val STALE_TEMP_AGE_MS = 60 * 60 * 1000L
     }
 }
 

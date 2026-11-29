@@ -420,19 +420,25 @@ class AnimeDownloader(
         }
 
         val episodeDirname = provider.getChapterDirName(download.episode.name, download.episode.scanlator)
-        val tmpDir = animeDir.findFile(episodeDirname + TMP_DIR_SUFFIX)
-            ?: animeDir.createDirectory(episodeDirname + TMP_DIR_SUFFIX)
-            ?: run {
-                download.status = AnimeDownload.State.ERROR
-                notifier.onError(
-                    "Unable to create temporary download directory",
-                    download.chapter.name,
-                    download.manga.title,
-                    download.manga.id,
-                )
-                return
-            }
+        val tmpDir = resolveTempDir(
+            animeDir = animeDir,
+            episodeDirname = episodeDirname,
+            candidateNames = listOf(
+                DiskUtil.buildValidFilename(download.episode.name),
+                DiskUtil.buildValidFilename("${download.anime.ogTitle} - ${download.episode.name}"),
+            ),
+        ) ?: run {
+            download.status = AnimeDownload.State.ERROR
+            notifier.onError(
+                "Unable to create temporary download directory",
+                download.chapter.name,
+                download.manga.title,
+                download.manga.id,
+            )
+            return
+        }
 
+        var completed = false
         try {
             if (download.video == null) {
                 // Pull video from network and add them to download object
@@ -464,7 +470,13 @@ class AnimeDownloader(
             tmpDir.findFile("$filename.tmp")?.delete()
             tmpDir.findFile("$episodeOnlyFilename.tmp")?.delete()
             tmpDir.findFile("${filename}_tmp.mkv")?.delete()
-            tmpDir.renameTo(episodeDirname)
+            if (!tmpDir.renameTo(episodeDirname)) {
+                logcat(LogPriority.ERROR) { "Failed to finalize episode directory for ${download.episode.name}" }
+                download.status = AnimeDownload.State.ERROR
+                return
+            }
+            // The temporary directory no longer owns the downloaded files from here on.
+            completed = true
 
             cache.addChapter(episodeDirname, animeDir, download.anime)
 
@@ -482,6 +494,43 @@ class AnimeDownloader(
                 download.manga.title,
                 download.manga.id,
             )
+        } finally {
+            // Do not leave a partial `_tmp` directory behind after a failed/cancelled download.
+            if (!completed) {
+                runCatching { tmpDir.delete() }
+            }
+        }
+    }
+
+    /**
+     * Returns the temporary directory of an episode download, discarding leftovers that don't
+     * belong to this episode so a resume never reuses files from a stale attempt.
+     */
+    private fun resolveTempDir(
+        animeDir: UniFile,
+        episodeDirname: String,
+        candidateNames: List<String>,
+    ): UniFile? {
+        val existing = animeDir.findFile(episodeDirname + TMP_DIR_SUFFIX)
+        if (existing != null && !hasOnlyEpisodeContent(existing, candidateNames)) {
+            logcat(LogPriority.WARN) { "Discarding stale temporary anime download: ${existing.name}" }
+            existing.delete()
+        }
+        return animeDir.findFile(episodeDirname + TMP_DIR_SUFFIX)
+            ?: animeDir.createDirectory(episodeDirname + TMP_DIR_SUFFIX)
+    }
+
+    /**
+     * Checks that [tmpDir] only holds partial files or files of the current episode.
+     */
+    private fun hasOnlyEpisodeContent(tmpDir: UniFile, candidateNames: List<String>): Boolean {
+        return tmpDir.listFiles().orEmpty().all { file ->
+            val name = file.name ?: return@all false
+            when {
+                name == DiskUtil.NOMEDIA_FILE -> true
+                name.endsWith(".tmp") -> true
+                else -> candidateNames.any { name.startsWith(it) }
+            }
         }
     }
 

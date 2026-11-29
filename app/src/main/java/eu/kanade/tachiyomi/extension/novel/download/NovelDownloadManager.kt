@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.extension.novel.download
 
 import android.app.Application
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.data.download.DownloadPauseState
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.extension.novel.NovelSourceWrapper
 import eu.kanade.tachiyomi.extension.novel.translation.NovelTranslator
@@ -37,6 +38,14 @@ import java.util.concurrent.ConcurrentHashMap
 object NovelDownloadManager {
 
     private const val MAX_CONCURRENT_DOWNLOADS = 3
+
+    /** Directory (inside the novels root) that holds the app's chapter text cache. */
+    private const val NOVEL_CACHE_DIR = ".nox_cache"
+    private const val LEGACY_CACHE_DIR = "novel_downloads"
+    private const val TEMP_SUFFIX = ".tmp"
+
+    /** Age after which a leftover `.tmp` file is considered stale. */
+    private const val STALE_TEMP_AGE_MS = 60 * 60 * 1000L
     private val HTML_TAG_REGEX = Regex(
         "(?i)<\\s*/?\\s*(p|div|br|span|img|a|b|strong|i|em|u|s|hr|h[1-6]|ul|ol|li|blockquote|" +
             "table|thead|tbody|tr|td|th|section|article|main|figure|figcaption|script|style|" +
@@ -51,7 +60,7 @@ object NovelDownloadManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val downloadSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
-    private val baseDir by lazy { File(app.filesDir, "novel_downloads").apply { mkdirs() } }
+    private val baseDir: File by lazy { resolveBaseDir() }
     private val activeJobs = ConcurrentHashMap<Long, Job>()
 
     private val _downloadedChapters = MutableStateFlow<Set<Long>>(emptySet())
@@ -62,6 +71,69 @@ object NovelDownloadManager {
 
     init {
         refreshDownloadedCache()
+        sweepStaleTempFiles()
+    }
+
+    /**
+     * Resolves the novel cache root through StorageManager, so the chapter cache and the exported
+     * `novels` folder can never point at different volumes.
+     */
+    private fun resolveBaseDir(): File {
+        val novelsRoot = runCatching { storageManager.getNovelDownloadsDirectory()?.filePath }.getOrNull()
+        val root = if (novelsRoot != null) {
+            File(novelsRoot, NOVEL_CACHE_DIR)
+        } else {
+            File(app.filesDir, LEGACY_CACHE_DIR)
+        }
+
+        if (!root.exists() && !root.mkdirs()) {
+            logcat(LogPriority.ERROR) { "Failed to create novel download directory: ${root.absolutePath}" }
+        }
+        migrateLegacyCache(root)
+        return root
+    }
+
+    /**
+     * Moves chapters cached by older versions (app private storage) into the resolved root.
+     */
+    private fun migrateLegacyCache(root: File) {
+        val legacy = File(app.filesDir, LEGACY_CACHE_DIR)
+        if (legacy.absolutePath == root.absolutePath || !legacy.isDirectory) return
+
+        legacy.listFiles()?.forEach { entry ->
+            runCatching {
+                val target = File(root, entry.name)
+                if (!target.exists()) {
+                    entry.copyRecursively(target, overwrite = false)
+                }
+                entry.deleteRecursively()
+            }.onFailure { e ->
+                logcat(LogPriority.WARN, e) { "Failed to migrate legacy novel cache entry ${entry.name}" }
+            }
+        }
+    }
+
+    /**
+     * Deletes `.tmp` files left behind by an interrupted write, so they are never mistaken for
+     * content being written right now.
+     */
+    private fun sweepStaleTempFiles() {
+        val staleBefore = System.currentTimeMillis() - STALE_TEMP_AGE_MS
+        scope.launch {
+            runCatching {
+                baseDir.listFiles()?.forEach { mangaDir ->
+                    if (!mangaDir.isDirectory) return@forEach
+                    mangaDir.listFiles()?.forEach files@{ file ->
+                        if (!file.name.endsWith(TEMP_SUFFIX)) return@files
+                        if (file.lastModified() >= staleBefore) return@files
+                        logcat(LogPriority.WARN) { "Deleting stale novel temp file: ${file.name}" }
+                        file.delete()
+                    }
+                }
+            }.onFailure { e ->
+                logcat(LogPriority.WARN, e) { "Failed to sweep stale novel temp files" }
+            }
+        }
     }
 
     fun isChapterDownloading(chapterId: Long): Boolean = _downloadingChapters.value.contains(chapterId)
@@ -200,14 +272,14 @@ object NovelDownloadManager {
         currentCoroutineContext()[Job]?.let { activeJobs[chapter.id] = it }
         _downloadingChapters.update { it + chapter.id }
         val file = getChapterFile(manga.id, chapter.id)
-        val tempFile = File(file.parentFile, "${file.name}.tmp")
+        val tempFile = File(file.parentFile, "${file.name}$TEMP_SUFFIX")
         try {
             val source = sourceManager.get(manga.source) as? NovelSourceWrapper
                 ?: throw Exception("Fonte não é um plugin de novel")
 
-            // Nuvem Telegram: Tenta puxar de volta primeiro
+            // Nuvem Telegram: Tenta puxar de volta primeiro (para o arquivo temporário)
             val telegramCloudManager = Injekt.get<eu.kanade.tachiyomi.data.telegram.TelegramCloudManager>()
-            val restored = telegramCloudManager.restoreNovelChapter(manga.title, chapter.name, file)
+            val restored = telegramCloudManager.restoreNovelChapter(manga.title, chapter.name, tempFile)
 
             currentCoroutineContext().ensureActive()
 
@@ -215,10 +287,12 @@ object NovelDownloadManager {
                 val raw = source.getChapterText(manga.url, chapter.url)
                 currentCoroutineContext().ensureActive()
                 if (raw.isBlank()) return@withContext false
+                tempFile.parentFile?.mkdirs()
                 tempFile.writeText(raw)
                 raw
             } else {
-                file.readText()
+                if (!tempFile.exists() || tempFile.length() == 0L) return@withContext false
+                tempFile.readText()
             }
 
             val cleanText = cleanHtmlToPlainText(rawContent)
@@ -240,8 +314,8 @@ object NovelDownloadManager {
                 }.getOrNull()
             }
 
-            // Only publish the chapter after cleaning/translation succeeded.
-            if (!restored && !tempFile.renameTo(file)) {
+            // Only publish the chapter, atomically, after cleaning/translation succeeded.
+            if (!tempFile.renameTo(file)) {
                 logcat(LogPriority.ERROR) { "Failed to finalize novel chapter ${chapter.name}" }
                 return@withContext false
             }
@@ -270,6 +344,7 @@ object NovelDownloadManager {
             logcat(LogPriority.ERROR, e) { "Failed to download novel chapter ${chapter.name}" }
             false
         } finally {
+            // Never leave an orphan `.tmp` behind, whether the download failed or was cancelled.
             if (tempFile.exists()) tempFile.delete()
             activeJobs.remove(chapter.id)
             _downloadingChapters.update { it - chapter.id }
@@ -282,12 +357,34 @@ object NovelDownloadManager {
             .filterNot { activeJobs.containsKey(it.id) }
             .map { it.id }
         if (pending.isEmpty()) return
-        NovelDownloadJob.enqueue(app, manga.id, pending)
+        // WorkManager dedupes by the per-chapter unique name, so a restart or a race can't duplicate.
+        scope.launch { NovelDownloadJob.enqueue(app, manga.id, pending) }
     }
 
     fun cancelDownload(chapterId: Long) {
         activeJobs.remove(chapterId)?.cancel()
+        NovelDownloadJob.cancel(app, chapterId)
         _downloadingChapters.update { it - chapterId }
+    }
+
+    /**
+     * Pauses every queue and cancels the novel work in WorkManager. The cancelled chapters stay in
+     * the queue so [resume] can enqueue them again.
+     */
+    fun pause() {
+        DownloadPauseState.setPaused(app, true)
+        activeJobs.values.forEach { it.cancel() }
+        activeJobs.clear()
+        NovelDownloadJob.cancelAll(app)
+        _downloadingChapters.value = emptySet()
+    }
+
+    /**
+     * Clears the shared pause state and re-enqueues the chapters that were cancelled by [pause].
+     */
+    fun resume() {
+        DownloadPauseState.setPaused(app, false)
+        scope.launch { NovelDownloadJob.resumePending(app) }
     }
 
     fun deleteChapter(mangaId: Long, chapterId: Long) {
@@ -309,6 +406,7 @@ object NovelDownloadManager {
                 .orEmpty()
             deletedIds.forEach {
                 activeJobs.remove(it)?.cancel()
+                NovelDownloadJob.cancel(app, it)
                 NovelTranslator.clearCached(it)
             }
             dir.deleteRecursively()

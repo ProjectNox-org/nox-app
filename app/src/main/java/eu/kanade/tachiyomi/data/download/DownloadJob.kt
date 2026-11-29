@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.download
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
+import androidx.core.content.edit
 import androidx.lifecycle.asFlow
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -79,7 +80,13 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
             try {
                 while (active) {
                     kotlinx.coroutines.delay(1_000L)
-                    active = !isStopped && downloadManager.isRunning && networkCheck
+                    if (DownloadPauseState.isPaused(applicationContext)) {
+                        // The pause state is shared by every queue: stop this one cleanly as well.
+                        if (downloadManager.isRunning) downloadManager.pauseDownloads()
+                        active = false
+                    } else {
+                        active = !isStopped && downloadManager.isRunning && networkCheck
+                    }
                 }
             } finally {
                 networkJob.cancel()
@@ -133,5 +140,25 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
                 .asFlow()
                 .map { list -> list.count { it.state == WorkInfo.State.RUNNING } == 1 }
         }
+    }
+}
+
+/**
+ * Single, preferences-backed pause state shared by the manga, anime and novel downloads.
+ *
+ * Each downloader used to own an in-process pause flag, so pausing one queue left the other
+ * workers downloading. The worker loops poll this state and stop every queue when it is set.
+ */
+object DownloadPauseState {
+    private const val PREFERENCES_NAME = "download_pause_state"
+    private const val KEY_PAUSED = "paused"
+
+    private fun preferences(context: Context) =
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+
+    fun isPaused(context: Context): Boolean = preferences(context).getBoolean(KEY_PAUSED, false)
+
+    fun setPaused(context: Context, paused: Boolean) {
+        preferences(context).edit { putBoolean(KEY_PAUSED, paused) }
     }
 }
