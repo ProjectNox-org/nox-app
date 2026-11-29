@@ -378,7 +378,7 @@ fun MangaListItem(
 }
 
 @Composable
-private fun ContinueReadingButton(
+internal fun ContinueReadingButton(
     size: Dp,
     iconSize: Dp,
     onClick: () -> Unit,

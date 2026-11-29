@@ -49,10 +49,8 @@ import eu.kanade.core.util.insertSeparators
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
-import eu.kanade.presentation.components.MediaFilterChips
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
-import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
 import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel
@@ -99,36 +97,15 @@ fun UpdateScreen(
         onSelectAll(false)
     }
 
-    var selectedMediaFilter by rememberSaveable { mutableStateOf("ALL") }
     var selectedSourceId by rememberSaveable { mutableStateOf<Long?>(null) }
     val sourceManager = remember { Injekt.get<SourceManager>() }
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
     val groupUpdatesByTitle by uiPreferences.groupUpdatesByTitle.collectAsState()
     var expandedMangaIds by rememberSaveable { mutableStateOf(setOf<Long>()) }
 
-    val filteredUiModels = remember(state.items, selectedMediaFilter, selectedSourceId, groupUpdatesByTitle, expandedMangaIds) {
+    val filteredUiModels = remember(state.items, selectedSourceId, groupUpdatesByTitle, expandedMangaIds) {
         val filtered = state.items
             .filter { selectedSourceId == null || it.update.sourceId == selectedSourceId }
-            .let { items ->
-        if (selectedMediaFilter == "ALL") {
-            items
-        } else {
-            items.filter { item ->
-                val source = sourceManager.get(item.update.sourceId)
-                val mediaType = when {
-                    source is AnimeSource || source?.javaClass?.name?.contains(
-                        "anime",
-                        ignoreCase = true,
-                    ) == true -> "ANIME"
-                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
-                        source is eu.kanade.tachiyomi.source.INovelSource ||
-                        source?.javaClass?.name?.contains("novel", ignoreCase = true) == true -> "NOVEL"
-                    else -> "MANGA"
-                }
-                mediaType == selectedMediaFilter
-            }
-        }
-        }
 
         if (!groupUpdatesByTitle) {
             filtered
@@ -191,8 +168,6 @@ fun UpdateScreen(
                 onUpdateLibrary = { onUpdateLibrary() },
                 onFilterClicked = { onFilterClicked() },
                 hasFilters = hasActiveFilters,
-                selectedMediaFilter = selectedMediaFilter,
-                onSelectMediaFilter = { selectedMediaFilter = it },
                 actionModeCounter = state.selected.size,
                 onSelectAll = { onSelectAll(true) },
                 onInvertSelection = { onInvertSelection() },
@@ -369,8 +344,6 @@ private fun UpdatesAppBar(
     onUpdateLibrary: () -> Unit,
     onFilterClicked: () -> Unit,
     hasFilters: Boolean,
-    selectedMediaFilter: String,
-    onSelectMediaFilter: (String) -> Unit,
     // For action mode
     actionModeCounter: Int,
     onSelectAll: () -> Unit,
@@ -433,12 +406,6 @@ private fun UpdatesAppBar(
             },
             scrollBehavior = scrollBehavior,
         )
-        if (actionModeCounter == 0) {
-            MediaFilterChips(
-                selectedMedia = selectedMediaFilter,
-                onSelectMedia = onSelectMediaFilter,
-            )
-        }
     }
 }
 

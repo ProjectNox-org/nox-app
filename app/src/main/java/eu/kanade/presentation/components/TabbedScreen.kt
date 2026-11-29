@@ -175,7 +175,9 @@ fun TabbedScreen(
                 verticalAlignment = Alignment.Top,
             ) { page ->
                 tabs[page].content(
-                    PaddingValues(bottom = contentPadding.calculateBottomPadding() + 84.dp),
+                    // HomeScreen's bottom bar (banner + navigation bar) is already reserved by the
+                    // parent content padding, so no extra fixed offset is needed here.
+                    PaddingValues(bottom = contentPadding.calculateBottomPadding()),
                     snackbarHostState,
                 )
             }
