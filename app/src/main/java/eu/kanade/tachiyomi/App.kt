@@ -54,6 +54,10 @@ import kotlinx.coroutines.flow.onEach
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
 import logcat.LogcatLogger
+import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.tachiyomi.data.sync.SyncManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import mihon.core.migration.Migrator
 import mihon.core.migration.migrations.migrations
 import mihon.telemetry.TelemetryConfig
@@ -190,6 +194,14 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         WidgetManager(Injekt.get(), Injekt.get()).apply { init(scope) }
 
         initializeMigrator()
+
+        val syncPreferences = Injekt.get<SyncPreferences>()
+        if (syncPreferences.isEnabled() && syncPreferences.syncOnAppStart().get()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                Migrator.await()
+                SyncManager(this@App).syncData()
+            }
+        }
     }
 
     private fun initializeMigrator() {

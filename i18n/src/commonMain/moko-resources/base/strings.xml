@@ -1345,4 +1345,20 @@
     <string name="pref_preferred_sources">Preferred sources</string>
     <string name="pref_preferred_sources_summary">Rank sources to pick which one leads a merged chapter list</string>
     <string name="pref_preferred_sources_guide">Higher-ranked sources lead a merged series\' combined chapter list. Unranked sources fall back to the one with the most chapters.</string>
+
+    <!-- Nox library sync -->
+    <string name="pref_sync">Synchronization</string>
+    <string name="pref_sync_summary">Sync your library across devices</string>
+    <string name="pref_sync_enable">Enable library sync</string>
+    <string name="pref_sync_webdav_url">WebDAV URL</string>
+    <string name="pref_sync_webdav_folder">Folder (optional)</string>
+    <string name="pref_sync_webdav_username">Username</string>
+    <string name="pref_sync_webdav_password">Password</string>
+    <string name="pref_sync_on_app_start">Sync on app start</string>
+    <string name="pref_sync_now">Sync now</string>
+    <string name="pref_sync_in_progress">Syncing…</string>
+    <string name="pref_sync_last">Last sync: %s</string>
+    <string name="pref_sync_never">never</string>
+    <string name="sync_complete">Sync completed</string>
+    <string name="sync_failed">Sync failed</string>
 </resources>

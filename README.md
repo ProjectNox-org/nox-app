@@ -50,6 +50,7 @@ Adicionar o catálogo **não instala nenhuma fonte**. Você escolhe o que instal
 - Leitor de novel com tipografia ajustável, TTS e exportação/importação de EPUB.
 - Trackers (AniList, MyAnimeList, Kitsu, MangaUpdates, Shikimori, Bangumi e outros).
 - Backup local, restauração e agrupamento de obras de várias fontes.
+- **Sincronização de biblioteca via WebDAV** (Nextcloud, ownCloud, Synology): progresso, capítulos lidos, categorias, tracking e catálogos, com merge sem perder leitura. Google Drive e SyncYomi virão na mesma interface.
 - Temas claros/escuros, Material 3 e suporte a Android TV.
 
 ## Compilando
