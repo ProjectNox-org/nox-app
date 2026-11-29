@@ -25,6 +25,7 @@ class SyncPreferences(
     fun lastSyncEtag() = preferenceStore.getString(Preference.appStateKey("pref_sync_webdav_etag"), "")
 
     fun syncOnAppStart() = preferenceStore.getBoolean("pref_sync_on_app_start", false)
+    fun syncOnChapterRead() = preferenceStore.getBoolean("pref_sync_on_chapter_read", true)
 
     fun isEnabled(): Boolean = syncService().get() != SYNC_NONE
 

@@ -58,6 +58,7 @@ class SyncSettingsScreen : Screen() {
         var username by remember { mutableStateOf(preferences.webDavUsername().get()) }
         var password by remember { mutableStateOf(preferences.webDavPassword().get()) }
         var syncOnStart by remember { mutableStateOf(preferences.syncOnAppStart().get()) }
+        var syncOnRead by remember { mutableStateOf(preferences.syncOnChapterRead().get()) }
         var status by remember { mutableStateOf<String?>(null) }
         var syncing by remember { mutableStateOf(false) }
 
@@ -148,6 +149,24 @@ class SyncSettingsScreen : Screen() {
                         onCheckedChange = {
                             syncOnStart = it
                             preferences.syncOnAppStart().set(it)
+                        },
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(MR.strings.pref_sync_on_chapter_read),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Switch(
+                        checked = syncOnRead,
+                        onCheckedChange = {
+                            syncOnRead = it
+                            preferences.syncOnChapterRead().set(it)
                         },
                     )
                 }

@@ -1355,6 +1355,7 @@
     <string name="pref_sync_webdav_username">Username</string>
     <string name="pref_sync_webdav_password">Password</string>
     <string name="pref_sync_on_app_start">Sync on app start</string>
+    <string name="pref_sync_on_chapter_read">Sync after reading a chapter</string>
     <string name="pref_sync_now">Sync now</string>
     <string name="pref_sync_in_progress">Syncing…</string>
     <string name="pref_sync_last">Last sync: %s</string>

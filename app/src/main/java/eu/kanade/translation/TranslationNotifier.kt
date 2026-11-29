@@ -22,7 +22,7 @@ internal class TranslationNotifier(private val context: Context) {
 
     private val progressBuilder by lazy {
         context.notificationBuilder(Notifications.CHANNEL_TRANSLATION_PROGRESS) {
-            setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
+            setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.ic_nox_large))
             setSmallIcon(R.drawable.ic_translate_24dp)
             setAutoCancel(false)
             setOnlyAlertOnce(true)

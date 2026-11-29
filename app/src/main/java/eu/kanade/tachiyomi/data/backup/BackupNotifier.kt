@@ -27,8 +27,8 @@ class BackupNotifier(private val context: Context) {
     private val progressNotificationBuilder = context.notificationBuilder(
         Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS,
     ) {
-        setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
-        setSmallIcon(R.drawable.ic_yomotsu)
+        setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.ic_nox_large))
+        setSmallIcon(R.drawable.ic_nox_notification)
         setAutoCancel(false)
         setOngoing(true)
         setOnlyAlertOnce(true)
@@ -37,8 +37,8 @@ class BackupNotifier(private val context: Context) {
     private val completeNotificationBuilder = context.notificationBuilder(
         Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE,
     ) {
-        setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
-        setSmallIcon(R.drawable.ic_yomotsu)
+        setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.ic_nox_large))
+        setSmallIcon(R.drawable.ic_nox_notification)
         setAutoCancel(false)
     }
 

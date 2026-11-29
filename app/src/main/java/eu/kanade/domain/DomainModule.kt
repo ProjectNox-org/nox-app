@@ -1,7 +1,11 @@
 package eu.kanade.domain
 
 import eu.kanade.domain.chapter.interactor.GetAvailableScanlators
+import android.app.Application
+import uy.kohesive.injekt.Injekt
 import eu.kanade.domain.chapter.interactor.SetReadStatus
+import eu.kanade.domain.sync.SyncScheduler
+import eu.kanade.tachiyomi.data.sync.SyncSchedulerImpl
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.download.interactor.DeleteDownload
 import eu.kanade.domain.extension.interactor.GetExtensionLanguages
@@ -178,6 +182,7 @@ class DomainModule : InjektModule {
         addFactory { GetChapterByUrlAndMangaId(get()) }
         addFactory { UpdateChapter(get()) }
         addFactory { SetReadStatus(get(), get(), get(), get()) }
+        addSingletonFactory<SyncScheduler> { SyncSchedulerImpl(Injekt.get<Application>(), Injekt.get()) }
         addFactory { ShouldUpdateDbChapter() }
         addFactory { SyncChaptersWithSource(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addFactory { GetAvailableScanlators(get()) }
