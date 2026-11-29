@@ -146,9 +146,27 @@ object AboutScreen : Screen() {
 
                 item {
                     TextPreferenceWidget(
+                        title = stringResource(MR.strings.report_issue),
+                        onPreferenceClick = {
+                            uriHandler.openUri("https://github.com/ProjectNox-org/nox-app/issues/new?template=01_bug_report.yml")
+                        },
+                    )
+                }
+
+                item {
+                    TextPreferenceWidget(
+                        title = stringResource(MR.strings.suggest_improvement),
+                        onPreferenceClick = {
+                            uriHandler.openUri("https://github.com/ProjectNox-org/nox-app/issues/new?template=02_improvement.yml")
+                        },
+                    )
+                }
+
+                item {
+                    TextPreferenceWidget(
                         title = stringResource(MR.strings.privacy_policy),
                         onPreferenceClick = {
-                            uriHandler.openUri("https://projectnox-org.github.io/")
+                            uriHandler.openUri("https://github.com/ProjectNox-org/nox-app/blob/main/PRIVACY.md")
                         },
                     )
                 }

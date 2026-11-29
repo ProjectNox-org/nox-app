@@ -54,9 +54,9 @@ class ComickApi(
                 .header(
                     "User-Agent",
                     buildString {
-                        append("Yomotsu/v${BuildConfig.VERSION_NAME} ")
-                        append("(${BuildConfig.APPLICATION_ID}) ${BuildConfig.COMMIT_SHA}) ")
-                        append("(Android) (https://github.com/kiritsuguxs/yomotsu)")
+                        append("ProjectNox/v${BuildConfig.VERSION_NAME} ")
+                        append("(${BuildConfig.APPLICATION_ID} ${BuildConfig.COMMIT_SHA}) ")
+                        append("(Android) (https://github.com/ProjectNox-org/nox-app)")
                     },
                 )
                 .header("Accept", jsonMime.toString())

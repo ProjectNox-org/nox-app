@@ -1924,7 +1924,7 @@ class NovelReaderActivity : ComponentActivity() {
                                             fallbackChaptersContent = fallbackMap,
                                         )
                                         result.onSuccess { epubFile ->
-                                            toast("EPUB salvo na pasta novels do Yomotsu!")
+                                            toast("EPUB salvo na pasta novels do Nox!")
                                             eu.kanade.tachiyomi.extension.novel.epub.NovelEpubExporter.shareEpub(this@NovelReaderActivity, epubFile)
                                         }.onFailure { err ->
                                             toast(err.message ?: "Erro ao exportar EPUB")

@@ -1,0 +1,138 @@
+name: Triagem automática de Issues
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: nox-issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    if: ${{ !github.event.issue.pull_request }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Classificar status inicial e detectar possíveis duplicatas
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const issue = context.payload.issue;
+            if (!issue || issue.pull_request || issue.state !== 'open') return;
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issueNumber = issue.number;
+            const existingLabels = new Set((issue.labels || []).map((l) => l.name.toLowerCase()));
+
+            // Apply initial triage label unless a terminal/duplicate label is already set
+            const skipTriageLabels = ['duplicata', 'duplicate', 'wontfix', 'invalid'];
+            if (!existingLabels.has('em análise') && !skipTriageLabels.some((l) => existingLabels.has(l))) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                labels: ['em análise'],
+              });
+            }
+
+            // Lightweight similarity check against existing issues in this repository only
+            const stopwords = new Set([
+              'a', 'o', 'e', 'de', 'da', 'do', 'em', 'no', 'na', 'para', 'com', 'um', 'uma',
+              'que', 'se', 'por', 'ao', 'aos', 'das', 'dos', 'the', 'is', 'in', 'to', 'and',
+              'of', 'for', 'bug', 'melhoria', 'problema', 'erro', 'aplicativo', 'project', 'nox',
+              'android', 'versao', 'versão', 'passos', 'comportamento', 'esperado', 'observado',
+            ]);
+
+            function tokenize(text) {
+              return (text || '')
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[^a-z0-9]+/g, ' ')
+                .split(/\s+/)
+                .filter((w) => w.length >= 3 && !stopwords.has(w));
+            }
+
+            function jaccard(aSet, bSet) {
+              if (!aSet.size || !bSet.size) return 0;
+              let inter = 0;
+              for (const t of aSet) {
+                if (bSet.has(t)) inter += 1;
+              }
+              return inter / (aSet.size + bSet.size - inter);
+            }
+
+            const targetTitle = (issue.title || '').replace(/^\[(bug|melhoria|funcionalidade)\]:?\s*/i, '');
+            const targetTitleTokens = new Set(tokenize(targetTitle));
+            const targetAllTokens = new Set(tokenize(`${targetTitle}\n${issue.body || ''}`));
+            if (targetTitleTokens.size < 2 && targetAllTokens.size < 5) return;
+
+            const recentIssues = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: 'all',
+              sort: 'updated',
+              direction: 'desc',
+              per_page: 50,
+            });
+
+            const candidates = [];
+            for (const other of recentIssues.data) {
+              if (other.pull_request || other.number === issueNumber) continue;
+              const otherTitle = (other.title || '').replace(/^\[(bug|melhoria|funcionalidade)\]:?\s*/i, '');
+              const titleSim = jaccard(targetTitleTokens, new Set(tokenize(otherTitle)));
+              const bodySim = jaccard(targetAllTokens, new Set(tokenize(`${otherTitle}\n${other.body || ''}`)));
+              const score = Math.max(titleSim * 0.7 + bodySim * 0.3, titleSim);
+              if (score >= 0.45) {
+                candidates.push({ number: other.number, title: other.title, state: other.state, score });
+              }
+            }
+
+            candidates.sort((a, b) => b.score - a.score);
+            const top = candidates.slice(0, 3);
+            if (!top.length) return;
+
+            const marker = '<!-- nox-duplicate-guard -->';
+            const comments = await github.rest.issues.listComments({
+              owner,
+              repo,
+              issue_number: issueNumber,
+              per_page: 30,
+            });
+            if (comments.data.some((c) => (c.body || '').includes(marker))) return;
+
+            const lines = top.map(
+              (c) => `- #${c.number} — ${c.title} (*${c.state === 'open' ? 'aberta' : 'fechada'}*, similaridade ${(c.score * 100).toFixed(0)}%)`
+            );
+            const strongMatch = top[0].score >= 0.75;
+
+            if (strongMatch && !existingLabels.has('duplicata')) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                labels: ['duplicata'],
+              });
+            }
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: issueNumber,
+              body: [
+                marker,
+                strongMatch
+                  ? 'Possível duplicata identificada automaticamente com base em solicitações semelhantes neste repositório:'
+                  : 'Foram encontradas solicitações possivelmente relacionadas neste repositório:',
+                '',
+                ...lines,
+                '',
+                '> Caso este relato traga um problema diferente ou informações inéditas, a equipe **Desenvolvimento** revisará e manterá o ticket aberto normalmente.',
+              ].join('\n'),
+            });

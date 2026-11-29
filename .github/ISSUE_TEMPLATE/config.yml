@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: ❌ Help & Troubleshooting
-    url: https://kiritsuguxs.github.io/yomotsu/help.html
-    about: For guides, setup instructions, and troubleshooting
-  - name: 🖥️ Yomotsu website
-    url: https://kiritsuguxs.github.io/yomotsu/
-    about: Features, releases, and answers to common questions
+  - name: "🔒 Reportar falha de segurança / Report a security vulnerability"
+    url: https://github.com/ProjectNox-org/nox-app/security/advisories/new
+    about: "Envie vulnerabilidades em privado sem expor detalhes publicamente. (Submit vulnerabilities privately without disclosing details publicly.)"
+  - name: "📦 Pedir nova extensão ou corrigir fonte / Request an extension or fix a broken source"
+    url: https://github.com/ProjectNox-org/project-nox-requests/issues/new/choose
+    about: "Solicitações e erros específicos de fontes/extensões vão para o Project Nox Requests. (Extension requests and source-specific errors belong in Project Nox Requests.)"
+  - name: "🌐 Portal oficial do Project Nox / Project Nox official website"
+    url: https://projectnox-org.github.io/
+    about: "Links oficiais dos catálogos, tracker e documentação da organização. (Official organization catalogs, tracker, and documentation links.)"
