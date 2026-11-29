@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -63,8 +66,13 @@ fun TabbedScreen(
             val tab = tabs[state.currentPage]
             val searchEnabled = tab.searchEnabled
 
-            Column {
-                SearchToolbar(
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column {
+                    SearchToolbar(
                     titleContent = {
                         androidx.compose.foundation.layout.Row(
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -76,16 +84,18 @@ fun TabbedScreen(
                     searchEnabled = searchEnabled,
                     searchQuery = if (searchEnabled) searchQuery else null,
                     onChangeSearchQuery = onChangeSearchQuery,
-                    actions = { AppBarActions(tab.actions) },
-                )
-                if (topContent != null) {
-                    AnimatedVisibility(
-                        visible = searchQuery == null && isTopContentVisible,
-                        enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(150)),
-                        exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(animationSpec = tween(150)),
-                    ) {
-                        topContent()
+                        actions = { AppBarActions(tab.actions) },
+                    )
+                    if (topContent != null) {
+                        AnimatedVisibility(
+                            visible = searchQuery == null && isTopContentVisible,
+                            enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(150)),
+                            exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(animationSpec = tween(150)),
+                        ) {
+                            topContent()
+                        }
                     }
+                    HorizontalDivider()
                 }
             }
         },
