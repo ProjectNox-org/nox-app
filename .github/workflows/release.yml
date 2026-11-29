@@ -126,7 +126,7 @@ jobs:
             echo "$NOTES"
             echo
             echo "### Download"
-            echo "**Recomendado para Android 64 bits:** \`Yomotsu-$VERSION.apk\`"
+            echo "**Recomendado para Android 64 bits:** \`Nox-$VERSION.apk\`"
             echo
             echo "O APK principal é a versão ARM64 otimizada e mais leve. Builds para arquiteturas antigas ou alternativas continuam disponíveis quando necessário."
           } > RELEASE_NOTES.md
