@@ -110,7 +110,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="yomotsu" />
+                <data android:scheme="nox" />
                 <data android:host="extension-store" />
             </intent-filter>
 
@@ -255,7 +255,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="yomotsu" />
+                <data android:scheme="nox" />
                 <data android:scheme="mihon" />
 
                 <data android:host="anilist-auth" />
@@ -273,7 +273,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
 
                 <!-- Comick requires native reverse-domain schemes  -->
-                <data android:scheme="app.yomotsu" />
+                <data android:scheme="org.projectnox.nox" />
                 <data android:scheme="app.mihon" />
                 <data android:host="comick-auth" />
             </intent-filter>

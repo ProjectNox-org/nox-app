@@ -67,7 +67,6 @@ import java.io.File
 
 @Composable
 fun MoreScreen(
-    profileSummaryProvider: () -> HunterProfileSummary? = { null },
     downloadQueueStateProvider: () -> DownloadQueueState,
     downloadedOnly: Boolean,
     onDownloadedOnlyChange: (Boolean) -> Unit,
@@ -84,21 +83,6 @@ fun MoreScreen(
 ) {
     Scaffold { contentPadding ->
         ScrollbarLazyColumn(contentPadding = contentPadding) {
-            item {
-                LogoHeader(
-                    iconPadding = PaddingValues(top = 24.dp, bottom = 12.dp),
-                )
-            }
-            item {
-                val profileSummary = profileSummaryProvider()
-                if (profileSummary != null) {
-                    MiniHunterProfileCard(
-                        summary = profileSummary,
-                        onClick = onClickStats,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-                }
-            }
             item {
                 SwitchPreferenceWidget(
                     title = stringResource(MR.strings.label_downloaded_only),
@@ -158,7 +142,7 @@ fun MoreScreen(
             }
             item {
                 TextPreferenceWidget(
-                    title = stringResource(MR.strings.label_yomotsu_profile),
+                    title = stringResource(MR.strings.label_stats),
                     icon = Icons.Outlined.QueryStats,
                     onPreferenceClick = onClickStats,
                 )

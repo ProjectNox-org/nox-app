@@ -79,14 +79,8 @@ data object MoreTab : Tab {
         val viewModel = viewModel<MoreViewModel>()
         val downloadQueueState by viewModel.downloadQueueState.collectAsState()
         val animeDownloadQueueState by viewModel.animeDownloadQueueState.collectAsState()
-        val profileSummary by viewModel.profileSummary.collectAsState()
-
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            viewModel.loadProfile()
-        }
 
         MoreScreen(
-            profileSummaryProvider = { profileSummary },
             downloadQueueStateProvider = { downloadQueueState },
             animeDownloadQueueStateProvider = { animeDownloadQueueState },
             downloadedOnly = viewModel.downloadedOnly,
@@ -96,7 +90,7 @@ data object MoreTab : Tab {
             onClickDownloadQueue = { navigator.push(DownloadQueueScreen) },
             onClickAnimeDownloadQueue = { navigator.push(AnimeDownloadQueueScreen) },
             onClickCategories = { navigator.push(CategoryScreen()) },
-            onClickStats = { navigator.push(eu.kanade.tachiyomi.ui.profile.YomotsuProfileScreen()) },
+            onClickStats = { navigator.push(StatsScreen()) },
             onClickDataAndStorage = { navigator.push(SettingsScreen(SettingsScreen.Destination.DataAndStorage)) },
             onClickSettings = { navigator.push(SettingsScreen()) },
             onClickAbout = { navigator.push(SettingsScreen(SettingsScreen.Destination.About)) },
