@@ -30,9 +30,11 @@ object EdgeTtsClient {
     }
 
     private const val TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-    private const val CHROMIUM_VERSION = "143.0.3650.75"
-    private const val SEC_MS_GEC_VERSION = "1-$CHROMIUM_VERSION"
+    private const val CHROMIUM_VERSION = "155.0.4283.45"
+    private const val SEC_MS_GEC_VERSION = "2-$CHROMIUM_VERSION"
     private const val WIN_EPOCH = 11644473600L
+    private const val U32_MASK = 0xFFFF_FFFFL
+    private const val GEC_PREFIX = "Copyright (C) Microsoft Corporation. All rights reserved."
 
     const val VOICE_FRANCISCA = "pt-BR-FranciscaNeural"
     const val VOICE_THALITA = "pt-BR-ThalitaMultilingualNeural"
@@ -40,14 +42,78 @@ object EdgeTtsClient {
 
     fun generateSecMsGec(): String {
         val nowSec = System.currentTimeMillis() / 1000L
-        var ticks = nowSec + WIN_EPOCH
-        ticks -= (ticks % 300)
-        val fileTimeTicks = ticks * 10_000_000L
-        val strToHash = "$fileTimeTicks$TRUSTED_CLIENT_TOKEN"
-        val digest = MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest(strToHash.toByteArray(Charsets.US_ASCII))
-        return hash.joinToString("") { "%02X".format(it) }
+        val roundedSeconds = nowSec + WIN_EPOCH - ((nowSec + WIN_EPOCH) % 300L)
+        val fileTimeTicks = roundedSeconds * 10_000_000L
+        val suffix = "$fileTimeTicks$TRUSTED_CLIENT_TOKEN".toByteArray(Charsets.US_ASCII)
+        val data = GEC_PREFIX.toByteArray(Charsets.US_ASCII) + suffix
+        val digest = MessageDigest.getInstance("SHA-256").digest(data)
+        val digestWords = wordsLittleEndian(digest)
+        val keyA = digestWords[0] or 1L
+        val keyB = digestWords[1] or 1L
+        val words = wordsLittleEndian(data, padToEven = true)
+        val (swap0, swap1) = cs64WordSwap(words, keyA, keyB)
+        val (reversible0, reversible1) = cs64Reversible(words, keyA, keyB)
+        val cs64 = byteArrayOf(
+            *uint32LittleEndian(swap0 xor reversible0),
+            *uint32LittleEndian(swap1 xor reversible1),
+        )
+        return "${cs64.toHex()}-${digest.toHex()}"
     }
+
+    private fun wordsLittleEndian(bytes: ByteArray, padToEven: Boolean = false): List<Long> {
+        val paddedSize = if (padToEven) ((bytes.size + 7) / 8) * 8 else ((bytes.size + 3) / 4) * 4
+        return List(paddedSize / 4) { index ->
+            val offset = index * 4
+            (0..3).fold(0L) { word, byteIndex ->
+                val value = bytes.getOrNull(offset + byteIndex)?.toLong()?.and(0xFFL) ?: 0L
+                word or (value shl (byteIndex * 8))
+            }
+        }
+    }
+
+    private fun rol16(value: Long): Long = ((value shl 16) or (value ushr 16)) and U32_MASK
+
+    private fun mul32(left: Long, right: Long): Long = (left * right) and U32_MASK
+
+    private fun cs64WordSwap(words: List<Long>, a: Long, b: Long): Pair<Long, Long> {
+        var acc = 0L
+        var last = 0L
+        for (index in words.indices step 2) {
+            val x = words[index]
+            val y = words[index + 1]
+            var t = rol16((mul32(rol16(x), 0xEF0569FBL) + mul32(x, a)) and U32_MASK)
+            var q = mul32(t, 0x76F50F34L)
+            acc = (acc + mul32(rol16(q), 0xC3EFEA97L) + q) and U32_MASK
+            t = rol16((mul32(rol16(y), 0xC31713DBL) + mul32(y, b)) and U32_MASK)
+            q = mul32(t, 0x1881CE3CL)
+            last = (mul32(rol16(q), 0x35BD1EC9L) + q) and U32_MASK
+            acc = (acc + last) and U32_MASK
+        }
+        return last to acc
+    }
+
+    private fun cs64Reversible(words: List<Long>, a: Long, b: Long): Pair<Long, Long> {
+        var state = 0L
+        var acc = 0L
+        val coefficients = longArrayOf(0xCF98B111L, 0x87085B9FL, 0x12CEB96DL, 0x257E1D83L)
+        for (index in words.indices step 2) {
+            state = mul32(state + words[index], a)
+            coefficients.forEach { state = mul32(rol16(state), it) }
+            var t = mul32(words[index + 1] + state, b)
+            t = mul32(rol16(t), 0xA27416F5L)
+            t = rol16(mul32(rol16(t), 0xD38396FFL))
+            acc = (acc + state) and U32_MASK
+            state = mul32(rol16(mul32(t, 0x7C932B89L)), 0xBFA49F69L)
+            acc = (acc + state) and U32_MASK
+        }
+        return state to acc
+    }
+
+    private fun uint32LittleEndian(value: Long): ByteArray = ByteArray(4) { index ->
+        (value ushr (index * 8)).toByte()
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02X".format(it) }
 
     private fun getFormattedDate(): String {
         val format = SimpleDateFormat("EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'", Locale.US)
@@ -97,7 +163,7 @@ object EdgeTtsClient {
 
             val request = Request.Builder()
                 .url(wssUrl)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0")
                 .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
                 .header("Pragma", "no-cache")
                 .header("Cache-Control", "no-cache")
