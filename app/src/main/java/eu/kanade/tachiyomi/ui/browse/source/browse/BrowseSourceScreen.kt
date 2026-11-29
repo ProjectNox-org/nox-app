@@ -9,23 +9,32 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,6 +102,10 @@ data class BrowseSourceScreen(
         )
         val state by viewModel.state.collectAsState()
         val hubState by viewModel.hub.collectAsState()
+        val savedSearches by viewModel.savedSearches.collectAsState()
+        var showSaveDialog by remember { mutableStateOf(false) }
+        val currentSearchQuery = (state.listing as? Listing.Search)?.query?.takeIf { it.isNotBlank() }
+            ?: state.toolbarQuery?.takeIf { it.isNotBlank() }
 
         val navigator = LocalNavigator.currentOrThrow
         val navigateUp: () -> Unit = {
@@ -227,6 +240,46 @@ data class BrowseSourceScreen(
                                 )
                             }
                         }
+
+                        if (savedSearches.isNotEmpty() || currentSearchQuery != null) {
+                            Row(
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = MaterialTheme.padding.small),
+                                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                            ) {
+                                savedSearches.forEach { saved ->
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { viewModel.search(saved.query) },
+                                            label = { Text(saved.name) },
+                                        )
+                                        IconButton(onClick = { viewModel.removeSavedSearch(saved.id) }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = stringResource(MR.strings.action_delete),
+                                                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (currentSearchQuery != null) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { showSaveDialog = true },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.BookmarkAdd,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                                            )
+                                        },
+                                        label = { Text(stringResource(MR.strings.saved_search_save)) },
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider()
@@ -325,6 +378,17 @@ data class BrowseSourceScreen(
             else -> {}
         }
 
+        if (showSaveDialog && currentSearchQuery != null) {
+            SaveSearchDialog(
+                query = currentSearchQuery,
+                onDismiss = { showSaveDialog = false },
+                onConfirm = { name ->
+                    viewModel.saveCurrentSearch(name)
+                    showSaveDialog = false
+                },
+            )
+        }
+
         LaunchedEffect(Unit) {
             queryEvent.receiveAsFlow()
                 .collectLatest {
@@ -347,4 +411,35 @@ data class BrowseSourceScreen(
         class Text(txt: String) : SearchType(txt)
         class Genre(txt: String) : SearchType(txt)
     }
+}
+
+@Composable
+private fun SaveSearchDialog(
+    query: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var name by remember { mutableStateOf(query) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(MR.strings.saved_search_save)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text(stringResource(MR.strings.saved_search_name)) },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(name) }) {
+                Text(stringResource(MR.strings.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(MR.strings.action_cancel))
+            }
+        },
+    )
 }

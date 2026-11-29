@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.tachiyomi.data.GlobalProgressBus
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -39,21 +40,25 @@ class WebDavSyncService(
 
     override suspend fun doSync(local: Backup): Backup? = withIOContext {
         if (!validateSettings()) return@withIOContext null
+        GlobalProgressBus.start("Sincronizando biblioteca")
+        try {
+            ensureFolder()
 
-        ensureFolder()
+            val lastEtag = syncPreferences.lastSyncEtag().get()
+            val remote = pull(lastEtag)
+            if (remote == null && lastEtag.isNotEmpty()) {
+                // Not modified since the last sync.
+                return@withIOContext local
+            }
 
-        val lastEtag = syncPreferences.lastSyncEtag().get()
-        val remote = pull(lastEtag)
-        if (remote == null && lastEtag.isNotEmpty()) {
-            // Not modified since the last sync.
-            return@withIOContext local
+            val merged = if (remote == null) local else mergeSyncData(local, remote)
+            if (remote == null || merged != local) {
+                push(merged, lastEtag)
+            }
+            merged
+        } finally {
+            GlobalProgressBus.finish()
         }
-
-        val merged = if (remote == null) local else mergeSyncData(local, remote)
-        if (remote == null || merged != local) {
-            push(merged, lastEtag)
-        }
-        merged
     }
 
     private fun validateSettings(): Boolean {

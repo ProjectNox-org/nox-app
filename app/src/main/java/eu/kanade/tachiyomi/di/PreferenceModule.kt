@@ -63,6 +63,12 @@ class PreferenceModule(val app: Application) : InjektModule {
             eu.kanade.domain.feed.FeedPreferences(get())
         }
         addSingletonFactory {
+            eu.kanade.domain.library.UpdateErrorPreferences(get())
+        }
+        addSingletonFactory {
+            eu.kanade.domain.feed.SavedSearchPreferences(get())
+        }
+        addSingletonFactory {
             UpcomingPreferences(get())
         }
         addSingletonFactory {

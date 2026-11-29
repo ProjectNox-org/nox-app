@@ -803,9 +803,24 @@ class ReaderViewModel @JvmOverloads constructor(
         val default = readerPreferences.defaultReadingMode.get()
         val readingMode = ReadingMode.fromPreference(manga?.readingMode?.toInt())
         return when {
-            resolveDefault && readingMode == ReadingMode.DEFAULT -> default
+            resolveDefault && readingMode == ReadingMode.DEFAULT -> {
+                if (readerPreferences.autoWebtoon.get() && manga?.isLikelyWebtoon() == true) {
+                    ReadingMode.WEBTOON.flagValue
+                } else {
+                    default
+                }
+            }
             else -> manga?.readingMode?.toInt() ?: default
         }
+    }
+
+    private fun Manga.isLikelyWebtoon(): Boolean {
+        val tags = genre.orEmpty().map { it.lowercase() }
+        if (tags.any { it.contains("manhwa") || it.contains("manhua") || it.contains("webtoon") || it.contains("web novel") }) {
+            return true
+        }
+        val sourceName = sourceManager.getOrStub(source).name.lowercase()
+        return listOf("manhwa", "manhua", "webtoon", "toonily", "manga18").any { sourceName.contains(it) }
     }
 
     /**

@@ -142,6 +142,24 @@ class LibraryPreferences(
 
     val categoryTabs: Preference<Boolean> = preferenceStore.getBoolean("display_category_tabs", true)
 
+    val tasteProfileEnabled: Preference<Boolean> = preferenceStore.getBoolean("pref_taste_profile", true)
+
+    val libraryGrouping: Preference<tachiyomi.domain.library.model.LibraryGrouping> = preferenceStore.getEnum(
+        "pref_library_grouping",
+        tachiyomi.domain.library.model.LibraryGrouping.NONE,
+    )
+
+    /** Category ids hidden from the library tabs. Empty by default. */
+    val hiddenCategories: Preference<Set<String>> = preferenceStore.getStringSet(
+        "pref_hidden_categories",
+        emptySet(),
+    )
+
+    val suggestionsFromSources: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_suggestions_from_sources",
+        true,
+    )
+
     val categoryNumberOfItems: Preference<Boolean> = preferenceStore.getBoolean("display_number_of_items", false)
 
     val categorizedDisplaySettings: Preference<Boolean> = preferenceStore.getBoolean("categorized_display", false)

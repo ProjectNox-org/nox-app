@@ -131,6 +131,7 @@ fun MangaScreen(
     onSelectMergeSource: ((Long?) -> Unit)? = null,
     onSplitMergeSource: ((Long) -> Unit)? = null,
     onRecommendationClick: (Manga) -> Unit = {},
+    onEditInfoClicked: (() -> Unit)? = null,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -186,6 +187,8 @@ fun MangaScreen(
             onClickManageMergeSources = onClickManageMergeSources,
             onSelectMergeSource = onSelectMergeSource,
             onSplitMergeSource = onSplitMergeSource,
+            onRecommendationClick = onRecommendationClick,
+            onEditInfoClicked = onEditInfoClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -230,6 +233,7 @@ fun MangaScreen(
             onSelectMergeSource = onSelectMergeSource,
             onSplitMergeSource = onSplitMergeSource,
             onRecommendationClick = onRecommendationClick,
+            onEditInfoClicked = onEditInfoClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -284,6 +288,7 @@ private fun MangaScreenSmallImpl(
     onSplitMergeSource: ((Long) -> Unit)? = null,
     onEditNotesClicked: () -> Unit,
     onRecommendationClick: (Manga) -> Unit = {},
+    onEditInfoClicked: (() -> Unit)? = null,
     onToggleAutomaticTranslation: (() -> Unit)? = null,
     onExportEpubClicked: (() -> Unit)? = null,
 
@@ -351,6 +356,7 @@ private fun MangaScreenSmallImpl(
                 onClickMigrate = onMigrateClicked,
                 onClickManageMergeSources = onClickManageMergeSources,
                 onClickEditNotes = onEditNotesClicked,
+                onClickEditInfo = onEditInfoClicked,
                 automaticTranslationEnabled = state.autoTranslateEnabled,
                 onClickToggleAutomaticTranslation = onToggleAutomaticTranslation,
                 onClickExportEpub = onExportEpubClicked,
@@ -589,6 +595,7 @@ fun MangaScreenLargeImpl(
     onSplitMergeSource: ((Long) -> Unit)? = null,
     onEditNotesClicked: () -> Unit,
     onRecommendationClick: (Manga) -> Unit = {},
+    onEditInfoClicked: (() -> Unit)? = null,
     onToggleAutomaticTranslation: (() -> Unit)? = null,
     onExportEpubClicked: (() -> Unit)? = null,
 
@@ -649,6 +656,7 @@ fun MangaScreenLargeImpl(
                 onClickMigrate = onMigrateClicked,
                 onClickManageMergeSources = onClickManageMergeSources,
                 onClickEditNotes = onEditNotesClicked,
+                onClickEditInfo = onEditInfoClicked,
                 automaticTranslationEnabled = state.autoTranslateEnabled,
                 onClickToggleAutomaticTranslation = onToggleAutomaticTranslation,
                 onClickExportEpub = onExportEpubClicked,
