@@ -3,6 +3,46 @@
 Este arquivo contém somente as mudanças importantes para quem usa o aplicativo.
 O workflow de lançamento lê automaticamente a seção correspondente à versão publicada.
 
+## 0.2.11
+
+🇧🇷 **Português (Brasil)**
+
+### 🛠️ Correções
+- Obras mescladas param de desaparecer: o tipo do grupo vem do registro persistido (não da fonte viva), o dedupe das Atualizações cobre mangá, anime e novel, e o refresh não sobrescreve mais o grupo com leitura antiga.
+- Backups: o tipo de mídia por obra agora é salvo e restaurado, notas locais não são mais apagadas por valores vazios, categorias são reescritas por completo, tracks usam os dados do backup e o restore não dispara ping-pong de sincronização.
+- Sync WebDAV: ETag só é gravado após um envio bem-sucedido, 404 republica o backup, 412 refaz o merge com retry, execuções simultâneas ficam serializadas e HTTP sem TLS é recusado.
+- Downloads: anime não usa mais o mesmo ID de notificação do mangá, pausar uma fila pausa todas, capítulos de novel são enfileirados de forma única e cancelados de verdade, e a publicação do arquivo é atômica (sem `.tmp` órfão).
+- Novel: plugin travado estoura timeout em vez de congelar a leitura, respostas grandes são limitadas, HTML passa por sanitização com allowlist de imagens, EPUB malformado não crasha e arquivos grandes deixam de estourar memória.
+- Telegram: páginas só são lidas dentro da própria pasta do capítulo, downloads concorrentes são cancelados corretamente e o restore da nuvem pagina com cancelamento.
+- Índices novos em `chapters(date_fetch)`, `read`, `bookmarks` e `merge_group(content_type)` para Atualizações e busca mais rápidas.
+
+### ✨ Novidades
+- Light novels agora podem ser buscadas e vinculadas em AniList, MAL, Kitsu, Shikimori e Bangumi; o tipo (mangá/novel/anime) fica gravado no track.
+- **Telegram Drive**: use o chat já configurado como armazenamento de arquivos — envie backup, liste, baixe e apague em Configurações > Telegram Drive.
+- Busca direta na aba Fontes do Browse.
+- Layout de biblioteca no estilo Yōkai (grid denso, capa 2:3, badges compactos), selecionável nas configurações.
+- Banner de progresso deixa de cobrir o fim das listas e o seletor Mangá/Anime/Novel recolhe com o scroll.
+
+---
+
+🇺🇸 **English**
+
+### 🛠️ Fixes
+- Merged entries stop disappearing: the group type comes from the persisted record (not the live source), Updates dedupe covers manga, anime and novel, and a refresh can no longer overwrite the group with a stale read.
+- Backups: the per-entry media type is now saved and restored, local notes are no longer wiped by empty values, categories are rewritten completely, tracks use the backup data, and restore no longer causes sync ping-pong.
+- WebDAV sync: the ETag is only stored after a successful upload, a 404 republishes the backup, a 412 re-merges with retry, concurrent runs are serialized, and plain HTTP is rejected.
+- Downloads: anime no longer reuses the manga notification id, pausing one queue pauses all of them, novel chapters are enqueued uniquely and cancelled for real, and file publication is atomic (no orphan `.tmp`).
+- Novels: a wedged plugin times out instead of freezing the reader, large responses are capped, HTML is sanitized with an image allowlist, malformed EPUBs no longer crash, and large archives stop exhausting memory.
+- Telegram: pages are only read inside their own chapter folder, concurrent downloads are cancelled correctly, and cloud restore pages with cancellation.
+- New indices on `chapters(date_fetch)`, `read`, `bookmarks` and `merge_group(content_type)` speed up Updates and search.
+
+### ✨ Features
+- Light novels can be searched and linked on AniList, MAL, Kitsu, Shikimori and Bangumi; the media type (manga/novel/anime) is stored on the track.
+- **Telegram Drive**: use the configured chat as file storage — upload backups, list, download and delete under Settings > Telegram Drive.
+- Direct search in the Browse Sources tab.
+- Yōkai-style library layout (dense grid, 2:3 covers, compact badges), selectable in settings.
+- The progress banner no longer covers the end of lists, and the Manga/Anime/Novel switcher collapses with the scroll.
+
 ## 0.2.10
 
 🇧🇷 **Português (Brasil)**
