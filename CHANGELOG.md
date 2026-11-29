@@ -1,7 +1,39 @@
-# Novidades do Yomotsu
+# Novidades do Nox
 
 Este arquivo contém somente as mudanças importantes para quem usa o aplicativo.
 O workflow de lançamento lê automaticamente a seção correspondente à versão publicada.
+
+## 0.2.8
+
+🇧🇷 **Português (Brasil)**
+
+### 🛠️ Correções
+- Corrigida a falha do Telegram/TDLib que interrompia a descoberta de fontes e deixava a biblioteca vazia; a nuvem Telegram voltou a ser empacotada.
+- Corrigido o crash de chave duplicada no Feed quando duas fontes tinham o mesmo nome.
+- Grupos de obras mescladas agora são reparados automaticamente antes de montar a biblioteca.
+- Notas de versão passam a ser lidas de `CHANGELOG.md` pelo workflow de release.
+
+### ✨ Novidades
+- Feed configurável: escolha fontes, Populares, Recentes e buscas salvas, com reordenação.
+- Hub de visão geral ao abrir uma fonte, com busca, carrosséis e "Ver mais".
+- Sugestões de obras semelhantes na tela de detalhes.
+- Identidade Nox aplicada a textos, links e tags da nuvem (com leitura dos dados antigos).
+
+---
+
+🇺🇸 **English**
+
+### 🛠️ Fixes
+- Fixed the Telegram/TDLib failure that aborted source discovery and left the library empty; the Telegram cloud is bundled again.
+- Fixed the duplicate-key crash in Feed when two sources shared a display name.
+- Merged series groups are now repaired before the library snapshot is built.
+- Release notes are now read from `CHANGELOG.md` by the release workflow.
+
+### ✨ Features
+- Configurable feed: pick sources, Popular, Latest and saved searches, with reordering.
+- Source overview hub with search, carousels and "See more".
+- Related-series suggestions on the details screen.
+- Nox identity applied to copy, links and cloud tags (old cloud data stays readable).
 
 ## 0.22.4
 

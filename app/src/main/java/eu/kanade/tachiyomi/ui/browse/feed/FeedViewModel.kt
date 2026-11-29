@@ -2,11 +2,16 @@ package eu.kanade.tachiyomi.ui.browse.feed
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import eu.kanade.domain.feed.FeedPreferences
+import eu.kanade.domain.feed.FeedSection
+import eu.kanade.domain.feed.FeedSectionKind
 import eu.kanade.domain.source.interactor.GetEnabledAnimeSources
+import eu.kanade.domain.source.interactor.GetEnabledNovelSources
 import eu.kanade.domain.source.interactor.GetEnabledSources
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
+import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.source.CatalogueSource
-import eu.kanade.tachiyomi.ui.manga.MangaScreen
+import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -24,83 +29,184 @@ import tachiyomi.domain.source.model.Source
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.UUID
 
 /**
- * Komikku-style feed: one row per enabled source with its latest entries. Items are inserted into
- * the local database (like the browse screen does) so tapping one opens the normal details screen.
+ * Komikku-style discovery feed. The user explicitly chooses which sources/listings appear, in
+ * which order, and can pin saved searches. Configuration lives in [FeedPreferences] as a small
+ * JSON document, so add/remove/reorder is atomic and needs no database migration.
  */
 class FeedViewModel(
     private val getEnabledSources: GetEnabledSources = Injekt.get(),
     private val getEnabledAnimeSources: GetEnabledAnimeSources = Injekt.get(),
+    private val getEnabledNovelSources: GetEnabledNovelSources = Injekt.get(),
     private val sourceManager: SourceManager = Injekt.get(),
     private val networkToLocalManga: NetworkToLocalManga = Injekt.get(),
+    private val feedPreferences: FeedPreferences = Injekt.get(),
 ) : ViewModel() {
 
-    data class Row(val sourceName: String, val entries: List<Manga>)
+    data class Row(
+        val section: FeedSection,
+        val entries: List<Manga>,
+    )
+
+    data class AvailableSource(
+        val id: Long,
+        val name: String,
+        val media: String,
+        val supportsLatest: Boolean,
+    )
 
     sealed interface State {
         data object Loading : State
-        data class Success(val rows: List<Row>) : State
+        data class Success(
+            val rows: List<Row>,
+            val isConfigured: Boolean,
+        ) : State
     }
 
     private val _state = MutableStateFlow<State>(State.Loading)
     val state: StateFlow<State> = _state.asStateFlow()
 
-    private var job: Job? = null
+    private val _availableSources = MutableStateFlow<List<AvailableSource>>(emptyList())
+    val availableSources: StateFlow<List<AvailableSource>> = _availableSources.asStateFlow()
 
-    fun load(media: String, popular: Boolean = false) {
-        if (job?.isActive == true) return
+    private var job: Job? = null
+    private var loadedMedia: String? = null
+
+    fun load(media: String, force: Boolean = false) {
+        if (!force && loadedMedia == media && job?.isActive == true) return
+        loadedMedia = media
+        job?.cancel()
         job = viewModelScope.launchIO {
             _state.value = State.Loading
 
-            // Novel feed needs a dedicated paging source; keep the tab useful for manga/anime.
-            if (media == "Novel") {
-                _state.value = State.Success(emptyList())
+            val configured = feedPreferences.sections()
+                .filter { it.media == media }
+            if (configured.isEmpty()) {
+                _state.value = State.Success(emptyList(), isConfigured = false)
+                refreshAvailableSources(media)
                 return@launchIO
             }
 
-            val sources = runCatching {
-                when (media) {
-                    "Anime" -> getEnabledAnimeSources.subscribe().first()
-                    else -> getEnabledSources.subscribe().first()
-                }
-            }.getOrDefault(emptyList())
-
             val rows = supervisorScope {
-                sources.take(MAX_SOURCES)
-                    .map { source -> async { runCatching { loadRow(source, popular) }.getOrNull() } }
+                configured
+                    .map { section -> async { runCatching { loadSection(section) }.getOrNull() } }
                     .awaitAll()
                     .filterNotNull()
             }
-            _state.value = State.Success(rows)
+            _state.value = State.Success(rows, isConfigured = true)
+            refreshAvailableSources(media)
         }
     }
 
-    private suspend fun loadRow(source: Source, popular: Boolean): Row? {
-        val extension = sourceManager.get(source.id) ?: return null
-        val items = when (extension) {
-            is AnimeCatalogueSource -> if (popular) {
-                extension.getPopularAnime(1).animes
-            } else {
-                extension.getLatestUpdates(1).animes
+    private suspend fun refreshAvailableSources(media: String) {
+        val sources = runCatching {
+            when (media) {
+                "Anime" -> getEnabledAnimeSources.subscribe().first()
+                "Novel" -> getEnabledNovelSources.subscribe().first()
+                else -> getEnabledSources.subscribe().first()
             }
-            is CatalogueSource -> if (popular) {
-                extension.getPopularManga(1).mangas
-            } else {
-                extension.getLatestUpdates(1).mangas
-            }
-            else -> return null
-        }.take(ENTRIES_PER_ROW)
-        if (items.isEmpty()) return null
+        }.getOrDefault(emptyList())
 
-        val local = networkToLocalManga(items.map { it.toDomainManga(source.id) })
-        return Row(source.name, local)
+        _availableSources.value = sources
+            .distinctBy { it.id }
+            .mapNotNull { source -> source.toAvailable(media) }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
 
-    fun openManga(manga: Manga): MangaScreen = MangaScreen(manga.id, true)
+    private fun Source.toAvailable(media: String): AvailableSource? {
+        val extension = sourceManager.get(id) ?: return null
+        val supportsLatest = when (extension) {
+            is AnimeCatalogueSource -> extension.supportsLatest
+            is CatalogueSource -> extension.supportsLatest
+            else -> false
+        }
+        return AvailableSource(id = id, name = name, media = media, supportsLatest = supportsLatest)
+    }
+
+    private suspend fun loadSection(section: FeedSection): Row? {
+        val extension = sourceManager.get(section.sourceId) ?: return null
+        val entries = when (extension) {
+            is AnimeCatalogueSource -> loadAnime(extension, section)
+            is CatalogueSource -> loadManga(extension, section)
+            else -> return null
+        }.take(ENTRIES_PER_ROW)
+
+        if (entries.isEmpty()) return null
+        val local = networkToLocalManga(entries.map { it.toDomainManga(section.sourceId) })
+        return Row(section, local)
+    }
+
+    private suspend fun loadAnime(source: AnimeCatalogueSource, section: FeedSection): List<SAnime> =
+        when (section.kind) {
+            FeedSectionKind.POPULAR -> source.getPopularAnime(1).animes
+            FeedSectionKind.LATEST -> source.getLatestUpdates(1).animes
+            FeedSectionKind.SEARCH -> source.getSearchAnime(1, section.query, source.getFilterList()).animes
+        }
+
+    private suspend fun loadManga(source: CatalogueSource, section: FeedSection): List<SManga> =
+        when (section.kind) {
+            FeedSectionKind.POPULAR -> source.getPopularManga(1).mangas
+            FeedSectionKind.LATEST -> source.getLatestUpdates(1).mangas
+            FeedSectionKind.SEARCH -> source.getSearchManga(1, section.query, source.getFilterList()).mangas
+        }
+
+    fun addSection(source: AvailableSource, kind: FeedSectionKind, query: String = "") {
+        feedPreferences.add(
+            FeedSection(
+                id = UUID.randomUUID().toString(),
+                sourceId = source.id,
+                sourceName = source.name,
+                media = source.media,
+                kind = kind,
+                query = query,
+            ),
+        )
+        loadedMedia = null
+        load(source.media, force = true)
+    }
+
+    fun removeSection(sectionId: String, media: String) {
+        feedPreferences.remove(sectionId)
+        loadedMedia = null
+        load(media, force = true)
+    }
+
+    fun moveSection(sectionId: String, delta: Int, media: String) {
+        feedPreferences.move(sectionId, delta)
+        loadedMedia = null
+        load(media, force = true)
+    }
+
+    /** Seeds one "Latest" row per enabled source, capped so the first setup stays fast. */
+    fun useEnabledSources(media: String) {
+        viewModelScope.launchIO {
+            if (_availableSources.value.isEmpty()) {
+                refreshAvailableSources(media)
+            }
+            val existing = feedPreferences.sections()
+            val additions = _availableSources.value.map { source ->
+                FeedSection(
+                    id = UUID.randomUUID().toString(),
+                    sourceId = source.id,
+                    sourceName = source.name,
+                    media = media,
+                    kind = if (source.supportsLatest) FeedSectionKind.LATEST else FeedSectionKind.POPULAR,
+                    query = "",
+                )
+            }
+            if (additions.isNotEmpty()) {
+                feedPreferences.save(existing + additions)
+            }
+            loadedMedia = null
+            load(media, force = true)
+        }
+    }
+
+    fun sectionsFor(media: String): List<FeedSection> = feedPreferences.sections().filter { it.media == media }
 
     private companion object {
-        const val MAX_SOURCES = 12
         const val ENTRIES_PER_ROW = 12
     }
 }

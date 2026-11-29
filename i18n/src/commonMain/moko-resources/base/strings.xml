@@ -235,7 +235,6 @@
     <string name="pref_telegram_restore_to_local_source_summary">When restoring from cloud, saves directly to Local Source folder with cover and metadata</string>
     <string name="pref_telegram_cloud_manager">Cloud Manga Manager</string>
     <string name="pref_telegram_cloud_manager_summary">View all manga saved in Telegram and batch download to Local Source</string>
-    <string name="label_yomotsu_profile">Nox Profile</string>
     <string name="telegram_cloud_syncing">Syncing with Telegram Cloud…</string>
     <string name="telegram_cloud_sync_completed">Sync completed! %1$d manga synced.</string>
     <string name="telegram_cloud_sync_error">Error syncing: %1$s</string>
@@ -426,7 +425,7 @@
 
     <string name="telegram_cloud_no_results_for">No results for \"%1$s\"</string>
     <string name="backup_saving_custom_location">Save to custom location</string>
-    <string name="backup_creating_yomotsu_folder">Creating backup in Nox folder…</string>
+    <string name="backup_creating_nox_folder">Creating backup in Nox folder…</string>
 
     <string name="label_update_available">Update available!</string>
     <string name="pref_category_tracking">Tracking</string>
@@ -1367,4 +1366,17 @@
     <string name="feed">Feed</string>
     <string name="feed_empty">No recent entries</string>
     <string name="feed_entries">%1$d recent</string>
+    <string name="feed_configure">Configurar feed</string>
+    <string name="feed_use_sources">Usar minhas fontes</string>
+    <string name="feed_customize_hint">Monte seu feed escolhendo fontes, populares e buscas salvas.</string>
+    <string name="feed_manage_title">Gerenciar feed</string>
+    <string name="feed_add_section">Adicionar seção</string>
+    <string name="feed_saved_search">Busca salva</string>
+    <string name="feed_saved_search_hint">Termo da busca</string>
+    <string name="feed_empty_sections">Nenhuma seção configurada ainda.</string>
+    <string name="manga_recommendations">Sugestões para você</string>
+    <string name="manga_recommendations_empty">Nenhuma sugestão encontrada ainda.</string>
+    <string name="action_see_more">Ver mais</string>
+    <string name="action_move_up">Mover para cima</string>
+    <string name="action_move_down">Mover para baixo</string>
 </resources>

@@ -22,6 +22,6 @@ internal fun createExperimentalDbnetOcrEngine(
         createClient = { DbnetClient(it) },
         createOwnedMlKit = { MlKitOcrEngine(applicationContext, TextRecognizerLanguage.ENGLISH) },
         notify = { message -> DbnetNotification.post { applicationContext.toast(message) } },
-        emitDiagnostic = { diagnostic -> android.util.Log.i("YomotsuDBNet", diagnostic) },
+        emitDiagnostic = { diagnostic -> android.util.Log.i("NoxDBNet", diagnostic) },
     )
 }

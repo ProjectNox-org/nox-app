@@ -68,3 +68,22 @@ Registrados automaticamente no primeiro uso via `SetupNoxExtensionStoresMigratio
 1. Manter `upstream` em modo somente leitura (`git remote set-url --push upstream no_push`).
 2. Integrar novidades via `git fetch upstream` + branch dedicada e PR revisada (`git merge --no-commit upstream/main`), nunca sobrescrevendo cegamente `main`.
 3. Proteger em revisões de conflito: `app/build.gradle.kts`, `AppUpdateChecker.kt`, `SetupNoxExtensionStoresMigration.kt`, recursos visuais (`app/src/main/res/**`), `AndroidManifest.xml`, `.github/workflows/**`, `.github/ISSUE_TEMPLATE/**`, `README.md` e `NOTICE`.
+
+---
+
+## 6. Rebranding 0.2.8: renomeado x mantido
+
+Renomeado (seguro):
+
+- Nome exibido, `app_name`, `rootProject.name`, README/CHANGELOG e textos de UI/doação.
+- Changelog oficial passou de `YOMOTSU_CHANGELOG.md` para `CHANGELOG.md`, que é o arquivo lido pelo workflow de release.
+- Sentinela interno de tradução `YOMOTSUTERM` → `NOXTERM` (gerador, prompt, guard e testes atualizados em conjunto).
+- Captions/tags da nuvem Telegram passam a ser escritas como `#NoxIndex`, `#Nox` e `#NoxNovel`.
+
+Mantido por compatibilidade (não renomear sem migração):
+
+- `applicationId` `org.projectnox.nox` e `namespace` `eu.kanade.tachiyomi` — mudar quebraria atualizações in-place, backups e chaves de preferências.
+- `libyomotsu_dbnet.so` / `System.loadLibrary("yomotsu_dbnet")` — nome do binário nativo CMake.
+- Leitura de `#YomotsuIndex` e `#YomotsuNovel` — garante que nuvens Telegram antigas continuem legíveis.
+- `[[YOMOTSU_TERM_n]]` — limpeza de placeholders legados já salvos em novel.
+- `NOTICE`, `LICENSE`, `README` (seção de créditos) e `docs/` históricos — atribuição de copyright/licença Apache-2.0.

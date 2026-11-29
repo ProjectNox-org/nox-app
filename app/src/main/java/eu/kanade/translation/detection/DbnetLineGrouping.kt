@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Adapted 2026-08-31 from Houri/houri-engine (Yakuyomi) Grouping.kt and Geometry.kt,
-// revision 85351aa3822fe2611f68cfd092972e6ac573f203. Changes: immutable Yomotsu
+// revision 85351aa3822fe2611f68cfd092972e6ac573f203. Changes: immutable Nox
 // TextRegion input, bounded Prim MST storage, and no OCR, translation, or renderer state.
 // See docs/yakuyomi-dbnet-upstream.md for provenance and GPL notices.
 package eu.kanade.translation.detection

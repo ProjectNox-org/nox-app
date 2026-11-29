@@ -162,7 +162,7 @@ object NovelDownloadManager {
         return sourceDir.createDirectory(mangaDirName)
     }
 
-    private fun saveToYomotsuFolder(
+    private fun saveToNoxFolder(
         source: NovelSourceWrapper,
         manga: Manga,
         chapter: Chapter,
@@ -190,7 +190,7 @@ object NovelDownloadManager {
                 out.write(finalContent.toByteArray(Charsets.UTF_8))
             }
         }.onFailure { e ->
-            logcat(LogPriority.WARN, e) { "Failed to mirror novel chapter into Yomotsu novels folder" }
+            logcat(LogPriority.WARN, e) { "Failed to mirror novel chapter into the Nox novels folder" }
         }
     }
 
@@ -238,8 +238,8 @@ object NovelDownloadManager {
                 }.getOrNull()
             }
 
-            // Salva também na pasta oficial do Yomotsu (downloads/<Fonte>/<Novel>/<Capítulo>/)
-            saveToYomotsuFolder(
+            // Salva também na pasta oficial do Nox (downloads/<Fonte>/<Novel>/<Capítulo>/)
+            saveToNoxFolder(
                 source = source,
                 manga = manga,
                 chapter = chapter,

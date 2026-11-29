@@ -22,9 +22,16 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.util.removeCovers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.firstOrNull
@@ -32,7 +39,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import mihon.core.viewmodel.StateViewModel
+import mihon.domain.manga.model.toDomainManga
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.launchIO
@@ -68,12 +77,16 @@ class BrowseSourceViewModel(
     private val getManga: GetManga = Injekt.get(),
     private val updateManga: UpdateManga = Injekt.get(),
     private val addTracks: AddTracks = Injekt.get(),
+    private val networkToLocalManga: tachiyomi.domain.manga.interactor.NetworkToLocalManga = Injekt.get(),
     getIncognitoState: GetIncognitoState = Injekt.get(),
-) : StateViewModel<BrowseSourceViewModel.State>(State(Listing.valueOf(listingQuery))) {
+) : StateViewModel<BrowseSourceViewModel.State>(
+    State(Listing.valueOf(listingQuery), showHub = listingQuery == null),
+) {
 
     companion object {
         val SOURCE_ID_KEY = CreationExtras.Key<Long>()
         val LISTING_QUERY_KEY = CreationExtras.Key<String?>()
+        private const val HUB_PREVIEW_SIZE = 12
 
         val Factory = viewModelFactory {
             initializer {
@@ -88,6 +101,13 @@ class BrowseSourceViewModel(
     var displayMode by sourcePreferences.sourceDisplayMode.asState(viewModelScope)
 
     val source = sourceManager.getOrStub(sourceId)
+
+    /** True when the screen was opened straight from the source list and should start on the hub. */
+    val openedOnHub: Boolean = listingQuery == null
+
+    private val _hub = MutableStateFlow<HubState>(HubState.Idle)
+    val hub: StateFlow<HubState> = _hub.asStateFlow()
+    private var hubJob: Job? = null
 
     init {
         mutableState.update {
@@ -109,6 +129,52 @@ class BrowseSourceViewModel(
         if (!getIncognitoState.await(source.id)) {
             sourcePreferences.lastUsedSource.set(source.id)
         }
+    }
+
+    /**
+     * Loads the compact overview shown before the full listing (Komikku-style hub): a Popular and
+     * a Latest preview. Each preview is capped and links to the paginated listing via [openListing].
+     */
+    fun loadHub(force: Boolean = false) {
+        val cached = _hub.value as? HubState.Success
+        val hasContent = cached != null && (cached.popular.isNotEmpty() || cached.latest.isNotEmpty())
+        if (!force && (hubJob?.isActive == true || hasContent)) return
+        hubJob?.cancel()
+        hubJob = viewModelScope.launchIO {
+            _hub.value = HubState.Loading
+            val (popular, latest) = supervisorScope {
+                val popularDeferred = async { runCatching { hubEntries(popular = true) }.getOrDefault(emptyList()) }
+                val latestDeferred = if (source.supportsLatest) {
+                    async { runCatching { hubEntries(popular = false) }.getOrDefault(emptyList()) }
+                } else {
+                    null
+                }
+                popularDeferred.await() to (latestDeferred?.await().orEmpty())
+            }
+            _hub.value = HubState.Success(popular, latest)
+        }
+    }
+
+    private suspend fun hubEntries(popular: Boolean): List<Manga> {
+        val remote = when (val s = source) {
+            is eu.kanade.tachiyomi.animesource.AnimeCatalogueSource ->
+                if (popular) s.getPopularAnime(1).animes else s.getLatestUpdates(1).animes
+            is CatalogueSource ->
+                if (popular) s.getPopularManga(1).mangas else s.getLatestUpdates(1).mangas
+            else -> return emptyList()
+        }.take(HUB_PREVIEW_SIZE)
+        if (remote.isEmpty()) return emptyList()
+        return networkToLocalManga(remote.map { it.toDomainManga(sourceId) })
+    }
+
+    fun openListing(listing: Listing) {
+        mutableState.update {
+            it.copy(listing = listing, filters = source.getFilterList(), showHub = false, toolbarQuery = null)
+        }
+    }
+
+    fun backToHub() {
+        mutableState.update { it.copy(showHub = true) }
     }
 
     /**
@@ -147,7 +213,7 @@ class BrowseSourceViewModel(
     }
 
     fun setListing(listing: Listing) {
-        mutableState.update { it.copy(listing = listing, toolbarQuery = null) }
+        mutableState.update { it.copy(listing = listing, toolbarQuery = null, showHub = false) }
     }
 
     fun setFilters(filters: FilterList) {
@@ -169,6 +235,7 @@ class BrowseSourceViewModel(
                     filters = filters ?: input.filters,
                 ),
                 toolbarQuery = query ?: input.query,
+                showHub = false,
             )
         }
     }
@@ -223,6 +290,7 @@ class BrowseSourceViewModel(
                 filters = defaultFilters,
                 listing = listing,
                 toolbarQuery = listing.query,
+                showHub = false,
             )
         }
     }
@@ -374,12 +442,22 @@ class BrowseSourceViewModel(
         data class Migrate(val target: Manga, val current: Manga) : Dialog
     }
 
+    sealed interface HubState {
+        data object Idle : HubState
+        data object Loading : HubState
+        data class Success(
+            val popular: List<Manga>,
+            val latest: List<Manga>,
+        ) : HubState
+    }
+
     @Immutable
     data class State(
         val listing: Listing,
         val filters: FilterList = FilterList(),
         val toolbarQuery: String? = null,
         val dialog: Dialog? = null,
+        val showHub: Boolean = true,
     ) {
         val isUserQuery get() = listing is Listing.Search && !listing.query.isNullOrEmpty()
     }

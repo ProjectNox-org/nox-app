@@ -936,7 +936,6 @@
     <string name="pref_telegram_restore_to_local_source_summary">Ao restaurar da nuvem, salva direto na pasta da Fonte Local com capa e organização</string>
     <string name="pref_telegram_cloud_manager">Gerenciador de Obras da Nuvem</string>
     <string name="pref_telegram_cloud_manager_summary">Ver lista de todas as obras salvas no Telegram e baixar em lote para a Fonte Local</string>
-    <string name="label_yomotsu_profile">Perfil Nox</string>
     <string name="theme_onyx">Ônix</string>
     <string name="theme_twilight">Crepúsculo</string>
     <string name="theme_orchid">Orquídea</string>
@@ -1131,7 +1130,7 @@
 
     <string name="telegram_cloud_no_results_for">Nenhum resultado para \"%1$s\"</string>
     <string name="backup_saving_custom_location">Salvar em outro local</string>
-    <string name="backup_creating_yomotsu_folder">Criando backup na pasta Nox…</string>
+    <string name="backup_creating_nox_folder">Criando backup na pasta Nox…</string>
 
     <string name="label_update_available">Atualização disponível!</string>
 

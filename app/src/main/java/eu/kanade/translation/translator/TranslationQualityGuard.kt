@@ -50,7 +50,7 @@ object TranslationQualityGuard {
     }
 
     private fun isLikelyInvariantTokenOrName(rawSource: String, normalizedSource: String): Boolean {
-        if (normalizedSource.contains("yomotsuterm")) return true
+        if (normalizedSource.contains("noxterm")) return true
         if (rawSource.any(::isCjkOrKanaOrHangul)) return false
         val rawTokens = normalizedSource.split(' ').filter(String::isNotEmpty)
         if (rawTokens.isEmpty() || rawTokens.any(ENGLISH_MARKERS::contains)) return false
