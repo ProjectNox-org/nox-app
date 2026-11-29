@@ -1,4 +1,4 @@
-name: Release oficial do Yomotsu
+name: Release do Nox
 
 on:
   workflow_dispatch:
@@ -12,7 +12,6 @@ concurrency:
 
 jobs:
   get_tag:
-    if: github.repository == 'kiritsuguxs/yomotsu'
     name: Extrair versão
     runs-on: ubuntu-24.04
     outputs:
@@ -45,8 +44,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   build:
-    if: github.repository == 'kiritsuguxs/yomotsu'
-    name: Compilar Yomotsu
+    name: Compilar Nox
     runs-on: ubuntu-24.04
     needs: get_tag
     steps:
@@ -59,11 +57,11 @@ jobs:
           distribution: temurin
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb
-      - name: Verificar identidade visual do Yomotsu
+      - name: Verificar identidade visual do Nox
         shell: bash
         run: |
           set -euo pipefail
-          echo "Verificando ícones oficiais do Yomotsu em todas as densidades..."
+          echo "Verificando ícones oficiais do Nox em todas as densidades..."
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             test -f "app/src/main/res/mipmap-$density/ic_launcher.png" || exit 1
             test -f "app/src/main/res/mipmap-$density/ic_launcher_round.png" || exit 1
@@ -81,19 +79,18 @@ jobs:
       - name: Preparar APKs da Release
         run: |
           set -e
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk Yomotsu-arm64-v8a-${{ needs.get_tag.outputs.version }}.apk
-          mv app/build/outputs/apk/release/app-arm64-v8a-release.apk Yomotsu-${{ needs.get_tag.outputs.version }}.apk
-          mv app/build/outputs/apk/release/app-armeabi-v7a-release.apk Yomotsu-armeabi-v7a-${{ needs.get_tag.outputs.version }}.apk
-          mv app/build/outputs/apk/release/app-x86-release.apk Yomotsu-x86-${{ needs.get_tag.outputs.version }}.apk
-          mv app/build/outputs/apk/release/app-x86_64-release.apk Yomotsu-x86_64-${{ needs.get_tag.outputs.version }}.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk Nox-arm64-v8a-${{ needs.get_tag.outputs.version }}.apk
+          mv app/build/outputs/apk/release/app-arm64-v8a-release.apk Nox-${{ needs.get_tag.outputs.version }}.apk
+          mv app/build/outputs/apk/release/app-armeabi-v7a-release.apk Nox-armeabi-v7a-${{ needs.get_tag.outputs.version }}.apk
+          mv app/build/outputs/apk/release/app-x86-release.apk Nox-x86-${{ needs.get_tag.outputs.version }}.apk
+          mv app/build/outputs/apk/release/app-x86_64-release.apk Nox-x86_64-${{ needs.get_tag.outputs.version }}.apk
       - name: Enviar APKs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: yomotsu-release
-          path: Yomotsu-*.apk
+          name: nox-release
+          path: Nox-*.apk
 
   release:
-    if: github.repository == 'kiritsuguxs/yomotsu'
     name: Criar Release oficial
     runs-on: ubuntu-24.04
     needs: [get_tag, build]
@@ -105,7 +102,7 @@ jobs:
       - name: Baixar APKs
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          name: yomotsu-release
+          name: nox-release
       - name: Montar notas da versão
         env:
           VERSION: ${{ needs.get_tag.outputs.version }}
@@ -119,11 +116,11 @@ jobs:
           ' YOMOTSU_CHANGELOG.md)
 
           if [[ -z "${NOTES//[[:space:]]/}" ]]; then
-            NOTES="- Melhorias e correções no Yomotsu."
+            NOTES="- Melhorias e correções no Nox."
           fi
 
           {
-            echo "## Yomotsu $VERSION"
+            echo "## Nox $VERSION"
             echo
             echo "### Novidades"
             echo "$NOTES"
@@ -142,19 +139,19 @@ jobs:
           set -euo pipefail
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG já existe; ela será atualizada e publicada."
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --title "Yomotsu ${{ needs.get_tag.outputs.version }}"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --title "Nox ${{ needs.get_tag.outputs.version }}"
           else
             echo "Release $TAG ainda não existe; uma nova será criada."
           fi
-      - name: Criar ou atualizar Release do Yomotsu
+      - name: Criar ou atualizar Release do Nox
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228
         with:
           tag_name: ${{ needs.get_tag.outputs.tag }}
           target_commitish: main
-          name: Yomotsu ${{ needs.get_tag.outputs.version }}
+          name: Nox ${{ needs.get_tag.outputs.version }}
           generate_release_notes: false
           body_path: RELEASE_NOTES.md
-          files: Yomotsu-*.apk
+          files: Nox-*.apk
           draft: false
           prerelease: false
           token: ${{ secrets.GITHUB_TOKEN }}

@@ -2,7 +2,7 @@ name: Build & Test
 on:
   push:
     branches:
-      - '**'
+      - main
     paths:
       - '**'
       - '!**.md'
@@ -58,9 +58,9 @@ jobs:
 
 
 
-      - name: Verify Yomotsu branding icons
+      - name: Verify Nox branding icons
         run: |
-          echo "Verificando ícones oficiais do Yomotsu em todas as densidades..."
+          echo "Verificando ícones oficiais do Nox em todas as densidades..."
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             test -f "app/src/main/res/mipmap-$density/ic_launcher.png" || exit 1
             test -f "app/src/main/res/mipmap-$density/ic_launcher_round.png" || exit 1
@@ -91,16 +91,16 @@ jobs:
           keyPassword: ${{ secrets.keyPassword }}
         run: |
           ./gradlew assembleRelease -Penable-updater
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk app/build/outputs/apk/release/Yomotsu-${{ steps.get_version.outputs.version }}-arm64.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk app/build/outputs/apk/release/Nox-${{ steps.get_version.outputs.version }}-arm64.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: Yomotsu-${{ steps.get_version.outputs.version }}-arm64
-          path: app/build/outputs/apk/release/Yomotsu-${{ steps.get_version.outputs.version }}-arm64.apk
+          name: Nox-${{ steps.get_version.outputs.version }}-arm64
+          path: app/build/outputs/apk/release/Nox-${{ steps.get_version.outputs.version }}-arm64.apk
 
       - name: Upload mapping
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mapping-Yomotsu-${{ steps.get_version.outputs.version }}
+          name: mapping-Nox-${{ steps.get_version.outputs.version }}
           path: app/build/outputs/mapping/release
