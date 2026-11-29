@@ -73,6 +73,9 @@ jobs:
         id: unit_tests
         run: ./gradlew :core:common:testDebugUnitTest :domain:testDebugUnitTest :app:testDebugUnitTest
 
+      - name: Compile androidTest sources
+        run: ./gradlew :app:compileDebugAndroidTestSources
+
       - name: Verify SQLDelight migrations
         run: ./gradlew verifySqlDelightMigration
 

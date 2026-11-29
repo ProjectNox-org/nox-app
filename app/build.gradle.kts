@@ -103,21 +103,16 @@ android {
     packaging {
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so")
-            // The optional PaddleOCR/DBNet engine carries ~100 MB of native libs and models and is
-            // not reachable in Nox (translation uses ML Kit); keep it out of the APK. TDlib stays in
+            // The optional DBNet NCNN payload is not shipped in Nox (translation uses ML Kit and
+            // falls back when the library is absent); keep it out of the APK. TDlib stays in
             // so the Telegram cloud feature works on every supported ABI.
-            excludes += listOf(
-                "**/libonnxruntime.so",
-                "**/libopencv_java4.so",
-                "**/libopencv_*.so",
-                "**/libyomotsu_dbnet.so",
-            )
+            excludes += listOf("**/libyomotsu_dbnet.so")
             // Compress the native libraries inside the APK; this roughly halves the download at
             // the cost of extracting them on install.
             useLegacyPackaging = true
         }
         resources {
-            excludes += setOf("assets/models/**", "assets/dbnet/**", "kotlin-tooling-metadata.json", "LICENSE.txt", "META-INF/**/*.properties", "META-INF/**/LICENSE.txt", "META-INF/*.properties", "META-INF/*.version", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST", "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/README.md")
+            excludes += setOf("kotlin-tooling-metadata.json", "LICENSE.txt", "META-INF/**/*.properties", "META-INF/**/LICENSE.txt", "META-INF/*.properties", "META-INF/*.version", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST", "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/README.md")
         }
     }
     dependenciesInfo { includeInApk = Config.includeDependencyInfo; includeInBundle = Config.includeDependencyInfo }
@@ -155,14 +150,13 @@ dependencies {
     implementation(libs.bundles.cast)
     baselineProfile(projects.baselineProfile)
     implementation(projects.i18n); implementation(projects.i18nAniyomi); implementation(projects.i18nAt); implementation(projects.core.archive); implementation(projects.core.common); implementation(projects.core.viewmodel); implementation(projects.coreMetadata); implementation(projects.sourceApi); implementation(projects.sourceLocal); implementation(projects.data); implementation(projects.domain); implementation(projects.presentationCore); implementation(projects.presentationWidget); implementation(projects.telemetry)
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
     // Telegram TDLib (MTProto)
-    implementation("com.github.tdlibx:td:1.8.6")
+    implementation(libs.tdlib)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.activity.compose); implementation(libs.androidx.compose.foundation); implementation(libs.androidx.compose.material3); implementation(libs.androidx.compose.materialIcons); implementation(libs.androidx.compose.animation); implementation(libs.androidx.compose.animationGraphics); debugImplementation(libs.androidx.compose.uiTooling); implementation(libs.androidx.compose.uiToolingPreview); implementation(libs.androidx.compose.uiUtil); implementation(libs.androidx.interpolator); implementation(libs.androidx.paging.runtime); implementation(libs.androidx.paging.compose); implementation(libs.androidx.sqlite.bundled); implementation(libs.kotlin.reflect); implementation(libs.bundles.kotlinx.coroutines); implementation(libs.sqldelight.async); implementation(libs.kotlinx.datetime); implementation(libs.androidx.annotation); implementation(libs.androidx.appCompat); implementation(libs.androidx.biometric); implementation(libs.androidx.constraintLayout); implementation(libs.androidx.core); implementation(libs.androidx.coreSplashScreen); implementation(libs.androidx.recyclerView); implementation(libs.androidx.viewPager); implementation(libs.androidx.profileInstaller); implementation(libs.bundles.androidx.lifecycle); implementation(libs.androidx.work); implementation(libs.rxJava); implementation(libs.bundles.okhttp); implementation(libs.okio); implementation(libs.conscrypt); implementation(libs.bundles.serialization); implementation(libs.jsoup); implementation(libs.diskLruCache); implementation(libs.unifile); implementation(libs.androidx.preference); implementation(libs.injekt); implementation(libs.bundles.coil)
     implementation(libs.subsamplingScaleImageView) { exclude(module = "image-decoder") }
-    implementation(libs.quickJs)
     implementation(libs.image.decoder); implementation(libs.material); implementation(libs.flexibleAdapter); implementation(libs.photoView)
     implementation(libs.directionalViewPager) { exclude(group = "androidx.viewpager", module = "viewpager") }
     implementation(libs.composeRichEditor); implementation(libs.aboutLibraries.compose); implementation(libs.bundles.voyager); implementation(libs.composeMaterialMotion); implementation(libs.swipe); implementation(libs.composeWebview); implementation(libs.composeGrid); implementation(libs.reorderable); implementation(libs.bundles.markdown); implementation(libs.materialKolor); implementation(libs.logcat); implementation(libs.bundles.shizuku); implementation(libs.stringSimilarity); testImplementation(libs.bundles.test); testImplementation("org.json:json:20240303"); testRuntimeOnly(libs.junit.platform.launcher); implementation(libs.leakCanary.plumber); testImplementation(libs.kotlinx.coroutines.test); implementation(libs.mlkit.text.recognition); implementation(libs.mlkit.text.recognition.japanese); implementation(libs.mlkit.text.recognition.korean); implementation(libs.mlkit.text.recognition.chinese); implementation(libs.mlkit.text.translate)
