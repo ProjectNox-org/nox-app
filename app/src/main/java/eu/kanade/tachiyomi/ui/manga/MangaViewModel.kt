@@ -262,6 +262,9 @@ class MangaViewModel(
 
     init {
         mergeGroup.observe(viewModelScope)
+        // Read the group once after the collectors start; a merge committed right before opening
+        // the screen could otherwise be missed by the membership flow.
+        viewModelScope.launchIO { mergeGroup.refresh(mangaId) }
 
         viewModelScope.launchIO {
             combine(

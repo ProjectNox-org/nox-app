@@ -45,6 +45,7 @@ import eu.kanade.tachiyomi.ui.browse.anime.animeExtensionsTab
 import eu.kanade.tachiyomi.ui.browse.anime.animeSourcesTab
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsViewModel
 import eu.kanade.tachiyomi.ui.browse.extension.extensionsTab
+import eu.kanade.tachiyomi.ui.browse.feed.feedTab
 import eu.kanade.tachiyomi.ui.browse.migration.sources.migrateSourceTab
 import eu.kanade.tachiyomi.ui.browse.novel.novelSourcesTab
 import eu.kanade.tachiyomi.ui.browse.novel.novelsTab
@@ -123,6 +124,7 @@ data object BrowseTab : Tab {
             activeSourcesTab,
             activeExtensionsTab,
             migrateSourceTab(selectedMedia),
+            feedTab(selectedMedia),
         )
 
         val state = rememberPagerState { tabs.size }

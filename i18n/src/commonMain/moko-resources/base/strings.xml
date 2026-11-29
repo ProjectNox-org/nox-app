@@ -1362,4 +1362,7 @@
     <string name="pref_sync_never">never</string>
     <string name="sync_complete">Sync completed</string>
     <string name="sync_failed">Sync failed</string>
+    <string name="feed">Feed</string>
+    <string name="feed_empty">No recent entries</string>
+    <string name="feed_entries">%1$d recent</string>
 </resources>
