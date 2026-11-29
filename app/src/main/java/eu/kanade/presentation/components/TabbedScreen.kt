@@ -65,10 +65,12 @@ fun TabbedScreen(
 
             Column {
                 SearchToolbar(
-                    titleContent = { 
-                        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    titleContent = {
+                        androidx.compose.foundation.layout.Row(
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
                             navigationIcon?.invoke()
-                            AppBarTitle(title ?: titleRes?.let { stringResource(it) }) 
+                            AppBarTitle(title ?: titleRes?.let { stringResource(it) })
                         }
                     },
                     searchEnabled = searchEnabled,
@@ -113,7 +115,15 @@ fun TabbedScreen(
                             modifier = Modifier
                                 .padding(horizontal = 4.dp, vertical = 8.dp)
                                 .clip(CircleShape)
-                                .background(if (state.currentPage == index) MaterialTheme.colorScheme.primary else Color.Transparent),
+                                .background(
+                                    if (state.currentPage ==
+                                        index
+                                    ) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                ),
                             text = { TabText(text = stringResource(tab.titleRes), badgeCount = tab.badgeNumber) },
                         )
                     }
@@ -134,7 +144,15 @@ fun TabbedScreen(
                             modifier = Modifier
                                 .padding(horizontal = 4.dp, vertical = 8.dp)
                                 .clip(CircleShape)
-                                .background(if (state.currentPage == index) MaterialTheme.colorScheme.primary else Color.Transparent),
+                                .background(
+                                    if (state.currentPage ==
+                                        index
+                                    ) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                ),
                             text = { TabText(text = stringResource(tab.titleRes), badgeCount = tab.badgeNumber) },
                         )
                     }

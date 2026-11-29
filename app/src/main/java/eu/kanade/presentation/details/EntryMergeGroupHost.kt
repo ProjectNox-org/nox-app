@@ -1,5 +1,9 @@
 package eu.kanade.presentation.details
 
+import eu.kanade.domain.merge.EntryMergeManager
+import eu.kanade.domain.merge.GroupChapterFlags
+import eu.kanade.domain.merge.MergeScope
+import eu.kanade.presentation.components.ManageMergeSourceRow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,12 +14,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import eu.kanade.domain.merge.EntryMergeManager
-import eu.kanade.domain.merge.GroupChapterFlags
-import eu.kanade.domain.merge.MergeScope
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.merge.ChapterUnit
-import eu.kanade.presentation.components.ManageMergeSourceRow
 
 typealias EntryMergeSource = ManageMergeSourceRow
 

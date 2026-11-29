@@ -1,7 +1,7 @@
 package eu.kanade.translation.detection
 
-import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -76,7 +76,14 @@ class DbnetWireTest {
             mask(ratio = Float.NaN),
             mask(bytes = byteArrayOf(0)),
             mask(bytes = byteArrayOf(0b0001_0011, 0b1010_0001.toByte())),
-            mask(width = 1024, height = 1024, inputWidth = 1024, inputHeight = 1024, ratio = 1f, bytes = ByteArray(128 * 1024)),
+            mask(
+                width = 1024,
+                height = 1024,
+                inputWidth = 1024,
+                inputHeight = 1024,
+                ratio = 1f,
+                bytes = ByteArray(128 * 1024),
+            ),
         )
         malformed.forEach { mask ->
             assertTrue(decodeWithMask(100, 200, FloatArray(0), mask) is DetectionResult.Failure)

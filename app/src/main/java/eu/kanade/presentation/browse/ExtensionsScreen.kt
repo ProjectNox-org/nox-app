@@ -345,7 +345,7 @@ private fun ExtensionItemContent(
             .replace(Regex(" \\(Anime\\)$", RegexOption.IGNORE_CASE), "")
             .replace(Regex(" \\(Novel\\)$", RegexOption.IGNORE_CASE), "")
             .trim()
-        
+
         Text(
             text = displayName,
             maxLines = 1,

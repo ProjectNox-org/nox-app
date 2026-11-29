@@ -67,7 +67,7 @@ fun MangaChapterListItem(
     selected: Boolean,
     downloadIndicatorEnabled: Boolean,
     downloadStateProvider: () -> Download.State,
-    //TachiyomiAT
+    // TachiyomiAT
     translationStateProvider: () -> Translation.State,
     downloadProgressProvider: () -> Int,
     chapterSwipeStartAction: LibraryPreferences.ChapterSwipeAction,
@@ -75,7 +75,7 @@ fun MangaChapterListItem(
     onLongClick: () -> Unit,
     onClick: () -> Unit,
     onDownloadClick: ((ChapterDownloadAction) -> Unit)?,
-    //TachiyomiAT
+    // TachiyomiAT
     onTranslationClick: ((ChapterTranslationAction) -> Unit)?,
     onChapterSwipe: (LibraryPreferences.ChapterSwipeAction) -> Unit,
     fillermark: Boolean = false,
@@ -227,7 +227,7 @@ fun MangaChapterListItem(
                     )
                 }
             }
-            //TachiyomiAT
+            // TachiyomiAT
             if (onTranslationClick != null && downloadStateProvider() == Download.State.DOWNLOADED) {
                 ChapterTranslationIndicator(
                     enabled = true,

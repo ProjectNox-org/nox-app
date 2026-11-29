@@ -101,14 +101,20 @@ class HistoryViewModel(
     fun getNextChapterForManga(mangaId: Long, chapterId: Long) {
         viewModelScope.launchIO {
             val manga = getManga.await(mangaId)
-            if (manga != null && libraryPreferences.seriesMergingEnabled.get() && mangaMergeManager.groupIdOf(mangaId) != null) {
+            if (manga != null && libraryPreferences.seriesMergingEnabled.get() &&
+                mangaMergeManager.groupIdOf(mangaId) != null
+            ) {
                 val group = mergedChapterProvider.load(manga)
                 if (group.isMerged && group.chapters.isNotEmpty()) {
                     val ordered = group.chapters
                     val target = if (chapterId != -1L) {
                         val currentUnit = group.stitch.firstOrNull { it.chapterId == chapterId }?.unit
                         val currIdx = ordered.indexOfFirst { ch ->
-                            ch.id == chapterId || (currentUnit != null && group.stitch.any { it.chapterId == ch.id && it.unit == currentUnit })
+                            ch.id == chapterId ||
+                                (
+                                    currentUnit != null &&
+                                        group.stitch.any { it.chapterId == ch.id && it.unit == currentUnit }
+                                    )
                         }
                         if (currIdx >= 0) {
                             val current = ordered[currIdx]
@@ -179,8 +185,13 @@ class HistoryViewModel(
                 val source = sourceManager.get(manga.source)
                 val type = category.mediaType
                 when {
-                    source is eu.kanade.tachiyomi.animesource.AnimeSource -> type == tachiyomi.domain.category.model.Category.MediaType.ANIME
-                    source is eu.kanade.tachiyomi.novelsource.NovelSource || source is eu.kanade.tachiyomi.source.INovelSource -> type == tachiyomi.domain.category.model.Category.MediaType.NOVEL
+                    source is eu.kanade.tachiyomi.animesource.AnimeSource ->
+                        type ==
+                            tachiyomi.domain.category.model.Category.MediaType.ANIME
+                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                        source is eu.kanade.tachiyomi.source.INovelSource ->
+                        type ==
+                            tachiyomi.domain.category.model.Category.MediaType.NOVEL
                     else -> type == tachiyomi.domain.category.model.Category.MediaType.MANGA
                 }
             }

@@ -16,7 +16,11 @@ fun UpdatesDeleteConfirmationDialog(
 ) {
     AlertDialog(
         text = {
-            Text(text = stringResource(if (isAnime) AYMR.strings.confirm_delete_episodes else MR.strings.confirm_delete_chapters))
+            Text(
+                text = stringResource(
+                    if (isAnime) AYMR.strings.confirm_delete_episodes else MR.strings.confirm_delete_chapters,
+                ),
+            )
         },
         onDismissRequest = onDismissRequest,
         confirmButton = {

@@ -189,7 +189,7 @@ fun QualitySheetVideoContent(
                 noHoster = true,
             )
         }
-        
+
         internalVideoTracksContent(
             videoTracks = videoTracks,
             onSelectVideoTrack = onSelectVideoTrack,
@@ -249,7 +249,7 @@ fun QualitySheetHosterContent(
                 onClickVideo = onClickVideo,
             )
         }
-        
+
         internalVideoTracksContent(
             videoTracks = videoTracks,
             onSelectVideoTrack = onSelectVideoTrack,
@@ -473,7 +473,9 @@ internal fun LazyListScope.internalVideoTracksContent(
     if (videoTracks.isEmpty()) return
 
     item {
-        androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = MaterialTheme.padding.small))
+        androidx.compose.material3.HorizontalDivider(
+            modifier = Modifier.padding(vertical = MaterialTheme.padding.small),
+        )
         Text(
             text = tachiyomi.presentation.core.i18n.stringResource(AYMR.strings.player_sheets_qualities_title),
             style = MaterialTheme.typography.titleMedium,
@@ -501,7 +503,7 @@ fun InternalVideoTrackRow(
     } else {
         track.title ?: "Qualidade ${track.id}"
     }
-    
+
     val isSelected = track.selected == true
 
     Row(

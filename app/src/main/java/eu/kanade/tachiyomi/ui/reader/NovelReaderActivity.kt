@@ -1030,7 +1030,6 @@ class NovelReaderActivity : ComponentActivity() {
                         }
 
                         if (newlyFinishedItems.isNotEmpty()) {
-                            eu.kanade.tachiyomi.data.profile.ProfileChecker.checkAchievements(appContext)
                         }
 
                         if (newlyFinishedItems.none { it.chapter.id == currentItem.chapter.id }) {

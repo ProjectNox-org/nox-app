@@ -63,8 +63,13 @@ fun HistoryScreen(
             val filtered = items.filter { history ->
                 val source = sourceManager.get(history.coverData.sourceId)
                 val mediaType = when {
-                    source is AnimeSource || source?.javaClass?.name?.contains("anime", ignoreCase = true) == true -> "ANIME"
-                    source is eu.kanade.tachiyomi.novelsource.NovelSource || source is eu.kanade.tachiyomi.source.INovelSource || source?.javaClass?.name?.contains("novel", ignoreCase = true) == true -> "NOVEL"
+                    source is AnimeSource || source?.javaClass?.name?.contains(
+                        "anime",
+                        ignoreCase = true,
+                    ) == true -> "ANIME"
+                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                        source is eu.kanade.tachiyomi.source.INovelSource ||
+                        source?.javaClass?.name?.contains("novel", ignoreCase = true) == true -> "NOVEL"
                     else -> "MANGA"
                 }
                 mediaType == selectedMediaFilter

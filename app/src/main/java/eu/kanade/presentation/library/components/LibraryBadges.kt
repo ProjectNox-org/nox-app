@@ -6,26 +6,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.material3.Text
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.tooling.preview.PreviewLightDark
-import eu.kanade.presentation.theme.TachiyomiPreviewTheme
-import tachiyomi.presentation.core.components.Badge
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import tachiyomi.presentation.core.components.Badge
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-
-
 
 @Composable
 internal fun DownloadsBadge(count: Int) {
@@ -44,7 +42,6 @@ internal fun UnreadBadge(count: Long) {
         Badge(text = "$count")
     }
 }
-
 
 private fun getFlagEmoji(language: String): String {
     return when (language.lowercase()) {
@@ -89,7 +86,7 @@ internal fun LanguageBadge(
         } catch (e: Throwable) {
             null
         }
-        
+
         if (icon != null) {
             val flag = getFlagEmoji(sourceLanguage)
             Column(

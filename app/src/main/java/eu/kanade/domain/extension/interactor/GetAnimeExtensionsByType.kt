@@ -64,8 +64,19 @@ class GetAnimeExtensionsByType(
 
     private fun isAnimeExtension(extension: Extension): Boolean {
         if (extension.isAnime) return true
-        if (extension.pkgName.contains("animeextension") || extension.pkgName.startsWith("eu.kanade.tachiyomi.animeextension")) return true
-        if (extension is Extension.Installed && extension.sources.any { it is eu.kanade.tachiyomi.animesource.AnimeSource || it.javaClass.name.contains("anime", ignoreCase = true) }) return true
+        if (extension.pkgName.contains("animeextension") ||
+            extension.pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
+        ) {
+            return true
+        }
+        if (extension is Extension.Installed &&
+            extension.sources.any {
+                it is eu.kanade.tachiyomi.animesource.AnimeSource ||
+                    it.javaClass.name.contains("anime", ignoreCase = true)
+            }
+        ) {
+            return true
+        }
         return false
     }
 }

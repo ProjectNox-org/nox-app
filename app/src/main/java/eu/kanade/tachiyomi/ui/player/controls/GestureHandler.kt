@@ -170,7 +170,8 @@ fun GestureHandler(
                     onLongPress = {
                         if (areControlsLocked) return@detectTapGestures
                         if (!isLongPressing && paused == false) {
-                            originalSpeed = viewModel.mpv.getPropertyFloat("speed") ?: playerPreferences.playerSpeed().get()
+                            originalSpeed =
+                                viewModel.mpv.getPropertyFloat("speed") ?: playerPreferences.playerSpeed().get()
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             isLongPressing = true
                             viewModel.mpv.setPropertyFloat("speed", 2f)
@@ -312,8 +313,7 @@ fun DoubleTapToSeekOvals(
         modifier = modifier.fillMaxSize(),
         contentAlignment = if (amount > 0) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        CompositionLocalProvider(
-        ) {
+        CompositionLocalProvider {
             if (amount != 0 || text != null) {
                 Box(
                     modifier = Modifier

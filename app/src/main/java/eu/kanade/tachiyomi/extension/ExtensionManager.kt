@@ -416,7 +416,8 @@ class ExtensionManager(
             ?: availableExtensionMapFlow.value[pkgName]
             ?: return false
 
-        val isAnimeExt = isAnime || pkgName.contains("animeextension") || pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
+        val isAnimeExt =
+            isAnime || pkgName.contains("animeextension") || pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
         return hasExtensionUpdate(this, availableExt, isAnimeExt)
     }
 

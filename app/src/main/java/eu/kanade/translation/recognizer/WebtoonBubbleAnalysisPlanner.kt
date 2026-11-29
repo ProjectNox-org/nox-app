@@ -117,7 +117,9 @@ internal object WebtoonBubbleAnalysisPlanner {
         block: TranslationBlock,
         slice: SliceWindow,
     ): TranslationBlock {
-        val localSourceRegions = block.sourceRegions.map { shiftRegionY(it, -slice.top.toFloat(), slice.height.toFloat()) }
+        val localSourceRegions = block.sourceRegions.map {
+            shiftRegionY(it, -slice.top.toFloat(), slice.height.toFloat())
+        }
         return block.copy(
             y = (block.y - slice.top).coerceIn(0f, (slice.height - 1).coerceAtLeast(0).toFloat()),
             height = block.height.coerceAtMost(slice.height.toFloat()),

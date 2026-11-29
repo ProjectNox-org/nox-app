@@ -15,19 +15,28 @@ class TranslationTextFitTest {
 
     @Test
     fun `uses larger font only when measured inside the same envelope`() {
-        assertEquals(24, TranslationTextFit.select(6, 25) { size ->
-            TranslationTextFit.Measurement(size <= 24, true)
-        }.fontSizeSp)
-        assertEquals(17, TranslationTextFit.select(6, 25) { size ->
-            TranslationTextFit.Measurement(size <= 17, true)
-        }.fontSizeSp)
+        assertEquals(
+            24,
+            TranslationTextFit.select(6, 25) { size ->
+                TranslationTextFit.Measurement(size <= 24, true)
+            }.fontSizeSp,
+        )
+        assertEquals(
+            17,
+            TranslationTextFit.select(6, 25) { size ->
+                TranslationTextFit.Measurement(size <= 17, true)
+            }.fontSizeSp,
+        )
     }
 
     @Test
     fun `prefers whole words over an unnecessarily split larger font`() {
-        assertEquals(16, TranslationTextFit.select(6, 25) { size ->
-            TranslationTextFit.Measurement(size <= 23, size <= 16)
-        }.fontSizeSp)
+        assertEquals(
+            16,
+            TranslationTextFit.select(6, 25) { size ->
+                TranslationTextFit.Measurement(size <= 23, size <= 16)
+            }.fontSizeSp,
+        )
         assertFalse(TranslationTextFit.keepsWords("ARREPENDIMENTOS", listOf(10)))
         assertTrue(TranslationTextFit.keepsWords("SEM ARREPENDIMENTOS", listOf(3)))
         assertTrue(TranslationTextFit.keepsWords("SEM ARREPENDIMENTOS", listOf(4)))
@@ -41,9 +50,11 @@ class TranslationTextFitTest {
         assertEquals(13, result.fontSizeSp)
         assertTrue(result.fits)
         assertFalse(result.keepsWords)
-        assertFalse(TranslationTextFit.select(6, 25) {
-            TranslationTextFit.Measurement(false, true)
-        }.fits)
+        assertFalse(
+            TranslationTextFit.select(6, 25) {
+                TranslationTextFit.Measurement(false, true)
+            }.fits,
+        )
     }
 
     @Test

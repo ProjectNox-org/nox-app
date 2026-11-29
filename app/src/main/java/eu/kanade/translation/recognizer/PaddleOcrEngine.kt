@@ -65,7 +65,11 @@ class PaddleOcrEngine(
             if (tiles.size <= 1) {
                 val bitmap = image.openInputStream().use { BitmapFactory.decodeStream(it) }
                     ?: throw IllegalStateException("Unable to decode image for OCR")
-                val result = try { engine.recognize(bitmap) } finally { bitmap.recycle() }
+                val result = try {
+                    engine.recognize(bitmap)
+                } finally {
+                    bitmap.recycle()
+                }
                 require(result.imageWidth > 0 && result.imageHeight > 0) { "Unable to decode OCR image dimensions" }
                 val blocks = result.results.mapNotNull { block ->
                     PaddleTextBlockMapper.map(

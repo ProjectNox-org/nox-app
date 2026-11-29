@@ -1,22 +1,21 @@
 package eu.kanade.presentation.library.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.category.visualName
 import tachiyomi.domain.category.model.Category
 import tachiyomi.presentation.core.components.material.TabText
-
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 
 @Composable
 internal fun LibraryTabs(
@@ -41,7 +40,15 @@ internal fun LibraryTabs(
                 modifier = Modifier
                     .padding(horizontal = 4.dp, vertical = 8.dp)
                     .clip(CircleShape)
-                    .background(if (currentPageIndex == index) MaterialTheme.colorScheme.primary else Color.Transparent),
+                    .background(
+                        if (currentPageIndex ==
+                            index
+                        ) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.Transparent
+                        },
+                    ),
                 text = {
                     TabText(
                         text = category.visualName,

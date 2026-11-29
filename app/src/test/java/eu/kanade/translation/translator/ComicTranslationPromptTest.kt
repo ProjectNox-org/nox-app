@@ -32,7 +32,10 @@ class ComicTranslationPromptTest {
 
     @Test
     fun `preserves intentional paragraph breaks`() {
-        assertEquals("Primeiro parágrafo\n\nSegundo parágrafo", normalizeOcrText("  Primeiro   parágrafo  \n\n  Segundo\u00A0parágrafo  "))
+        assertEquals(
+            "Primeiro parágrafo\n\nSegundo parágrafo",
+            normalizeOcrText("  Primeiro   parágrafo  \n\n  Segundo\u00A0parágrafo  "),
+        )
     }
 
     @Test

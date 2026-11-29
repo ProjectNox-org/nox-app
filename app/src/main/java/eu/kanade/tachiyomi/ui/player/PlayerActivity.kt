@@ -59,9 +59,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import eu.kanade.tachiyomi.ui.player.cast.CastScreen
-import kotlinx.coroutines.flow.update
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.viewinterop.AndroidView
@@ -82,10 +79,17 @@ import eu.kanade.tachiyomi.animesource.model.ChapterType
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.SerializableHoster.Companion.serialize
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.data.database.models.episode_number
+import eu.kanade.tachiyomi.data.database.models.fillermark
+import eu.kanade.tachiyomi.data.database.models.last_second_seen
+import eu.kanade.tachiyomi.data.database.models.seen
+import eu.kanade.tachiyomi.data.database.models.total_seconds
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
+import eu.kanade.tachiyomi.ui.player.cast.CastScreen
 import eu.kanade.tachiyomi.ui.player.controls.PlayerControls
 import eu.kanade.tachiyomi.ui.player.settings.AdvancedPlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.AudioPreferences
@@ -106,11 +110,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
-import eu.kanade.tachiyomi.data.database.models.episode_number
-import eu.kanade.tachiyomi.data.database.models.fillermark
-import eu.kanade.tachiyomi.data.database.models.last_second_seen
-import eu.kanade.tachiyomi.data.database.models.seen
-import eu.kanade.tachiyomi.data.database.models.total_seconds
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -221,11 +220,13 @@ class PlayerActivity : BaseActivity() {
         }
 
         // ANK -->
+
         /** Upper bound on how long player startup blocks on a pending mpv config copy. */
         private const val MPV_COPY_AWAIT_TIMEOUT_MS = 5_000L
         // ANK <--
 
         // ANK -->
+
         /** mpv option names start alphanumeric and hold nothing but these; anything else is not one. */
         private val MPV_OPTION_NAME_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 
@@ -248,7 +249,9 @@ class PlayerActivity : BaseActivity() {
         val hostIndex = intent.getIntExtra("hostIndex", -1)
         val vidIndex = intent.getIntExtra("vidIndex", -1)
         if (animeId <= 0L || episodeId <= 0L) {
-            logcat(LogPriority.ERROR) { "PlayerActivity launched with invalid animeId: $animeId, episodeId: $episodeId" }
+            logcat(LogPriority.ERROR) {
+                "PlayerActivity launched with invalid animeId: $animeId, episodeId: $episodeId"
+            }
             playerErrorDialogState.value = "Identificador de anime/episódio inválido ($animeId / $episodeId)"
             return
         }
@@ -376,7 +379,6 @@ class PlayerActivity : BaseActivity() {
             updateDiscordRPC(exitingPlayer = false)
         }
         // <-- AM (DISCORD)
-
 
         setContent {
             TachiyomiTheme {
@@ -639,7 +641,9 @@ class PlayerActivity : BaseActivity() {
     private fun setupPlayerMPV() {
         val mpvDir = UniFile.fromFile(applicationContext.filesDir)?.createDirectory(MPV_DIR)
             ?: run {
-                logcat(LogPriority.ERROR) { "Failed to create MPV directory: $MPV_DIR in ${applicationContext.filesDir}" }
+                logcat(LogPriority.ERROR) {
+                    "Failed to create MPV directory: $MPV_DIR in ${applicationContext.filesDir}"
+                }
                 return
             }
 
@@ -719,7 +723,6 @@ class PlayerActivity : BaseActivity() {
     }
 
     override fun onResume() {
-
         // AM (DISCORD) -->
         updateDiscordRPC(exitingPlayer = false)
         // <-- AM (DISCORD)
@@ -1298,6 +1301,7 @@ class PlayerActivity : BaseActivity() {
     }
 
     // ANK -->
+
     /**
      * Issues a `loadfile` for [url], appending the per-file options that have to apply no matter
      * which branch started the load. Keeping this in one place is what stops the torrent path from
@@ -1353,7 +1357,11 @@ class PlayerActivity : BaseActivity() {
 
     private fun setInitialEpisodeError(error: Throwable) {
         val msg = if (error is PlayerViewModel.ExceptionWithStringResource) {
-            try { stringResource(error.stringResource) } catch (_: Throwable) { error.message ?: "Erro desconhecido" }
+            try {
+                stringResource(error.stringResource)
+            } catch (_: Throwable) {
+                error.message ?: "Erro desconhecido"
+            }
         } else {
             error.message ?: error.toString()
         }

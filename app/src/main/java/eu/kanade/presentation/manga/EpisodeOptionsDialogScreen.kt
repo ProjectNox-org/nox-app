@@ -247,7 +247,9 @@ class EpisodeOptionsDialogScreenModel(
                     val (hosterIdx, videoIdx) = HosterLoader.selectBestVideo(hosterStateList)
                     if (hosterIdx == -1) {
                         _hosterState.update { _ ->
-                            Result.failure(ExceptionWithStringResource("No available videos", AYMR.strings.no_available_videos))
+                            Result.failure(
+                                ExceptionWithStringResource("No available videos", AYMR.strings.no_available_videos),
+                            )
                         }
                         return@launchIO
                     }
@@ -287,7 +289,13 @@ class EpisodeOptionsDialogScreenModel(
             if (currentVideo.value == null) {
                 _hosterState.updateAt(
                     hosterIndex,
-                    selectedHosterState.getChangedAt(videoIndex, video, Video.State.Error(ExceptionWithStringResource("No available videos", AYMR.strings.no_available_videos))),
+                    selectedHosterState.getChangedAt(
+                        videoIndex,
+                        video,
+                        Video.State.Error(
+                            ExceptionWithStringResource("No available videos", AYMR.strings.no_available_videos),
+                        ),
+                    ),
                 )
 
                 val hosterStateList = hosterState.value?.getOrNull() ?: return false
@@ -295,7 +303,9 @@ class EpisodeOptionsDialogScreenModel(
                 val (newHosterIdx, newVideoIdx) = HosterLoader.selectBestVideo(hosterStateList)
                 if (newHosterIdx == -1) {
                     _hosterState.update { _ ->
-                        Result.failure(ExceptionWithStringResource("No available videos", AYMR.strings.no_available_videos))
+                        Result.failure(
+                            ExceptionWithStringResource("No available videos", AYMR.strings.no_available_videos),
+                        )
                     }
                     return false
                 }
@@ -307,7 +317,13 @@ class EpisodeOptionsDialogScreenModel(
                 _selectedHosterVideoIndex.update { _ -> oldSelectedIndex }
                 _hosterState.updateAt(
                     hosterIndex,
-                    selectedHosterState.getChangedAt(videoIndex, video, Video.State.Error(ExceptionWithStringResource("No available videos", AYMR.strings.no_available_videos))),
+                    selectedHosterState.getChangedAt(
+                        videoIndex,
+                        video,
+                        Video.State.Error(
+                            ExceptionWithStringResource("No available videos", AYMR.strings.no_available_videos),
+                        ),
+                    ),
                 )
                 return false
             }
@@ -540,7 +556,10 @@ private fun VideoList(
                             val videoUri = currentVideo.videoUrl.toUri()
                             val extIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
                                 setDataAndType(videoUri, "video/*")
-                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(
+                                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                )
                                 putExtra("title", "${anime.title} - ${episode.name}")
                                 val headers = currentVideo.headers
                                 if (headers != null && headers.size > 0) {
@@ -699,7 +718,6 @@ private fun QualityOptions(
             },
 
         )
-
     }
 }
 
@@ -749,5 +767,3 @@ private fun ClickableRow(
 }
 
 // Start tail cast
-
-

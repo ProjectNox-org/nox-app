@@ -22,7 +22,6 @@ import eu.kanade.translation.recognizer.TextRecognizerLanguage
 import eu.kanade.translation.translator.ComicTranslationContext
 import eu.kanade.translation.translator.TextTranslatorLanguage
 import eu.kanade.translation.translator.TextTranslators
-import tachiyomi.domain.translation.TranslationLlmProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,6 +44,7 @@ import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.translation.TranslationLlmProvider
 import tachiyomi.domain.translation.TranslationPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -224,7 +224,17 @@ class TranslationManager(
                 onResult = onResult,
             )
         },
-        updateBlockCustomization = { blockIndex, translation, backgroundColor, foregroundColor, widthScale, heightScale, offsetX, offsetY, onResult ->
+        updateBlockCustomization = {
+                blockIndex,
+                translation,
+                backgroundColor,
+                foregroundColor,
+                widthScale,
+                heightScale,
+                offsetX,
+                offsetY,
+                onResult,
+            ->
             updateBlockCustomization(
                 chapterName = chapterName,
                 scanlator = scanlator,
@@ -262,7 +272,10 @@ class TranslationManager(
                 require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
                 val added = translationFileMutex.withLock {
                     val file = provider.findTranslationFile(chapterName, scanlator, mangaTitle, source)
-                        ?: provider.getMangaDir(mangaTitle, source).createFile(provider.getTranslationFileName(chapterName, scanlator))
+                        ?: provider.getMangaDir(
+                            mangaTitle,
+                            source,
+                        ).createFile(provider.getTranslationFileName(chapterName, scanlator))
                         ?: error("Não foi possível criar o arquivo de tradução deste capítulo.")
                     val pages = readStoredPages(file).toMutableMap()
                     val page = pages.getOrPut(pageKey) {

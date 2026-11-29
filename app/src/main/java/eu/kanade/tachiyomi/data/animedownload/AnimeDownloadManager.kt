@@ -366,6 +366,7 @@ class AnimeDownloadManager(
     }
 
     // SY -->
+
     /**
      * return the list of all manga folders
      */
@@ -439,7 +440,10 @@ class AnimeDownloadManager(
         pendingDeleter.addChapters(getChaptersToDelete(chapters, manga), manga)
     }
 
-    suspend fun enqueueChaptersToDelete(chapters: List<Chapter>, manga: Manga) = enqueueEpisodesToDelete(chapters, manga)
+    suspend fun enqueueChaptersToDelete(chapters: List<Chapter>, manga: Manga) = enqueueEpisodesToDelete(
+        chapters,
+        manga,
+    )
 
     /**
      * Triggers the execution of the deletion of pending chapters.

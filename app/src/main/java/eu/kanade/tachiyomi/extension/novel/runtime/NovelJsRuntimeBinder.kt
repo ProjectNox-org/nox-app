@@ -124,8 +124,12 @@ internal fun buildNativeBridgeShim(): String {
     }
     return buildString {
         appendLine("(function() {")
-        appendLine("  var g = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));")
-        appendLine("  var bridge = g.$NATIVE_BRIDGE_NAME || (typeof $NATIVE_BRIDGE_NAME !== 'undefined' ? $NATIVE_BRIDGE_NAME : null);")
+        appendLine(
+            "  var g = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));",
+        )
+        appendLine(
+            "  var bridge = g.$NATIVE_BRIDGE_NAME || (typeof $NATIVE_BRIDGE_NAME !== 'undefined' ? $NATIVE_BRIDGE_NAME : null);",
+        )
         appendLine("  function __s(v) { return v === null || v === undefined ? \"\" : String(v); }")
         appendLine("  function __sn(v) { return v === null || v === undefined ? null : String(v); }")
         appendLine(

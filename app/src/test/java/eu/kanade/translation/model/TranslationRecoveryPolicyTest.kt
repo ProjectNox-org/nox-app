@@ -6,9 +6,14 @@ import org.junit.jupiter.api.Test
 
 class TranslationRecoveryPolicyTest {
     @Test fun `currently valid blocks keep their decision`() {
-        assertTrue(TranslationRecoveryPolicy.isTranslatable(block().copy(
-            text = "Hi", layoutRegion = TranslationRegion(95f, 95f, 80f, 110f),
-        )))
+        assertTrue(
+            TranslationRecoveryPolicy.isTranslatable(
+                block().copy(
+                    text = "Hi",
+                    layoutRegion = TranslationRegion(95f, 95f, 80f, 110f),
+                ),
+            ),
+        )
     }
 
     @Test fun `narrow dialogue with strong balloon evidence is recovered`() {
@@ -38,9 +43,13 @@ class TranslationRecoveryPolicyTest {
     }
 
     @Test fun `extremely narrow text and bad source metrics stay rejected`() {
-        assertFalse(TranslationRecoveryPolicy.isTranslatable(block().copy(
-            layoutRegion = TranslationRegion(95f, 95f, 35f, 200f),
-        )))
+        assertFalse(
+            TranslationRecoveryPolicy.isTranslatable(
+                block().copy(
+                    layoutRegion = TranslationRegion(95f, 95f, 35f, 200f),
+                ),
+            ),
+        )
         assertFalse(TranslationRecoveryPolicy.isTranslatable(block().copy(symHeight = 90f)))
     }
 

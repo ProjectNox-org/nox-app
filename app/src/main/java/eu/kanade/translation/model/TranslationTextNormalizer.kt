@@ -23,7 +23,7 @@ internal fun normalizeTranslationText(text: String): String {
         .replace("\r\n", "\n")
         .replace('\r', '\n')
         .split('\n')
-                .joinToString(separator = "\n", transform = ::normalizeLine)
+        .joinToString(separator = "\n", transform = ::normalizeLine)
         .trim()
 }
 

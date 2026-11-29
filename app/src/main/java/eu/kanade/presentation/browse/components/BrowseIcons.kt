@@ -14,8 +14,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -37,6 +35,8 @@ import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.source.model.Source
 import tachiyomi.source.local.isLocal
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 private val defaultModifier = Modifier
     .height(40.dp)
@@ -51,7 +51,10 @@ fun SourceIcon(
 
     val novelIconUrl = remember(source.id, source.name) {
         try {
-            Injekt.get<eu.kanade.tachiyomi.extension.novel.NovelExtensionManager>().getSourceIconUrl(source.id, source.name)
+            Injekt.get<eu.kanade.tachiyomi.extension.novel.NovelExtensionManager>().getSourceIconUrl(
+                source.id,
+                source.name,
+            )
         } catch (e: Throwable) {
             null
         }

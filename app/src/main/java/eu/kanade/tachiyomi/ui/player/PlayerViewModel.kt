@@ -278,9 +278,9 @@ class PlayerViewModel @JvmOverloads constructor(
 
     // Start mpvKt
 
-        
-        
-        
+
+
+
     val paused by mpv.propFlow<Boolean>("pause").collectAsState(viewModelScope)
     val pos by mpv.propFlow<Int>("time-pos").collectAsState(viewModelScope)
     val duration by mpv.propFlow<Int>("duration").collectAsState(viewModelScope)
@@ -492,7 +492,7 @@ class PlayerViewModel @JvmOverloads constructor(
         return fontFiles.distinct()
     }
 
-    
+
     fun isEpisodeOnline(): Boolean? {
         val baseAnime = anime ?: return null
         val episode = currentEpisode.value ?: return null
@@ -2584,13 +2584,6 @@ class PlayerViewModel @JvmOverloads constructor(
             upsertHistory.await(
                 HistoryUpdate(episodeId, seenAt, sessionDurationMs),
             )
-            if (checkAchievements) {
-                runCatching {
-                    eu.kanade.tachiyomi.data.profile.ProfileChecker.checkAchievements(
-                        uy.kohesive.injekt.Injekt.get<android.app.Application>(),
-                    )
-                }
-            }
         }
     }
 
@@ -2959,7 +2952,7 @@ class PlayerViewModel @JvmOverloads constructor(
         skipIntro(chapter.chapterTitle)
     }
 
-    
+
     sealed class Event {
         data class SetCoverResult(val result: SetAsCover, val artType: ArtType) : Event()
         data class SavedImage(val result: SaveImageResult) : Event()

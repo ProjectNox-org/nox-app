@@ -35,21 +35,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.ui.UiPreferences
-import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.presentation.manga.components.DotSeparatorText
+import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.data.database.models.Episode
+import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.lang.toRelativeString
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.datetime.LocalDate
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.VerticalFastScroller
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-
-import kotlinx.datetime.LocalDate
-
-import eu.kanade.presentation.util.formatEpisodeNumber
 
 @Composable
 fun EpisodeListDialog(
@@ -165,7 +163,6 @@ private fun EpisodeListItem(
         onFillermarkClicked(episode.id, fillermarked)
     }
 
-
     val iconMaxHeight = if (textHeight > 0) {
         with(LocalDensity.current) { (textHeight.toDp() - 2.dp).coerceAtLeast(12.dp) }
     } else {
@@ -198,7 +195,6 @@ private fun EpisodeListItem(
                     .alpha(fillermarkAlpha),
             )
         }
-
 
         Spacer(modifier = Modifier.width(2.dp))
 

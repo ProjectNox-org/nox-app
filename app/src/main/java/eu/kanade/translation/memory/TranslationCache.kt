@@ -1,9 +1,9 @@
 package eu.kanade.translation.memory
 
+import eu.kanade.translation.model.normalizeTranslationText
 import eu.kanade.translation.recognizer.TextRecognizerLanguage
 import eu.kanade.translation.translator.ComicTranslationContext
 import eu.kanade.translation.translator.TextTranslatorLanguage
-import eu.kanade.translation.model.normalizeTranslationText
 import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get

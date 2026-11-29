@@ -42,11 +42,14 @@ import tachiyomi.i18n.at.ATMR
 import tachiyomi.presentation.core.i18n.stringResource
 
 private enum class BalloonBgColor {
-    WHITE, BLACK, TRANSPARENT
+    WHITE,
+    BLACK,
+    TRANSPARENT,
 }
 
 private enum class BalloonFgColor {
-    BLACK, WHITE
+    BLACK,
+    WHITE,
 }
 
 internal fun formatHorizontalPositionOffset(offsetPercent: Int): String = when {

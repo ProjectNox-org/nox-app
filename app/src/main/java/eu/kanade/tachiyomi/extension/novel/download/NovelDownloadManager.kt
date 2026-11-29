@@ -226,7 +226,9 @@ object NovelDownloadManager {
                 seriesTitle = manga.title,
                 originalText = cleanText,
             )
-            if (translationPreferences.autoTranslateNovels().get() && translatedText.isNullOrBlank() && cleanText.isNotBlank()) {
+            if (translationPreferences.autoTranslateNovels().get() && translatedText.isNullOrBlank() &&
+                cleanText.isNotBlank()
+            ) {
                 translatedText = runCatching {
                     NovelTranslator.translate(
                         chapterId = chapter.id,

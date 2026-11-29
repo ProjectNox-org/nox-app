@@ -88,7 +88,8 @@ class CastProxyServer(
             (fileLength - suffixLen).coerceAtLeast(0L) to (fileLength - 1L)
         } else {
             val s = startStr.toLongOrNull()?.takeIf { it >= 0L && it < fileLength } ?: return null
-            val e = endStr.takeIf { it.isNotEmpty() }?.toLongOrNull()?.coerceAtMost(fileLength - 1L) ?: (fileLength - 1L)
+            val e =
+                endStr.takeIf { it.isNotEmpty() }?.toLongOrNull()?.coerceAtMost(fileLength - 1L) ?: (fileLength - 1L)
             if (e < s) return null
             s to e
         }
@@ -150,11 +151,19 @@ class CastProxyServer(
         }
 
         val contentResolverLength = try {
-            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val sizeIndex = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
                     if (sizeIndex != -1 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else null
-                } else null
+                } else {
+                    null
+                }
             }
         } catch (_: Exception) {
             null
@@ -165,7 +174,12 @@ class CastProxyServer(
             "video/x-matroska", "application/octet-stream" -> "video/mp4"
             else -> rawMime
         }
-        val fileLength = (afd?.length?.takeIf { it > 0 } ?: afd?.parcelFileDescriptor?.statSize?.takeIf { it > 0 } ?: contentResolverLength) ?: -1L
+        val fileLength =
+            (
+                afd?.length?.takeIf { it > 0 } ?: afd?.parcelFileDescriptor?.statSize?.takeIf { it > 0 }
+                    ?: contentResolverLength
+                )
+                ?: -1L
         val rangeHeader = session.headers["range"]
 
         if (session.method == Method.HEAD) {
@@ -173,17 +187,23 @@ class CastProxyServer(
             if (fileLength >= 0) response.addHeader("Content-Length", fileLength.toString())
             response.addHeader("Accept-Ranges", "bytes")
             addCorsHeaders(response)
-            try { afd?.close() } catch (_: Exception) {}
+            try {
+                afd?.close()
+            } catch (_: Exception) {}
             return response
         }
 
         val inputStream: InputStream = try {
             afd?.createInputStream() ?: contentResolver.openInputStream(uri) ?: run {
-                try { afd?.close() } catch (_: Exception) {}
+                try {
+                    afd?.close()
+                } catch (_: Exception) {}
                 return notFound("File not found")
             }
         } catch (e: Exception) {
-            try { afd?.close() } catch (_: Exception) {}
+            try {
+                afd?.close()
+            } catch (_: Exception) {}
             logcat(LogPriority.ERROR, e) { "Failed to open input stream: $rawUrl" }
             return notFound("File not found: ${e.message}")
         }
@@ -262,7 +282,9 @@ class CastProxyServer(
                     addCorsHeaders(response)
                     return response
                 } catch (e: Exception) {
-                    try { inputStream?.close() } catch (_: Exception) {}
+                    try {
+                        inputStream?.close()
+                    } catch (_: Exception) {}
                     logcat(LogPriority.ERROR, e) { "Error processing direct file Range header" }
                 }
             }

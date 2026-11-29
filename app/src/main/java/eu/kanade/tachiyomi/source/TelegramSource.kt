@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
@@ -21,7 +22,6 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import tachiyomi.domain.telegram.TelegramPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -31,7 +31,7 @@ import java.util.zip.ZipFile
 class TelegramSource(
     private val context: Context,
     private val telegramCloudManager: TelegramCloudManager = Injekt.get(),
-    private val preferences: TelegramPreferences = Injekt.get()
+    private val preferences: TelegramPreferences = Injekt.get(),
 ) : HttpSource(), UnmeteredSource {
 
     override val id: Long = ID
@@ -87,7 +87,9 @@ class TelegramSource(
 
     override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
 
-    override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage = withContext(Dispatchers.IO) {
+    override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage = withContext(
+        Dispatchers.IO,
+    ) {
         val index = telegramCloudManager.getCloudIndex().filterNot { it.isNovel }
         val mangas = index.filter {
             it.title.contains(query, ignoreCase = true)

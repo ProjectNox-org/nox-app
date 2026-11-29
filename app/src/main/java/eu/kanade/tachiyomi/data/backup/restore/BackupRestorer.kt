@@ -177,7 +177,10 @@ class BackupRestorer(
                     )
                 } else {
                     errors.add(
-                        Date() to "Skipped merge group (${ContentType.fromId(group.contentType)}): resolved ${orderedIds.size}/${group.members.size} members",
+                        Date() to
+                            "Skipped merge group (${ContentType.fromId(
+                                group.contentType,
+                            )}): resolved ${orderedIds.size}/${group.members.size} members",
                     )
                 }
             } catch (e: Exception) {
@@ -306,10 +309,14 @@ class BackupRestorer(
 
     private fun resolveSafeRestoreFile(baseDir: File, rawFileName: String): File {
         val baseName = File(rawFileName).name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        require(baseName.isNotEmpty() && baseName != "." && baseName != "..") { "Invalid restore filename: $rawFileName" }
+        require(baseName.isNotEmpty() && baseName != "." && baseName != "..") {
+            "Invalid restore filename: $rawFileName"
+        }
         val target = File(baseDir, baseName)
         val baseCanonical = baseDir.canonicalPath + File.separator
-        require(target.canonicalPath.startsWith(baseCanonical)) { "Blocked path traversal in backup restore: $rawFileName" }
+        require(target.canonicalPath.startsWith(baseCanonical)) {
+            "Blocked path traversal in backup restore: $rawFileName"
+        }
         return target
     }
 

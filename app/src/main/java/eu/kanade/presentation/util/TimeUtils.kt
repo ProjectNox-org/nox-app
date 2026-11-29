@@ -45,16 +45,22 @@ fun formatTime(milliseconds: Long): String {
             "%d:%02d:%02d",
             java.util.concurrent.TimeUnit.MILLISECONDS.toHours(milliseconds),
             java.util.concurrent.TimeUnit.MILLISECONDS.toMinutes(milliseconds) -
-                java.util.concurrent.TimeUnit.HOURS.toMinutes(java.util.concurrent.TimeUnit.MILLISECONDS.toHours(milliseconds)),
+                java.util.concurrent.TimeUnit.HOURS.toMinutes(
+                    java.util.concurrent.TimeUnit.MILLISECONDS.toHours(milliseconds),
+                ),
             java.util.concurrent.TimeUnit.MILLISECONDS.toSeconds(milliseconds) -
-                java.util.concurrent.TimeUnit.MINUTES.toSeconds(java.util.concurrent.TimeUnit.MILLISECONDS.toMinutes(milliseconds)),
+                java.util.concurrent.TimeUnit.MINUTES.toSeconds(
+                    java.util.concurrent.TimeUnit.MILLISECONDS.toMinutes(milliseconds),
+                ),
         )
     } else {
         String.format(
             "%d:%02d",
             java.util.concurrent.TimeUnit.MILLISECONDS.toMinutes(milliseconds),
             java.util.concurrent.TimeUnit.MILLISECONDS.toSeconds(milliseconds) -
-                java.util.concurrent.TimeUnit.MINUTES.toSeconds(java.util.concurrent.TimeUnit.MILLISECONDS.toMinutes(milliseconds)),
+                java.util.concurrent.TimeUnit.MINUTES.toSeconds(
+                    java.util.concurrent.TimeUnit.MILLISECONDS.toMinutes(milliseconds),
+                ),
         )
     }
 }

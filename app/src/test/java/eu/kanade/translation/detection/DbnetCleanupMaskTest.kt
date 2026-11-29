@@ -23,7 +23,9 @@ class DbnetCleanupMaskTest {
     @Test fun `high confidence sparse large glyph mask gains only one extra pixel inside permission`() {
         val permission = line(2f, 2f, 30f, 30f).copy(confidence = 0.98f)
         val prepared = prepare(
-            32, 32, mask(32, 32, 32, 32, setOf(15 to 15, 2 to 2)),
+            32,
+            32,
+            mask(32, 32, 32, 32, setOf(15 to 15, 2 to 2)),
             listOf(group(0, permission)),
         )
         val erased = pixels(requireNotNull(prepared.blocks.single().dbnetCleanupMask), 32, 32)
@@ -35,7 +37,9 @@ class DbnetCleanupMaskTest {
 
     @Test fun `uncertain mask keeps the existing two pixel expansion`() {
         val prepared = prepare(
-            32, 32, mask(32, 32, 32, 32, setOf(15 to 15)),
+            32,
+            32,
+            mask(32, 32, 32, 32, setOf(15 to 15)),
             listOf(group(0, line(2f, 2f, 30f, 30f).copy(confidence = 0.8f))),
         )
         val erased = pixels(requireNotNull(prepared.blocks.single().dbnetCleanupMask), 32, 32)
@@ -59,8 +63,11 @@ class DbnetCleanupMaskTest {
 
     @Test fun `rotated member quad remains the exact permission instead of its group AABB`() {
         val diamond = TextRegion(
-            DetectionPoint(4f, 1f), DetectionPoint(7f, 4f),
-            DetectionPoint(4f, 7f), DetectionPoint(1f, 4f), 0.9f,
+            DetectionPoint(4f, 1f),
+            DetectionPoint(7f, 4f),
+            DetectionPoint(4f, 7f),
+            DetectionPoint(1f, 4f),
+            0.9f,
         )
         val prepared = prepare(
             width = 8,
@@ -287,7 +294,9 @@ class DbnetCleanupMaskTest {
         OcrPage(
             width,
             height,
-            texts.mapIndexed { index, text -> block(text, groups[index].group.bounds.left, groups[index].group.bounds.top) },
+            texts.mapIndexed { index, text ->
+                block(text, groups[index].group.bounds.left, groups[index].group.bounds.top)
+            },
             dbnetAssociation = DbnetAssociationMetadata(mask, groups),
         ),
     )
@@ -316,28 +325,42 @@ class DbnetCleanupMaskTest {
     private fun checkerboardMask(width: Int, height: Int): DbnetMask {
         val plan = DbnetResizePlan.create(width, height)
         val bytes = ByteArray((width * height + 7) / 8)
-        for (y in 0 until height) for (x in 0 until width) {
-            if ((x + y) % 2 == 0) {
-                val index = y * width + x
-                bytes[index / 8] = (bytes[index / 8].toInt() or (1 shl (index % 8))).toByte()
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if ((x + y) % 2 == 0) {
+                    val index = y * width + x
+                    bytes[index / 8] = (bytes[index / 8].toInt() or (1 shl (index % 8))).toByte()
+                }
             }
         }
         return DbnetMask(width, height, plan.inputWidth, plan.inputHeight, plan.ratio, bytes)
     }
 
     private fun pixels(mask: DbnetCleanupMask, width: Int, height: Int): Set<Pair<Int, Int>> = buildSet {
-        assertTrue(mask.forEachRun(width, height) { y, x, length ->
-            repeat(length) { offset -> add(x + offset to y) }
-        })
+        assertTrue(
+            mask.forEachRun(width, height) { y, x, length ->
+                repeat(length) { offset -> add(x + offset to y) }
+            },
+        )
     }
 
     private fun line(left: Float, top: Float, right: Float, bottom: Float) = TextRegion(
-        DetectionPoint(left, top), DetectionPoint(right, top),
-        DetectionPoint(right, bottom), DetectionPoint(left, bottom), 0.9f,
+        DetectionPoint(left, top),
+        DetectionPoint(right, top),
+        DetectionPoint(right, bottom),
+        DetectionPoint(left, bottom),
+        0.9f,
     )
 
     private fun block(text: String, x: Float, y: Float) = OcrTextBlock(
-        text, x, y, 1f, 1f, 1f, 1f, 0f,
+        text,
+        x,
+        y,
+        1f,
+        1f,
+        1f,
+        1f,
+        0f,
     )
 
     private fun translationBlock(mask: DbnetCleanupMask?) = TranslationBlock(
@@ -353,7 +376,9 @@ class DbnetCleanupMaskTest {
             val second = points[previous]
             if ((first.y > y) != (second.y > y) &&
                 x < (second.x - first.x) * (y - first.y) / (second.y - first.y) + first.x
-            ) inside = !inside
+            ) {
+                inside = !inside
+            }
             previous = current
         }
         return inside

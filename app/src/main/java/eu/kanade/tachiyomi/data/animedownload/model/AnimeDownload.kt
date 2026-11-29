@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.data.animedownload.model
 
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.network.ProgressListener
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.network.ProgressListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import tachiyomi.domain.anime.model.Anime
@@ -78,7 +78,9 @@ data class AnimeDownload(
         ): AnimeDownload? {
             val chapter = getChapter.await(chapterId) ?: return null
             val manga = getManga.await(chapter.mangaId) ?: return null
-            val source = (sourceManager.get(manga.source) ?: sourceManager.getOrStub(manga.source)) as? AnimeHttpSource ?: return null
+            val source =
+                (sourceManager.get(manga.source) ?: sourceManager.getOrStub(manga.source)) as? AnimeHttpSource
+                    ?: return null
 
             return AnimeDownload(source, manga, chapter)
         }

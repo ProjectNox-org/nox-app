@@ -29,7 +29,8 @@ enum class NovelTtsVoice(
         title = "Android Nativo (Offline)",
         subtitle = "Voz feminina do aparelho sem internet",
         isOnline = false,
-    );
+    ),
+    ;
 
     companion object {
         fun fromId(id: String?): NovelTtsVoice {

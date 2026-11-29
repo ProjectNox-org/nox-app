@@ -1,6 +1,7 @@
 package eu.kanade.presentation.updates
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -19,20 +20,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
+import eu.kanade.core.util.insertSeparators
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
+import eu.kanade.presentation.components.MediaFilterChips
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
+import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
 import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel
+import eu.kanade.tachiyomi.util.lang.toLocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.PullRefresh
@@ -40,18 +48,10 @@ import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
-import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.saveable.rememberSaveable
-import eu.kanade.core.util.insertSeparators
-import eu.kanade.presentation.components.MediaFilterChips
-import eu.kanade.tachiyomi.animesource.AnimeSource
-import eu.kanade.tachiyomi.util.lang.toLocalDate
-import eu.kanade.domain.ui.UiPreferences
+import tachiyomi.presentation.core.theme.active
 import tachiyomi.presentation.core.util.collectAsState
-import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import tachiyomi.presentation.core.theme.active
 import kotlin.time.Duration.Companion.seconds
 
 @Composable
@@ -90,8 +90,13 @@ fun UpdateScreen(
             state.items.filter { item ->
                 val source = sourceManager.get(item.update.sourceId)
                 val mediaType = when {
-                    source is AnimeSource || source?.javaClass?.name?.contains("anime", ignoreCase = true) == true -> "ANIME"
-                    source is eu.kanade.tachiyomi.novelsource.NovelSource || source is eu.kanade.tachiyomi.source.INovelSource || source?.javaClass?.name?.contains("novel", ignoreCase = true) == true -> "NOVEL"
+                    source is AnimeSource || source?.javaClass?.name?.contains(
+                        "anime",
+                        ignoreCase = true,
+                    ) == true -> "ANIME"
+                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                        source is eu.kanade.tachiyomi.source.INovelSource ||
+                        source?.javaClass?.name?.contains("novel", ignoreCase = true) == true -> "NOVEL"
                     else -> "MANGA"
                 }
                 mediaType == selectedMediaFilter

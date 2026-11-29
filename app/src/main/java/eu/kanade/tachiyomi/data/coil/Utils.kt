@@ -84,4 +84,3 @@ fun Palette.getBestColor(): Int? {
         swatch.population.toFloat() * sat * sat * lumBalance
     }?.rgb
 }
-

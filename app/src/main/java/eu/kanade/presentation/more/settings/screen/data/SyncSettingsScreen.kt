@@ -32,9 +32,9 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import kotlinx.coroutines.launch
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -66,7 +66,11 @@ class SyncSettingsScreen : Screen() {
         val lastSyncText = if (lastSync == 0L) {
             stringResource(MR.strings.pref_sync_never)
         } else {
-            DateUtils.getRelativeTimeSpanString(lastSync, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+            DateUtils.getRelativeTimeSpanString(
+                lastSync,
+                System.currentTimeMillis(),
+                DateUtils.MINUTE_IN_MILLIS,
+            ).toString()
         }
 
         Scaffold(
@@ -106,7 +110,10 @@ class SyncSettingsScreen : Screen() {
 
                 OutlinedTextField(
                     value = url,
-                    onValueChange = { url = it; preferences.webDavUrl().set(it) },
+                    onValueChange = {
+                        url = it
+                        preferences.webDavUrl().set(it)
+                    },
                     label = { Text(stringResource(MR.strings.pref_sync_webdav_url)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -114,21 +121,30 @@ class SyncSettingsScreen : Screen() {
                 )
                 OutlinedTextField(
                     value = folder,
-                    onValueChange = { folder = it; preferences.webDavFolder().set(it) },
+                    onValueChange = {
+                        folder = it
+                        preferences.webDavFolder().set(it)
+                    },
                     label = { Text(stringResource(MR.strings.pref_sync_webdav_folder)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = username,
-                    onValueChange = { username = it; preferences.webDavUsername().set(it) },
+                    onValueChange = {
+                        username = it
+                        preferences.webDavUsername().set(it)
+                    },
                     label = { Text(stringResource(MR.strings.pref_sync_webdav_username)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = password,
-                    onValueChange = { password = it; preferences.webDavPassword().set(it) },
+                    onValueChange = {
+                        password = it
+                        preferences.webDavPassword().set(it)
+                    },
                     label = { Text(stringResource(MR.strings.pref_sync_webdav_password)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),

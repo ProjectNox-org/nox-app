@@ -75,7 +75,6 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
-import java.util.concurrent.TimeUnit
 import tachiyomi.presentation.core.components.TwoPanelBox
 import tachiyomi.presentation.core.components.VerticalFastScroller
 import tachiyomi.presentation.core.components.material.PullRefresh
@@ -83,6 +82,7 @@ import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.shouldExpandFAB
 import tachiyomi.source.local.isLocal
+import java.util.concurrent.TimeUnit
 import kotlin.time.Instant
 
 @Composable
@@ -96,7 +96,7 @@ fun MangaScreen(
     navigateUp: () -> Unit,
     onChapterClicked: (Chapter) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
-    //TachiyomiAT
+    // TachiyomiAT
     onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
     onAddToLibraryClicked: () -> Unit,
     onWebViewClicked: (() -> Unit)?,
@@ -248,7 +248,7 @@ private fun MangaScreenSmallImpl(
     navigateUp: () -> Unit,
     onChapterClicked: (Chapter) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
-    //TachiyomiAT
+    // TachiyomiAT
     onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
     onAddToLibraryClicked: () -> Unit,
     onWebViewClicked: (() -> Unit)?,
@@ -515,7 +515,9 @@ private fun MangaScreenSmallImpl(
                         onChapterSwipe = onChapterSwipe,
                         onTranslationChapter = onTranslationChapter,
                         isAnime = state.isAnime,
-                        isNovel = state.source is eu.kanade.tachiyomi.source.INovelSource || state.source is eu.kanade.tachiyomi.novelsource.NovelSource,
+                        isNovel =
+                        state.source is eu.kanade.tachiyomi.source.INovelSource ||
+                            state.source is eu.kanade.tachiyomi.novelsource.NovelSource,
                         isMerged = state.isMerged,
                         selectedMergeSource = state.selectedMergeSource,
                         sourceMap = sourceMap,
@@ -536,7 +538,7 @@ fun MangaScreenLargeImpl(
     navigateUp: () -> Unit,
     onChapterClicked: (Chapter) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
-    //TachiyomiAT
+    // TachiyomiAT
     onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
     onAddToLibraryClicked: () -> Unit,
     onWebViewClicked: (() -> Unit)?,
@@ -756,7 +758,9 @@ fun MangaScreenLargeImpl(
                                 bottom = contentPadding.calculateBottomPadding(),
                             ),
                         ) {
-                            if (state.mergeSources.size > 1 && onSelectMergeSource != null && onSplitMergeSource != null) {
+                            if (state.mergeSources.size > 1 && onSelectMergeSource != null &&
+                                onSplitMergeSource != null
+                            ) {
                                 item(
                                     key = "merge_source_chips",
                                     contentType = "merge_source_chips",
@@ -798,7 +802,9 @@ fun MangaScreenLargeImpl(
                                 onChapterSwipe = onChapterSwipe,
                                 onTranslationChapter = onTranslationChapter,
                                 isAnime = state.isAnime,
-                                isNovel = state.source is eu.kanade.tachiyomi.source.INovelSource || state.source is eu.kanade.tachiyomi.novelsource.NovelSource,
+                                isNovel =
+                                state.source is eu.kanade.tachiyomi.source.INovelSource ||
+                                    state.source is eu.kanade.tachiyomi.novelsource.NovelSource,
                                 isMerged = state.isMerged,
                                 selectedMergeSource = state.selectedMergeSource,
                                 sourceMap = sourceMap,
@@ -875,7 +881,7 @@ private fun LazyListScope.sharedChapterItems(
     chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
     onChapterClicked: (Chapter) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
-    //TachiyomiAT
+    // TachiyomiAT
     onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
@@ -947,7 +953,7 @@ private fun LazyListScope.sharedChapterItems(
                         isNovel -> {
                             item.chapter.lastPageRead
                                 .takeIf { !item.chapter.read && it in 1L..99L }
-                                ?.let { "${it}%" }
+                                ?.let { "$it%" }
                         }
                         else -> {
                             item.chapter.lastPageRead
@@ -966,7 +972,7 @@ private fun LazyListScope.sharedChapterItems(
                     selected = item.selected,
                     downloadIndicatorEnabled = !isAnyChapterSelected && !manga.isLocal(),
                     downloadStateProvider = { item.downloadState },
-                    //TachiyomiAT
+                    // TachiyomiAT
                     translationStateProvider = { item.translationState },
                     downloadProgressProvider = { item.downloadProgress },
                     chapterSwipeStartAction = chapterSwipeStartAction,
@@ -982,10 +988,9 @@ private fun LazyListScope.sharedChapterItems(
                             onToggleSelection = { onChapterSelected(item, !item.selected, false) },
                             onChapterClicked = onChapterClicked,
                         )
-
                     },
-                    //TachiyomiAT
-                    onTranslationClick =  if (onTranslationChapter != null) {
+                    // TachiyomiAT
+                    onTranslationClick = if (onTranslationChapter != null) {
                         { onTranslationChapter(item, it) }
                     } else {
                         null

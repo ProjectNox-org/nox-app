@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.ui.browse.extension
 
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.lifecycle.viewModelScope
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.novel.NovelExtensionManager
@@ -64,7 +64,10 @@ class ExtensionFilterViewModel(
             }
             ExtensionFilterType.ANIME -> {
                 preferences.enabledAnimeLanguages to extensionManager.availableExtensionsFlow.map { list ->
-                    list.filter { it.isAnime || it.pkgName.contains("animeextension") || it.pkgName.startsWith("eu.kanade.tachiyomi.animeextension") }
+                    list.filter {
+                        it.isAnime || it.pkgName.contains("animeextension") ||
+                            it.pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
+                    }
                         .flatMap { ext ->
                             val srcLangs = ext.sources.map { s -> s.lang }
                             if (srcLangs.isEmpty() && !ext.lang.isNullOrBlank()) listOf(ext.lang!!) else srcLangs

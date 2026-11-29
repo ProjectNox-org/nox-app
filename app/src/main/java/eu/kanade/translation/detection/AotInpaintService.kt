@@ -34,8 +34,10 @@ class AotInpaintService : Service() {
                 MSG_INPAINT -> {
                     @Suppress("DEPRECATION")
                     val imageFd = message.data.getParcelable<ParcelFileDescriptor>(KEY_IMAGE)
+
                     @Suppress("DEPRECATION")
                     val reqFd = message.data.getParcelable<ParcelFileDescriptor>(KEY_REQUEST)
+
                     @Suppress("DEPRECATION")
                     val respFd = message.data.getParcelable<ParcelFileDescriptor>(KEY_RESPONSE)
                     val replyTo = message.replyTo
@@ -62,7 +64,8 @@ class AotInpaintService : Service() {
                                     }
                                 }
                             } catch (error: Throwable) {
-                                errorMsg = "AOT-GAN: ${error.javaClass.simpleName}: ${error.message.orEmpty()}".take(200)
+                                errorMsg =
+                                    "AOT-GAN: ${error.javaClass.simpleName}: ${error.message.orEmpty()}".take(200)
                             }
                             main.post {
                                 busy = false

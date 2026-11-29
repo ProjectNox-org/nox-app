@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.BorderStyle
 import androidx.compose.material.icons.filled.Check
@@ -39,6 +38,7 @@ import androidx.compose.material.icons.filled.FormatClear
 import androidx.compose.material.icons.filled.FormatColorText
 import androidx.compose.material.icons.filled.FormatItalic
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Title
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -64,8 +64,8 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.player.controls.CARDS_MAX_WIDTH
 import eu.kanade.tachiyomi.ui.player.controls.panelCardsColors
 import eu.kanade.tachiyomi.ui.player.settings.SubtitleJustification
-import eu.kanade.tachiyomi.ui.player.utils.deleteAndGet
 import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
+import eu.kanade.tachiyomi.ui.player.utils.deleteAndGet
 import `is`.xyz.mpv.MPV
 import kotlinx.collections.immutable.ImmutableList
 import tachiyomi.i18n.MR
@@ -181,7 +181,9 @@ fun SubtitleSettingsTypographyCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    androidx.compose.ui.graphics.vector.rememberVectorPainter(androidx.compose.material.icons.Icons.Default.Title),
+                    androidx.compose.ui.graphics.vector.rememberVectorPainter(
+                        androidx.compose.material.icons.Icons.Default.Title,
+                    ),
                     null,
                     modifier = Modifier.size(32.dp),
                 )
@@ -268,7 +270,14 @@ fun SubtitleSettingsTypographyCard(
                 onChange = onShadowOffsetChange,
                 valueRange = 0..100,
                 steps = 0,
-                icon = { Icon(androidx.compose.ui.graphics.vector.rememberVectorPainter(androidx.compose.material.icons.Icons.Default.Title), null) },
+                icon = {
+                    Icon(
+                        androidx.compose.ui.graphics.vector.rememberVectorPainter(
+                            androidx.compose.material.icons.Icons.Default.Title,
+                        ),
+                        null,
+                    )
+                },
             )
         }
     }

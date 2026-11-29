@@ -151,6 +151,7 @@ class AnimeDownloadProvider(
     }
 
     // SY -->
+
     /**
      * Returns a list of all files in manga directory
      *
@@ -253,6 +254,7 @@ class AnimeDownloadProvider(
     }
 
     // AM (FILE_SIZE) -->
+
     /**
      * Returns a chapter file size in bytes.
      * Returns null if the chapter is not found in expected location

@@ -369,7 +369,12 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                 if (current.interfaces.any { it.name.contains("novel", ignoreCase = true) }) return true
                 current = current.superclass
             }
-            if (novelExtensionManager.installedExtensions.value.any { ext -> ext.sources.any { it.id == source.id } }) return true
+            if (novelExtensionManager.installedExtensions.value.any { ext ->
+                    ext.sources.any { it.id == source.id }
+                }
+            ) {
+                return true
+            }
             return false
         }
 
@@ -378,9 +383,11 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
             val firstMangaSource = firstManga?.source?.let { sourceManager.getOrStub(it) }
             val isAnime = firstMangaSource?.let { isAnimeSource(it) } ?: false
             val isNovel = (firstMangaSource?.let { isNovelSource(it) } == true) ||
-                (firstManga?.source?.let { sid ->
-                    novelExtensionManager.installedExtensions.value.any { ext -> ext.sources.any { it.id == sid } }
-                } == true)
+                (
+                    firstManga?.source?.let { sid ->
+                        novelExtensionManager.installedExtensions.value.any { ext -> ext.sources.any { it.id == sid } }
+                    } == true
+                    )
 
             val languages = sourcePreferences.enabledLanguages.get()
             val novelLanguages = sourcePreferences.enabledNovelLanguages.get()
@@ -390,11 +397,17 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
             val disabledSources = sourcePreferences.disabledSources.get()
                 .mapNotNull { it.toLongOrNull() }
 
-            val allSources = (sourceManager.getAll() + novelExtensionManager.installedExtensions.value.flatMap { it.sources }).distinctBy { it.id }
+            val allSources = (
+                sourceManager.getAll() +
+                    novelExtensionManager.installedExtensions.value.flatMap { it.sources }
+                ).distinctBy { it.id }
 
             val sources = allSources
                 .asSequence()
-                .filter { it.id != tachiyomi.source.local.LocalSource.ID && it.id != eu.kanade.tachiyomi.source.TelegramSource.ID }
+                .filter {
+                    it.id != tachiyomi.source.local.LocalSource.ID &&
+                        it.id != eu.kanade.tachiyomi.source.TelegramSource.ID
+                }
                 .filter {
                     if (isNovel) {
                         novelLanguages.isEmpty() ||
@@ -403,7 +416,8 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                             novelLanguages.any { enabled ->
                                 val enabledCode = LocaleHelper.mapNovelLangToCode(enabled)
                                 val sourceCode = LocaleHelper.mapNovelLangToCode(it.lang)
-                                enabledCode == sourceCode || (sourceCode.startsWith("pt") && enabledCode.startsWith("pt"))
+                                enabledCode == sourceCode ||
+                                    (sourceCode.startsWith("pt") && enabledCode.startsWith("pt"))
                             }
                     } else if (isAnime) {
                         animeLanguages.isEmpty() || it.lang in animeLanguages || it.lang in languages

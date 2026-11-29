@@ -136,7 +136,10 @@ class SpeechBubbleOvalLayoutRegressionTest {
         for (px in listOf(r.x, r.x + r.width)) {
             for (py in listOf(r.y, r.y + r.height)) {
                 val norm = ((px - cx) / rx) * ((px - cx) / rx) + ((py - cy) / ry) * ((py - cy) / ry)
-                assertTrue(norm <= 1.02f, "Wide oval layout corner ($px, $py) spilled outside white-on-white balloon border: $r")
+                assertTrue(
+                    norm <= 1.02f,
+                    "Wide oval layout corner ($px, $py) spilled outside white-on-white balloon border: $r",
+                )
             }
         }
     }

@@ -33,7 +33,10 @@ class SpeechBubbleCornerBoundaryRegressionTest {
         // This fixture checks geometry, not invocation counts. Avoid retaining
         // every sampled pixel/channel call while the contour is inspected.
         excludeRecords {
-            Color.alpha(any()); Color.red(any()); Color.green(any()); Color.blue(any())
+            Color.alpha(any())
+            Color.red(any())
+            Color.green(any())
+            Color.blue(any())
         }
     }
 
@@ -57,10 +60,15 @@ class SpeechBubbleCornerBoundaryRegressionTest {
             val top = r.y / scale
             val right = (r.x + r.width) / scale
             val bottom = (r.y + r.height) / scale
-            assertTrue(right + bottom <= 382f, "The bottom-right corner crosses the first balloon boundary: $right + $bottom")
+            assertTrue(
+                right + bottom <= 382f,
+                "The bottom-right corner crosses the first balloon boundary: $right + $bottom",
+            )
             assertTrue(left >= 30f && top >= 30f && right <= 300f && bottom <= 120f)
-            assertTrue(r.width / scale >= 210f && r.height / scale >= 72f,
-                "A small corner collision must keep the large usable area, not shrink the whole balloon")
+            assertTrue(
+                r.width / scale >= 210f && r.height / scale >= 72f,
+                "A small corner collision must keep the large usable area, not shrink the whole balloon",
+            )
         }
     }
 
@@ -77,7 +85,10 @@ class SpeechBubbleCornerBoundaryRegressionTest {
         val source = block(1f).copy(y = 50f, height = 50f, symHeight = 29.01f)
         val analysis = SpeechBubbleAnalyzer(pageBitmap(cutCorner = true, cornerCut = 381), 400, 400).analyze(source)
 
-        assertTrue(analysis.balloonDetected, "A fraction of a pixel below the size threshold must not discard a detected contour")
+        assertTrue(
+            analysis.balloonDetected,
+            "A fraction of a pixel below the size threshold must not discard a detected contour",
+        )
         val r = analysis.layoutRegion
         assertTrue(r.y >= 30f && r.y + r.height <= 120f, "Fallback must not expand beyond the detected balloon")
         assertTrue(r.x + r.width + r.y + r.height <= 381f)

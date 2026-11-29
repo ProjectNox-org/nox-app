@@ -52,7 +52,9 @@ class DbnetCleanupMask private constructor(
             pageWidth.toLong() * pageHeight > DbnetResizePlan.MAX_ORIGINAL_AREA ||
             runs.size % RUN_FIELDS != 0 || runs.size > MAX_RUNS * RUN_FIELDS ||
             checksum != checksum(pageWidth, pageHeight, runs)
-        ) return false
+        ) {
+            return false
+        }
 
         var previousY = -1
         var previousEnd = -1
@@ -65,7 +67,9 @@ class DbnetCleanupMask private constructor(
             if (y !in 0 until pageHeight || x !in 0 until pageWidth || length <= 0 ||
                 x.toLong() + length > pageWidth || y < previousY ||
                 (y == previousY && x <= previousEnd)
-            ) return false
+            ) {
+                return false
+            }
             pixels += length
             if (pixels > MAX_ERASED_PIXELS) return false
             if (y != previousY) previousEnd = -1
@@ -182,7 +186,9 @@ class DbnetCleanupMask private constructor(
             if (metadata.mask.inputWidth != plan.inputWidth || metadata.mask.inputHeight != plan.inputHeight ||
                 metadata.mask.ratio != plan.ratio || metadata.groups.size > page.blocks.size ||
                 metadata.groups.size > MAX_MASKS_PER_PAGE
-            ) fail("Invalid DBNet cleanup ownership")
+            ) {
+                fail("Invalid DBNet cleanup ownership")
+            }
 
             val owners = arrayOfNulls<DbnetCleanupMask>(page.blocks.size)
             val budget = Budget()
@@ -327,7 +333,9 @@ class DbnetCleanupMask private constructor(
                     !point.x.isFinite() || !point.y.isFinite() || point.x < 0f || point.y < 0f ||
                         point.x > width || point.y > height
                 } || polygonArea(points) <= 1e-3f
-            ) fail("Invalid DBNet cleanup permission")
+            ) {
+                fail("Invalid DBNet cleanup permission")
+            }
         }
 
         private fun nativePixelIsSet(
@@ -341,7 +349,9 @@ class DbnetCleanupMask private constructor(
             val detectorY = (y + 0.5f) * plan.ratio
             if (detectorX < 0f || detectorY < 0f ||
                 detectorX >= plan.resizedWidth || detectorY >= plan.resizedHeight
-            ) return false
+            ) {
+                return false
+            }
             val maskX = floor(detectorX * mask.width / mask.inputWidth).toInt()
             val maskY = floor(detectorY * mask.height / mask.inputHeight).toInt()
             if (maskX !in 0 until mask.width || maskY !in 0 until mask.height) return false
@@ -386,7 +396,9 @@ class DbnetCleanupMask private constructor(
                 val second = points[previous]
                 if ((first.y > y) != (second.y > y) &&
                     x < (second.x - first.x) * (y - first.y) / (second.y - first.y) + first.x
-                ) inside = !inside
+                ) {
+                    inside = !inside
+                }
                 previous = current
             }
             return inside

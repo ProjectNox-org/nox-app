@@ -17,12 +17,12 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.animesource.UnmeteredSource
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.animedownload.model.AnimeDownload
 import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.await
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.ui.player.loader.EpisodeLoader
 import eu.kanade.tachiyomi.ui.player.loader.HosterLoader
 import eu.kanade.tachiyomi.util.storage.DiskUtil
@@ -40,7 +40,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -53,6 +52,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -328,15 +328,19 @@ class AnimeDownloader(
     ) {
         if (episodes.isEmpty()) return
 
-        val source = (sourceManager.get(anime.source) ?: sourceManager.getOrStub(anime.source)) as? AnimeHttpSource ?: run {
-            logcat(LogPriority.ERROR) { "Cannot queue episodes: source ${anime.source} is not AnimeHttpSource" }
-            return
-        }
+        val source =
+            (sourceManager.get(anime.source) ?: sourceManager.getOrStub(anime.source)) as? AnimeHttpSource ?: run {
+                logcat(LogPriority.ERROR) { "Cannot queue episodes: source ${anime.source} is not AnimeHttpSource" }
+                return
+            }
         val wasEmpty = queueState.value.isEmpty()
 
         val episodesToQueue = episodes.asSequence()
             // Filter out those already downloaded.
-            .filter { provider.findChapterDir(it.name, it.scanlator, /* SY --> */ anime.ogTitle /* SY <-- */, source) == null }
+            .filter {
+                provider.findChapterDir(it.name, it.scanlator, /* SY --> */ anime.ogTitle /* SY <-- */, source) ==
+                    null
+            }
             // Add episodes to queue from the start.
             .sortedByDescending { it.sourceOrder }
             // Filter out those already enqueued.
@@ -389,7 +393,10 @@ class AnimeDownloader(
      * @param download the episode to be downloaded.
      */
     private suspend fun downloadEpisode(download: AnimeDownload) {
-        val animeDir = provider.getMangaDir(/* SY --> */ download.manga.ogTitle /* SY <-- */, download.source).getOrElse { e ->
+        val animeDir = provider.getMangaDir(/* SY --> */
+            download.manga.ogTitle /* SY <-- */,
+            download.source,
+        ).getOrElse { e ->
             download.status = AnimeDownload.State.ERROR
             notifier.onError(
                 e.message,
@@ -464,7 +471,6 @@ class AnimeDownloader(
             DiskUtil.createNoMediaFile(tmpDir, context)
 
             download.status = AnimeDownload.State.DOWNLOADED
-            scope.launch { eu.kanade.tachiyomi.data.profile.ProfileChecker.checkAchievements(context) }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             // If the video threw, it will resume here
@@ -754,10 +760,14 @@ class AnimeDownloader(
         if (video.videoUrl.startsWith("http") && !video.videoUrl.contains(".m3u8")) {
             args.addAll(
                 listOf(
-                    "-reconnect", "1",
-                    "-reconnect_at_eof", "1",
-                    "-reconnect_streamed", "1",
-                    "-reconnect_delay_max", "5",
+                    "-reconnect",
+                    "1",
+                    "-reconnect_at_eof",
+                    "1",
+                    "-reconnect_streamed",
+                    "1",
+                    "-reconnect_delay_max",
+                    "5",
                 ),
             )
         }
@@ -841,9 +851,12 @@ class AnimeDownloader(
                         }
                         addAll(
                             listOf(
-                                "-v", "quiet",
-                                "-show_entries", "format=duration",
-                                "-of", "default=noprint_wrappers=1:nokey=1",
+                                "-v",
+                                "quiet",
+                                "-show_entries",
+                                "format=duration",
+                                "-of",
+                                "default=noprint_wrappers=1:nokey=1",
                                 videoUrl,
                             ),
                         )
@@ -960,7 +973,10 @@ class AnimeDownloader(
         download: AnimeDownload,
         tmpDir: UniFile,
     ): Boolean {
-        val downloadedVideo = tmpDir.listFiles().orEmpty().filterNot { it.name?.endsWith(".tmp") == true || it.extension == "tmp" }
+        val downloadedVideo = tmpDir.listFiles().orEmpty().filterNot {
+            it.name?.endsWith(".tmp") == true ||
+                it.extension == "tmp"
+        }
         return downloadedVideo.isNotEmpty() && downloadedVideo.any { it.length() > 0 }
     }
 

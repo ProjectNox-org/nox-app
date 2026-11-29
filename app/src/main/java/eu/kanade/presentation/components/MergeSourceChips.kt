@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -21,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.browse.components.SourceIcon
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -51,6 +53,14 @@ fun MergeSourceChips(
             FilterChip(
                 selected = selectedId == source.id,
                 onClick = { onSelect(source.id) },
+                leadingIcon = source.source?.let { src ->
+                    {
+                        SourceIcon(
+                            source = src,
+                            modifier = Modifier.requiredSize(18.dp),
+                        )
+                    }
+                },
                 label = { Text(source.sourceName) },
                 modifier = Modifier.pointerInput(source.id) {
                     awaitEachGesture {

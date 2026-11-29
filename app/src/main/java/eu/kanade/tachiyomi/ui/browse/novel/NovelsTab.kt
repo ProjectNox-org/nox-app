@@ -12,14 +12,13 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.TabContent
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
+import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
-
-import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 
 @Composable
 fun novelsTab(
@@ -36,7 +35,13 @@ fun novelsTab(
         actions = listOf(
             AppBar.OverflowAction(
                 title = stringResource(MR.strings.action_filter),
-                onClick = { navigator.push(eu.kanade.tachiyomi.ui.browse.extension.ExtensionFilterScreen(eu.kanade.tachiyomi.ui.browse.extension.ExtensionFilterType.NOVEL)) },
+                onClick = {
+                    navigator.push(
+                        eu.kanade.tachiyomi.ui.browse.extension.ExtensionFilterScreen(
+                            eu.kanade.tachiyomi.ui.browse.extension.ExtensionFilterType.NOVEL,
+                        ),
+                    )
+                },
             ),
             AppBar.OverflowAction(
                 title = stringResource(MR.strings.extensionStores),

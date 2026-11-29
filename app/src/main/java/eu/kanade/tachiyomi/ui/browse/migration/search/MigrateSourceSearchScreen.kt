@@ -116,8 +116,12 @@ data class MigrateSourceSearchScreen(
                 onWebViewClick = {
                     val url = when (val s = viewModel.source) {
                         is HttpSource -> runCatching { s.getHomeUrl() }.getOrNull()
-                        is eu.kanade.tachiyomi.animesource.online.AnimeHttpSource -> runCatching { s.baseUrl }.getOrNull()
-                        is eu.kanade.tachiyomi.novelsource.online.NovelHttpSource -> runCatching { s.baseUrl }.getOrNull()
+                        is eu.kanade.tachiyomi.animesource.online.AnimeHttpSource -> runCatching {
+                            s.baseUrl
+                        }.getOrNull()
+                        is eu.kanade.tachiyomi.novelsource.online.NovelHttpSource -> runCatching {
+                            s.baseUrl
+                        }.getOrNull()
                         else -> null
                     } ?: return@BrowseSourceContent
                     navigator.push(

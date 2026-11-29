@@ -44,6 +44,7 @@ data class ManageMergeSourceRow(
     val id: Long,
     val sourceName: String,
     val subtitle: String? = null,
+    val source: tachiyomi.domain.source.model.Source? = null,
 )
 
 @Composable

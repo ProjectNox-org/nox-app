@@ -21,7 +21,6 @@ import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupPrivateExtension
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
-import java.io.File
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import okio.buffer
@@ -37,6 +36,7 @@ import tachiyomi.domain.merge.MergeGroupRepository
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -184,8 +184,12 @@ class BackupCreator(
             ?.mapNotNull { file ->
                 try {
                     val fileSize = file.length()
-                    if (fileSize <= 0L || fileSize > maxSingleExtBytes || accumulatedBytes + fileSize > maxTotalExtBytes) {
-                        logcat(LogPriority.WARN) { "Skipping oversized private extension ${file.name} (${fileSize}B) in backup to avoid OOM" }
+                    if (fileSize <= 0L || fileSize > maxSingleExtBytes ||
+                        accumulatedBytes + fileSize > maxTotalExtBytes
+                    ) {
+                        logcat(LogPriority.WARN) {
+                            "Skipping oversized private extension ${file.name} (${fileSize}B) in backup to avoid OOM"
+                        }
                         null
                     } else {
                         accumulatedBytes += fileSize
@@ -217,7 +221,9 @@ class BackupCreator(
                     logcat(LogPriority.ERROR, e) { "Failed to backup novel plugin $id" }
                     null
                 }
-            } else null
+            } else {
+                null
+            }
         }
     }
 
@@ -226,7 +232,8 @@ class BackupCreator(
         return mergeGroupRepository.getAllGroups().mapNotNull { group ->
             val memberIds = mergeGroupRepository.getMembers(group.contentType, group.id)
             val members = memberIds.mapIndexedNotNull { index, mangaId ->
-                val manga = runCatching { mangaRepository.getMangaById(mangaId) }.getOrNull() ?: return@mapIndexedNotNull null
+                val manga =
+                    runCatching { mangaRepository.getMangaById(mangaId) }.getOrNull() ?: return@mapIndexedNotNull null
                 BackupMergeMember(source = manga.source, url = manga.url, priority = index.toLong())
             }
             if (members.size < 2) return@mapNotNull null

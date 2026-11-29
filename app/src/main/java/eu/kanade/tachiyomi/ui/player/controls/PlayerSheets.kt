@@ -38,9 +38,9 @@ import eu.kanade.tachiyomi.ui.player.controls.components.sheets.QualitySheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.ScreenshotSheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.SubtitlesSheet
 import eu.kanade.tachiyomi.ui.player.settings.AudioChannels
-import java.io.InputStream
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import java.io.InputStream
 
 @Composable
 fun PlayerSheets(
@@ -118,7 +118,7 @@ fun PlayerSheets(
         Sheets.SubtitleTracks -> {
             val subtitlesPicker = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument(),
-                ) {
+            ) {
                 if (it == null) return@rememberLauncherForActivityResult
                 onAddSubtitle(it)
             }
@@ -129,13 +129,13 @@ fun PlayerSheets(
                 onOpenSubtitleSettings = { onOpenPanel(Panels.SubtitleSettings) },
                 onOpenSubtitleDelay = { onOpenPanel(Panels.SubtitleDelay) },
                 onDismissRequest = onDismissRequest,
-                )
+            )
         }
 
         Sheets.AudioTracks -> {
             val audioPicker = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument(),
-                ) {
+            ) {
                 if (it == null) return@rememberLauncherForActivityResult
                 onAddAudio(it)
             }
@@ -145,7 +145,7 @@ fun PlayerSheets(
                 onAddAudioTrack = { audioPicker.launch(arrayOf("*/*")) },
                 onOpenDelayPanel = { onOpenPanel(Panels.AudioDelay) },
                 onDismissRequest = onDismissRequest,
-                )
+            )
         }
 
         Sheets.QualityTracks -> {
@@ -161,7 +161,7 @@ fun PlayerSheets(
                 displayHosters = displayHosters,
                 onDismissRequest = onDismissRequest,
                 dismissSheet = dismissSheet,
-                )
+            )
         }
 
         Sheets.Chapters -> {
@@ -172,7 +172,7 @@ fun PlayerSheets(
                 onClick = { onSeekToChapter(chapters.indexOf(it)) },
                 onDismissRequest = onDismissRequest,
                 dismissSheet = dismissSheet,
-                )
+            )
         }
 
         Sheets.More -> {
@@ -189,7 +189,7 @@ fun PlayerSheets(
                 onAnime4KChange = onAnime4KChange,
                 onDismissRequest = onDismissRequest,
                 onEnterFiltersPanel = { onOpenPanel(Panels.VideoFilters) },
-                )
+            )
         }
 
         Sheets.PlaybackSpeed -> {
@@ -205,7 +205,7 @@ fun PlayerSheets(
                 onMakeDefault = onMakeDefaultSpeed,
                 onResetDefault = onResetDefaultSpeed,
                 onDismissRequest = onDismissRequest,
-                )
+            )
         }
 
         Sheets.Screenshot -> {
@@ -220,7 +220,7 @@ fun PlayerSheets(
                 onSave = onSave,
                 takeScreenshot = takeScreenshot,
                 onDismissRequest = onDismissScreenshot,
-                )
+            )
         }
     }
 }

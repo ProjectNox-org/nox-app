@@ -41,13 +41,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.launch
-import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.i18n.MR
-import tachiyomi.i18n.at.ATMR
-import tachiyomi.presentation.core.i18n.stringResource
+import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.util.Screen
@@ -61,6 +56,11 @@ import eu.kanade.translation.memory.TranslationGlossaryManager
 import eu.kanade.translation.memory.TranslationMemoryEntry
 import eu.kanade.translation.memory.TranslationMemoryEntryType
 import eu.kanade.translation.translator.ComicTranslationContext
+import kotlinx.coroutines.launch
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.at.ATMR
+import tachiyomi.presentation.core.i18n.stringResource
 
 class TranslationGlossaryScreen(
     private val mangaTitle: String,
@@ -142,7 +142,10 @@ class TranslationGlossaryScreen(
                         )
                         if (learnedCorrectionCount > 0) {
                             Text(
-                                text = stringResource(ATMR.strings.translation_glossary_learned_corrections, learnedCorrectionCount),
+                                text = stringResource(
+                                    ATMR.strings.translation_glossary_learned_corrections,
+                                    learnedCorrectionCount,
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(bottom = 10.dp),
@@ -202,11 +205,26 @@ class TranslationGlossaryScreen(
                                             isProtected = isProtected,
                                         )
                                     ) {
-                                        GlossarySaveResult.CREATED -> context.stringResource(ATMR.strings.translation_glossary_result_created) to true
-                                        GlossarySaveResult.UPDATED -> context.stringResource(ATMR.strings.translation_glossary_result_updated) to true
-                                        GlossarySaveResult.INVALID_SOURCE -> context.stringResource(ATMR.strings.translation_glossary_result_invalid_source) to false
-                                        GlossarySaveResult.INVALID_TARGET -> context.stringResource(ATMR.strings.translation_glossary_result_invalid_target) to false
-                                        GlossarySaveResult.SAME_TEXT -> context.stringResource(ATMR.strings.translation_glossary_result_same_text) to false
+                                        GlossarySaveResult.CREATED -> context.stringResource(
+                                            ATMR.strings.translation_glossary_result_created,
+                                        ) to
+                                            true
+                                        GlossarySaveResult.UPDATED -> context.stringResource(
+                                            ATMR.strings.translation_glossary_result_updated,
+                                        ) to
+                                            true
+                                        GlossarySaveResult.INVALID_SOURCE -> context.stringResource(
+                                            ATMR.strings.translation_glossary_result_invalid_source,
+                                        ) to
+                                            false
+                                        GlossarySaveResult.INVALID_TARGET -> context.stringResource(
+                                            ATMR.strings.translation_glossary_result_invalid_target,
+                                        ) to
+                                            false
+                                        GlossarySaveResult.SAME_TEXT -> context.stringResource(
+                                            ATMR.strings.translation_glossary_result_same_text,
+                                        ) to
+                                            false
                                     }
                                     message = msg
                                     if (isSuccess) {
@@ -381,7 +399,11 @@ class TranslationGlossaryScreen(
                     showBulkDialog = false
                     message = when {
                         result.saved == 0 -> context.stringResource(ATMR.strings.translation_glossary_bulk_none)
-                        result.skipped > 0 -> context.stringResource(ATMR.strings.translation_glossary_bulk_saved_skipped, result.saved, result.skipped)
+                        result.skipped > 0 -> context.stringResource(
+                            ATMR.strings.translation_glossary_bulk_saved_skipped,
+                            result.saved,
+                            result.skipped,
+                        )
                         else -> context.stringResource(ATMR.strings.translation_glossary_bulk_saved, result.saved)
                     }
                 },
@@ -398,7 +420,9 @@ class TranslationGlossaryScreen(
                 onDismissRequest = { selectedPreset = null },
                 title = { Text(presetName) },
                 text = {
-                    Text("Deseja aplicar todos os $presetCount termos padronizados de $presetName ao glossário desta obra?")
+                    Text(
+                        "Deseja aplicar todos os $presetCount termos padronizados de $presetName ao glossário desta obra?",
+                    )
                 },
                 confirmButton = {
                     TextButton(
@@ -462,10 +486,12 @@ class TranslationGlossaryScreen(
                                 when (result) {
                                     is AiGlossaryResult.Success -> {
                                         refresh()
-                                        message = "✨ ${result.addedCount} termos exclusivos da obra gerados via ${result.providerLabel} (${result.modelName})!"
+                                        message =
+                                            "✨ ${result.addedCount} termos exclusivos da obra gerados via ${result.providerLabel} (${result.modelName})!"
                                     }
                                     AiGlossaryResult.MissingApiKey -> {
-                                        message = "Configure sua chave de API do Gemini ou Groq em Configurações > Traduções primeiro."
+                                        message =
+                                            "Configure sua chave de API do Gemini ou Groq em Configurações > Traduções primeiro."
                                     }
                                     is AiGlossaryResult.Failure -> {
                                         message = result.reason
@@ -619,12 +645,32 @@ private fun GlossaryTypeSelector(
     Text(stringResource(ATMR.strings.translation_glossary_type_label), style = MaterialTheme.typography.labelLarge)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlossaryTypeChip(TranslationMemoryEntryType.TERM, stringResource(ATMR.strings.translation_glossary_type_term), selected, onSelected)
-            GlossaryTypeChip(TranslationMemoryEntryType.NAME, stringResource(ATMR.strings.translation_glossary_type_name), selected, onSelected)
+            GlossaryTypeChip(
+                TranslationMemoryEntryType.TERM,
+                stringResource(ATMR.strings.translation_glossary_type_term),
+                selected,
+                onSelected,
+            )
+            GlossaryTypeChip(
+                TranslationMemoryEntryType.NAME,
+                stringResource(ATMR.strings.translation_glossary_type_name),
+                selected,
+                onSelected,
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlossaryTypeChip(TranslationMemoryEntryType.TITLE, stringResource(ATMR.strings.translation_glossary_type_title), selected, onSelected)
-            GlossaryTypeChip(TranslationMemoryEntryType.TECHNIQUE, stringResource(ATMR.strings.translation_glossary_type_technique), selected, onSelected)
+            GlossaryTypeChip(
+                TranslationMemoryEntryType.TITLE,
+                stringResource(ATMR.strings.translation_glossary_type_title),
+                selected,
+                onSelected,
+            )
+            GlossaryTypeChip(
+                TranslationMemoryEntryType.TECHNIQUE,
+                stringResource(ATMR.strings.translation_glossary_type_technique),
+                selected,
+                onSelected,
+            )
         }
     }
 }
@@ -697,7 +743,9 @@ private fun TranslationMemoryEntryType.displayLabel(isProtected: Boolean): Strin
         TranslationMemoryEntryType.NAME -> stringResource(ATMR.strings.translation_glossary_type_name)
         TranslationMemoryEntryType.TITLE -> stringResource(ATMR.strings.translation_glossary_type_title)
         TranslationMemoryEntryType.TECHNIQUE -> stringResource(ATMR.strings.translation_glossary_type_technique)
-        TranslationMemoryEntryType.MANUAL_CORRECTION -> stringResource(ATMR.strings.translation_glossary_type_manual_correction)
+        TranslationMemoryEntryType.MANUAL_CORRECTION -> stringResource(
+            ATMR.strings.translation_glossary_type_manual_correction,
+        )
     }
     return if (isProtected) stringResource(ATMR.strings.translation_glossary_protected_suffix, label) else label
 }

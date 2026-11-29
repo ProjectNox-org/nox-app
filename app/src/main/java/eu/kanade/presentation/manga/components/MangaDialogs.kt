@@ -60,7 +60,11 @@ fun DeleteChaptersDialog(
             Text(text = stringResource(MR.strings.are_you_sure))
         },
         text = {
-            Text(text = stringResource(if (isAnime) AYMR.strings.confirm_delete_episodes else MR.strings.confirm_delete_chapters))
+            Text(
+                text = stringResource(
+                    if (isAnime) AYMR.strings.confirm_delete_episodes else MR.strings.confirm_delete_chapters,
+                ),
+            )
         },
     )
 }

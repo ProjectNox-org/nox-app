@@ -46,13 +46,13 @@ class PagerPageHolder(
     readerThemedContext: Context,
     val viewer: PagerViewer,
     val page: ReaderPage,
-    //TachiyomiAT
+    // TachiyomiAT
     translationPreferences: TranslationPreferences = Injekt.get(),
     private val font: TranslationFont = TranslationFont.fromPref(translationPreferences.translationFont()),
     readerPreferences: ReaderPreferences = Injekt.get(),
 ) : ReaderPageImageView(readerThemedContext), ViewPagerAdapter.PositionableView {
 
-    //TachiyomiAT
+    // TachiyomiAT
     private var showTranslations = true
     private var translationsView: PagerTranslationsView? = null
 
@@ -81,7 +81,7 @@ class PagerPageHolder(
 
     init {
         loadJob = scope.launch { loadPageAndProcessStatus() }
-        //TachiyomiAT
+        // TachiyomiAT
         showTranslations = readerPreferences.showTranslations.get()
         readerPreferences.showTranslations.changes().onEach {
             showTranslations = it
@@ -136,7 +136,7 @@ class PagerPageHolder(
                     }
                     Page.State.Ready -> {
                         setImage()
-                        //TachiyomiAT
+                        // TachiyomiAT
                         addTranslationsView()
                     }
                     is Page.State.Error -> setError(state.error)
@@ -279,16 +279,16 @@ class PagerPageHolder(
     private fun setError(error: Throwable?) {
         progressIndicator?.hide()
         showErrorLayout(error)
-        //TachiyomiAT
+        // TachiyomiAT
         translationsView?.hide()
     }
 
     override fun onImageLoaded() {
         super.onImageLoaded()
         progressIndicator?.hide()
-        //TachiyomiAT
+        // TachiyomiAT
         (pageView as? SubsamplingScaleImageView)?.let(::updateTranslationCoords)
-        //TachiyomiAT
+        // TachiyomiAT
         translationsView?.show()
     }
 
@@ -298,7 +298,7 @@ class PagerPageHolder(
     override fun onImageLoadError(error: Throwable?) {
         super.onImageLoadError(error)
         setError(error)
-        //TachiyomiAT
+        // TachiyomiAT
         translationsView?.hide()
     }
 
@@ -308,11 +308,11 @@ class PagerPageHolder(
     override fun onScaleChanged(newScale: Float) {
         super.onScaleChanged(newScale)
         viewer.activity.hideMenu()
-        //TachiyomiAT
+        // TachiyomiAT
         (pageView as? SubsamplingScaleImageView)?.let(::updateTranslationCoords)
     }
 
-    //TachiyomiAT
+    // TachiyomiAT
     override fun onCenterChanged(newCenter: PointF?) {
         super.onCenterChanged(newCenter)
         (pageView as? SubsamplingScaleImageView)?.let(::updateTranslationCoords)
@@ -329,12 +329,14 @@ class PagerPageHolder(
         val translation = page.translation ?: return false
         val pos = manualTranslationPosition(viewX, viewY) ?: return false
         return translation.blocks.any { block ->
-            val r = block.layoutRegion ?: eu.kanade.translation.model.TranslationRegion(block.x, block.y, block.width, block.height)
+            val r =
+                block.layoutRegion
+                    ?: eu.kanade.translation.model.TranslationRegion(block.x, block.y, block.width, block.height)
             pos.x in r.x..(r.x + r.width) && pos.y in r.y..(r.y + r.height)
         }
     }
 
-    //TachiyomiAT
+    // TachiyomiAT
     private fun addTranslationsView() {
         if (page.translation == null) return
         removeView(translationsView)
@@ -358,7 +360,7 @@ class PagerPageHolder(
         if (showTranslations) translationsView?.show()
     }
 
-    //TachiyomiAT
+    // TachiyomiAT
     private fun updateTranslationCoords(vi: SubsamplingScaleImageView) {
         if (page.translation == null) return
         val coords = vi.sourceToViewCoord(0f, 0f)
@@ -367,7 +369,6 @@ class PagerPageHolder(
         }
         translationsView?.scaleState?.value = vi.scale
     }
-
 
     private fun showErrorLayout(error: Throwable?): ReaderErrorBinding {
         if (errorLayout == null) {

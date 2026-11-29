@@ -28,8 +28,10 @@ class TranslationGeometryTest {
         listOf(
             TranslationRegion(10f, 0f, 10f, 10f),
             TranslationRegion(20f, 0f, 10f, 10f),
-            first.copy(width = 0f), first.copy(height = -1f),
-            first.copy(x = Float.NaN), first.copy(width = Float.POSITIVE_INFINITY),
+            first.copy(width = 0f),
+            first.copy(height = -1f),
+            first.copy(x = Float.NaN),
+            first.copy(width = Float.POSITIVE_INFINITY),
         ).forEach {
             assertEquals(0f, first.intersectionOverUnion(it))
             assertEquals(0f, it.overlapFraction(first))
