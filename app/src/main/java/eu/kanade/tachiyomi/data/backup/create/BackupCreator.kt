@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.backup.create.creators.PreferenceBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.SourcesBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupEntryMediaType
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupMergeGroup
@@ -31,6 +32,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.EntryMediaTypeRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.merge.MergeGroupRepository
 import tachiyomi.i18n.MR
@@ -52,6 +54,7 @@ class BackupCreator(
     private val backupPreferences: BackupPreferences = Injekt.get(),
     private val mangaRepository: MangaRepository = Injekt.get(),
     private val mergeGroupRepository: MergeGroupRepository = Injekt.get(),
+    private val entryMediaTypeRepository: EntryMediaTypeRepository = Injekt.get(),
 
     private val categoriesBackupCreator: CategoriesBackupCreator = CategoriesBackupCreator(),
     private val mangaBackupCreator: MangaBackupCreator = MangaBackupCreator(),
@@ -83,7 +86,8 @@ class BackupCreator(
             }
 
             val nonFavoriteManga = if (options.readEntries) mangaRepository.getReadMangaNotInLibrary() else emptyList()
-            val backupManga = backupMangas(getFavorites.await() + nonFavoriteManga, options)
+            val libraryManga = getFavorites.await() + nonFavoriteManga
+            val backupManga = backupMangas(libraryManga, options)
 
             val backup = Backup(
                 backupManga = backupManga,
@@ -95,6 +99,7 @@ class BackupCreator(
                 backupPrivateExtensions = backupPrivateExtensions(options),
                 backupNovelPlugins = backupNovelPlugins(options),
                 backupMergeGroups = backupMergeGroups(options),
+                backupEntryMediaTypes = backupEntryMediaTypes(libraryManga, options),
             )
 
             val byteArray = parser.encodeToByteArray(Backup.serializer(), backup)
@@ -113,22 +118,18 @@ class BackupCreator(
             val fileUri = file.uri
 
             // Make sure it's a valid backup file (only if readable)
-            val validated = runCatching {
-                BackupFileValidator(context).validate(fileUri)
-            }.onFailure { e ->
-                logcat(LogPriority.WARN, e) { "Validação de backup ignorada: ${e.message}" }
-            }.isSuccess
+            // A backup that cannot be read back is not a valid backup: let the job fail instead of
+            // silently advancing the auto-backup timestamp.
+            BackupFileValidator(context).validate(fileUri)
 
-            if (isAutoBackup && validated) {
+            if (isAutoBackup) {
                 backupDir?.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
                     .orEmpty()
                     .filterNot { it.name == file.name }
                     .sortedByDescending { it.name }
                     .drop(MAX_AUTO_BACKUPS - 1)
                     .forEach { it.delete() }
-            }
 
-            if (isAutoBackup) {
                 backupPreferences.lastAutoBackupTimestamp.set(Clock.System.now().toEpochMilliseconds())
             }
 
@@ -244,6 +245,23 @@ class BackupCreator(
                 overrideSourceRanking = group.overrideSourceRanking,
                 members = members,
             )
+        }
+    }
+
+    /**
+     * Media types (manga/novel/anime) keyed by source + url, so restore can rebuild the download
+     * routing even when the source is not installed at restore time.
+     */
+    private suspend fun backupEntryMediaTypes(
+        mangas: List<Manga>,
+        options: BackupOptions,
+    ): List<BackupEntryMediaType> {
+        if (!options.libraryEntries) return emptyList()
+        val mediaTypes = entryMediaTypeRepository.all()
+        return mangas.mapNotNull { manga ->
+            mediaTypes[manga.id]?.let { contentType ->
+                BackupEntryMediaType(source = manga.source, url = manga.url, contentType = contentType.id)
+            }
         }
     }
 
