@@ -476,7 +476,7 @@ class MainActivity : BaseActivity() {
         }
 
         LaunchedEffect(Unit) {
-            // The upstream donation campaign belongs to Yomotsu's developer; Nox does not show it.
+            // The upstream donation campaign belongs to the upstream developer; Nox does not show it.
             showCampaign = false
         }
     }

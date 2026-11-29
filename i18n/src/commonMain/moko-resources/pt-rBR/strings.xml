@@ -926,13 +926,13 @@
     <string name="supportUsScreen.perks">Patrons tem acesso a canais exclusivos, com mais recursos por vir.</string>
     <string name="supportUsScreen.donationPlatform.patreon">Patreon (preferido)</string>
     <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.currentlySupportedBy">O Yomotsu é um projeto gratuito e de código aberto para todos. Agradecemos o apoio de toda a comunidade!</string>
+    <string name="supportUsScreen.currentlySupportedBy">O Nox é um projeto gratuito e de código aberto para todos. Agradecemos o apoio de toda a comunidade!</string>
     <string name="supportUsScreen.contactForDetailsMessage">Para opções alternativas ou dúvidas, participe da nossa comunidade no Telegram e Discord.</string>
     <string name="supportUsScreen.contactPlatform">Comunidade</string>
-    <string name="donationCampaign.title">Gostando do Yomotsu?</string>
-    <string name="donationCampaign.paragraph1">Olá! Eu sou o desenvolvedor por trás do Yomotsu, e eu gostaria de convidar você a apoiar o desenvolvimento do projeto. Com apoio suficiente, poderei dedicar mais tempo ao Yomotsu e focar em novos recursos e melhorias contínuas.</string>
+    <string name="donationCampaign.title">Gostando do Nox?</string>
+    <string name="donationCampaign.paragraph1">Olá! Eu sou o desenvolvedor por trás do Nox, e eu gostaria de convidar você a apoiar o desenvolvimento do projeto. Com apoio suficiente, poderei dedicar mais tempo ao Nox e focar em novos recursos e melhorias contínuas.</string>
     <string name="donationCampaign.paragraph2">Você pode apoiar através do Patreon, OpenCollective ou participando da nossa comunidade no Telegram e Discord.</string>
-    <string name="donationCampaign.paragraph3">Apesar disso, o Yomotsu continuará sendo mantido ativamente e se manterá 100% gratuito e de código aberto.</string>
+    <string name="donationCampaign.paragraph3">Apesar disso, o Nox continuará sendo mantido ativamente e se manterá 100% gratuito e de código aberto.</string>
     <string name="donationCampaign.contactPlatform">Comunidade</string>
     <string name="donationCampaign.dismiss">Ignorar</string>
     <string name="extensionStores">Loja de extensões</string>
@@ -963,7 +963,6 @@
     <string name="pref_telegram_restore_to_local_source_summary">Ao restaurar da nuvem, salva direto na pasta da Fonte Local com capa e organização</string>
     <string name="pref_telegram_cloud_manager">Gerenciador de Obras da Nuvem</string>
     <string name="pref_telegram_cloud_manager_summary">Ver lista de todas as obras salvas no Telegram e baixar em lote para a Fonte Local</string>
-    <string name="label_yomotsu_profile">Perfil Nox</string>
     <string name="theme_onyx">Ônix</string>
     <string name="theme_twilight">Crepúsculo</string>
     <string name="theme_orchid">Orquídea</string>
@@ -1158,7 +1157,7 @@
 
     <string name="telegram_cloud_no_results_for">Nenhum resultado para \"%1$s\"</string>
     <string name="backup_saving_custom_location">Salvar em outro local</string>
-    <string name="backup_creating_yomotsu_folder">Criando backup na pasta Nox…</string>
+    <string name="backup_creating_nox_folder">Criando backup na pasta Nox…</string>
 
     <string name="label_update_available">Atualização disponível!</string>
 

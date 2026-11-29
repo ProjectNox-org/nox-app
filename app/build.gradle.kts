@@ -104,9 +104,9 @@ android {
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so")
             // The optional PaddleOCR/DBNet engine carries ~100 MB of native libs and models and is
-            // not reachable in Nox (translation uses ML Kit); keep it out of the APK.
+            // not reachable in Nox (translation uses ML Kit); keep it out of the APK. TDlib stays in
+            // so the Telegram cloud feature works on every supported ABI.
             excludes += listOf(
-                "**/libtdjni.so",
                 "**/libonnxruntime.so",
                 "**/libopencv_java4.so",
                 "**/libopencv_*.so",

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Yomotsu detector-only geometry contract, 2026-08-31.
+// Nox detector-only geometry contract, 2026-08-31.
 // Used with the Houri/houri-engine (Yakuyomi) detector adaptation; see
 // docs/yakuyomi-dbnet-upstream.md for provenance and distribution notices.
 package eu.kanade.translation.detection

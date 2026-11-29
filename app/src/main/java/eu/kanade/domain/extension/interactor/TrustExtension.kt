@@ -13,7 +13,7 @@ class TrustExtension(
 
     suspend fun isTrusted(pkgInfo: PackageInfo, fingerprints: List<String>): Boolean {
         val sourceDir = pkgInfo.applicationInfo?.sourceDir.orEmpty()
-        // Private extensions inside Yomotsu's internal sandboxed files/exts directory were installed directly by the app.
+        // Private extensions inside Nox's internal sandboxed files/exts directory were installed directly by the app.
         if (sourceDir.contains("/files/exts/")) return true
         if (fingerprints.isEmpty()) return false
         if (fingerprints.contains(ANIYOMI_SIGNATURE)) return true

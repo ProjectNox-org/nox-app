@@ -107,7 +107,7 @@ class CreateBackupScreen : Screen() {
                         val autoBackupDir = storageManager.getAutomaticBackupsDirectory()
                         if (autoBackupDir != null) {
                             viewModel.createBackup(context, autoBackupDir.uri)
-                            context.toast(MR.strings.backup_creating_yomotsu_folder)
+                            context.toast(MR.strings.backup_creating_nox_folder)
                             navigator.pop()
                         } else {
                             try {

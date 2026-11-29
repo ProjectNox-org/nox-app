@@ -80,7 +80,7 @@ object NovelEpubExporter {
     /**
      * Generates a standard EPUB file from all downloaded (and/or reader-loaded) chapters of a Light Novel,
      * and also saves `.epub`, `.html` (direct phone browser/viewer format), and `.txt` (with UTF-8 BOM)
-     * into the Yomotsu downloads folder (`downloads/<Source>/<Novel>/`).
+     * into the Nox downloads folder (`downloads/<Source>/<Novel>/`).
      */
     suspend fun exportNovelToEpub(
         context: Context,
@@ -242,7 +242,7 @@ $spineItems
                 writeTextEntry(zos, "OEBPS/content.opf", contentOpf)
             }
 
-            // Save ONLY the compact translated .epub into the Yomotsu novels folder
+            // Save ONLY the compact translated .epub into the Nox novels folder
             runCatching {
                 val source = sourceManager.get(manga.source)
                 if (source != null) {
@@ -408,7 +408,7 @@ $chaptersHtml
             .map { line ->
                 line.trim()
                     .replace(Regex("\\[\\[IMG:[^]]*]]"), "")
-                    .replace(Regex("\\[\\[YOMOTSU_TERM_\\d+]]"), "")
+                    .replace(Regex("\\[\\[(?:YOMOTSU|NOX)_TERM_\\d+]]"), "")
                     .trim()
             }
             .filter { it.isNotEmpty() }

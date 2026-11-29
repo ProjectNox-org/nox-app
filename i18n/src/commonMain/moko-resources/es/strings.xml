@@ -931,7 +931,6 @@
     <string name="pref_telegram_restore_to_local_source_summary">Al restaurar desde la nube, guarda directamente en la carpeta Fuente Local con portada y metadatos</string>
     <string name="pref_telegram_cloud_manager">Gestor de Manga en la Nube</string>
     <string name="pref_telegram_cloud_manager_summary">Ver todos los mangas guardados en Telegram y descargar por lotes a Fuente Local</string>
-    <string name="label_yomotsu_profile">Perfil Nox</string>
     <string name="telegram_cloud_syncing">Sincronizando con la Nube de Telegram…</string>
     <string name="telegram_cloud_sync_completed">¡Sincronización completada! %1$d mangas sincronizados.</string>
     <string name="telegram_cloud_sync_error">Error al sincronizar: %1$s</string>
@@ -999,7 +998,7 @@
 
     <string name="telegram_cloud_no_results_for">Ningún resultado para «%1$s»</string>
     <string name="backup_saving_custom_location">Guardar en otra ubicación</string>
-    <string name="backup_creating_yomotsu_folder">Creando copia de seguridad en la carpeta Nox…</string>
+    <string name="backup_creating_nox_folder">Creando copia de seguridad en la carpeta Nox…</string>
 
     <string name="pref_player_summary">Ajustes del reproductor, controles, audio y subtítulos</string>
     <string name="theme_onyx">Ónix</string>

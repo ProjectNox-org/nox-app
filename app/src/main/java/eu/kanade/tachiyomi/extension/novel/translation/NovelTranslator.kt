@@ -417,7 +417,7 @@ object NovelTranslator {
                 .ifBlank { eu.kanade.translation.translator.DEFAULT_GEMINI_MODEL_ID }
 
             val targetLanguageName = targetLanguagePromptName(tl)
-            val systemInstruction = "You are a professional literary translator for light novels and web novels. Translate the following text into natural $targetLanguageName. Preserve all paragraph breaks, HTML/image tags if any, and protected tokens (such as YOMOTSUTERM0000ZXQ) verbatim without altering casing or spacing. Output ONLY the translated text without commentary."
+            val systemInstruction = "You are a professional literary translator for light novels and web novels. Translate the following text into natural $targetLanguageName. Preserve all paragraph breaks, HTML/image tags if any, and protected tokens (such as NOXTERM0000ZXQ) verbatim without altering casing or spacing. Output ONLY the translated text without commentary."
             val maxTokens = (translationPreferences.translationEngineMaxOutputTokens().get().toIntOrNull() ?: 8192)
                 .coerceIn(2048, 8192)
             val temperature = translationPreferences.translationEngineTemperature().get().toFloatOrNull()
@@ -463,7 +463,7 @@ object NovelTranslator {
             if (apiKey.isBlank() || modelName.isBlank()) return null
 
             val targetLanguageName = targetLanguagePromptName(tl)
-            val systemInstruction = "You are a professional literary translator for light novels and web novels. Translate the user's text into natural $targetLanguageName. Preserve all paragraph breaks, HTML/image tags if any, and protected tokens (such as YOMOTSUTERM0000ZXQ) verbatim without altering casing or spacing. Output ONLY the translated text without commentary."
+            val systemInstruction = "You are a professional literary translator for light novels and web novels. Translate the user's text into natural $targetLanguageName. Preserve all paragraph breaks, HTML/image tags if any, and protected tokens (such as NOXTERM0000ZXQ) verbatim without altering casing or spacing. Output ONLY the translated text without commentary."
 
             val jsonBody = JSONObject().apply {
                 put("model", modelName)

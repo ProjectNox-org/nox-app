@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import eu.kanade.domain.feed.FeedSection
 import eu.kanade.domain.feed.FeedSectionKind
+import eu.kanade.presentation.components.MangaPreviewCard
 import eu.kanade.tachiyomi.ui.browse.feed.FeedViewModel
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
@@ -129,7 +130,7 @@ private fun FeedSectionRow(
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
         ) {
             items(row.entries, key = { it.id }) { manga ->
-                FeedCard(manga = manga, onClick = { onOpenManga(manga) })
+                MangaPreviewCard(manga = manga, onClick = { onOpenManga(manga) })
             }
         }
     }
@@ -139,34 +140,6 @@ private fun FeedSection.label(): String = when (kind) {
     FeedSectionKind.POPULAR -> "Populares"
     FeedSectionKind.LATEST -> "Recentes"
     FeedSectionKind.SEARCH -> "Busca: $query"
-}
-
-@Composable
-private fun FeedCard(manga: Manga, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .width(112.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
-            .padding(bottom = 4.dp),
-    ) {
-        AsyncImage(
-            model = manga.thumbnailUrl,
-            contentDescription = manga.title,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(160.dp)
-                .clip(MaterialTheme.shapes.medium),
-            contentScale = ContentScale.Crop,
-        )
-        Text(
-            text = manga.title,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
-        )
-    }
 }
 
 @Composable

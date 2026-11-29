@@ -100,8 +100,21 @@ class TelegramCloudManager(
     companion object {
         private val uploadMutex = Mutex()
         private val BOT_TOKEN_REGEX = Regex("""\b\d{6,12}:[A-Za-z0-9_-]{30,}\b""")
-        private const val INDEX_TAG = "#YomotsuIndex"
+        private const val INDEX_TAG = "#NoxIndex"
+        private const val LEGACY_INDEX_TAG = "#YomotsuIndex"
+        private const val MANGA_TAG = "#Nox"
+        private const val NOVEL_TAG = "#NoxNovel"
+        private const val LEGACY_NOVEL_TAG = "#YomotsuNovel"
         private const val INDEX_FILENAME = "telegram_cloud_index.json"
+
+        /** Recognises both the current and the inherited index captions so old clouds stay readable. */
+        private fun isIndexCaption(caption: String): Boolean =
+            caption.contains(INDEX_TAG, ignoreCase = true) ||
+                caption.contains(LEGACY_INDEX_TAG, ignoreCase = true)
+
+        private fun isNovelCaption(caption: String): Boolean =
+            caption.contains(NOVEL_TAG, ignoreCase = true) ||
+                caption.contains(LEGACY_NOVEL_TAG, ignoreCase = true)
     }
 
     init {
@@ -250,7 +263,7 @@ class TelegramCloudManager(
                             apiHash = this@TelegramCloudManager.apiHash
                             systemLanguageCode = "pt"
                             deviceModel = "Android"
-                            applicationVersion = "Yomotsu-Cloud-1.0"
+                            applicationVersion = "Nox-Cloud-1.0"
                         }
                         tdClient?.send(parameters) { result ->
                             if (result is TdApi.Error) {
@@ -567,7 +580,7 @@ class TelegramCloudManager(
             val pinnedCaption = pinned.optString("caption", "")
             val docObj = pinned.optJSONObject("document") ?: return@withContext null
             val fileName = docObj.optString("file_name", "")
-            if (!pinnedCaption.contains(INDEX_TAG, ignoreCase = true) && !fileName.equals(INDEX_FILENAME, ignoreCase = true)) {
+            if (!isIndexCaption(pinnedCaption) && !fileName.equals(INDEX_FILENAME, ignoreCase = true)) {
                 return@withContext null
             }
             val remoteFileId = docObj.optString("file_id", "")
@@ -832,7 +845,7 @@ class TelegramCloudManager(
                         if (it.length > 500) it.take(497) + "..." else it
                     } ?: "Sem sinopse disponivel."
 
-                    val textCaption = "#Yomotsu\n\n📖 Obra: ${manga.title}\n📄 Capítulo: ${chapter.name}\n\n📝 Sinopse: $description"
+                    val textCaption = "#$MANGA_TAG\n\n📖 Obra: ${manga.title}\n📄 Capítulo: ${chapter.name}\n\n📝 Sinopse: $description"
                     val caption = TdApi.FormattedText(textCaption, emptyArray())
 
                     val coverCache = Injekt.get<eu.kanade.tachiyomi.data.cache.CoverCache>()
@@ -1703,10 +1716,10 @@ class TelegramCloudManager(
                 if (content is TdApi.MessageDocument) {
                     val caption = content.caption.text
                     val docName = content.document.fileName ?: ""
-                    if (caption.contains(INDEX_TAG, ignoreCase = true) || docName.equals(INDEX_FILENAME, ignoreCase = true)) {
+                    if (isIndexCaption(caption) || docName.equals(INDEX_FILENAME, ignoreCase = true)) {
                         continue
                     }
-                    val isNovelMsg = caption.contains("#YomotsuNovel", ignoreCase = true) || docName.endsWith(".txt", ignoreCase = true)
+                    val isNovelMsg = isNovelCaption(caption) || docName.endsWith(".txt", ignoreCase = true)
 
                     var titleMatch: String? = null
                     var capMatch: String? = null
@@ -1819,7 +1832,7 @@ class TelegramCloudManager(
                         if (it.length > 500) it.take(497) + "..." else it
                     } ?: "Sem sinopse disponivel."
 
-                    val textCaption = "#YomotsuNovel\n\n📖 Obra: ${manga.title}\n📄 Capítulo: ${chapter.name}\n\n📝 Sinopse: $description"
+                    val textCaption = "#$NOVEL_TAG\n\n📖 Obra: ${manga.title}\n📄 Capítulo: ${chapter.name}\n\n📝 Sinopse: $description"
                     val caption = TdApi.FormattedText(textCaption, emptyArray())
 
                     val coverCache = Injekt.get<eu.kanade.tachiyomi.data.cache.CoverCache>()

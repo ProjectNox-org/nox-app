@@ -58,7 +58,7 @@ class TranslationQualityGuardTest {
     fun `unchanged romanized names interjections and glossary tokens are not retried`() {
         assertFalse(guard("Sung Jin-Woo!", "Sung Jin-Woo!"))
         assertFalse(guard("OK!", "OK!"))
-        assertFalse(guard("YOMOTSUTERM0000ZXQ", "YOMOTSUTERM0000ZXQ"))
+        assertFalse(guard("NOXTERM0000ZXQ", "NOXTERM0000ZXQ"))
     }
 
     @Test
