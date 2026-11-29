@@ -35,6 +35,11 @@ class SourcePreferences(
         LocaleHelper.getDefaultEnabledLanguages() - "all",
     )
 
+    val solverrDisabledSources: Preference<Set<String>> = preferenceStore.getStringSet(
+        "solverr_disabled_sources",
+        emptySet(),
+    )
+
     val disabledSources: Preference<Set<String>> = preferenceStore.getStringSet("hidden_catalogues", emptySet())
 
     val incognitoExtensions: Preference<Set<String>> = preferenceStore.getStringSet("incognito_extensions", emptySet())

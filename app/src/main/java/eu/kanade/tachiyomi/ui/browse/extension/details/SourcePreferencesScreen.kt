@@ -26,11 +26,13 @@ import androidx.preference.DialogPreference
 import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceScreen
+import androidx.preference.SwitchPreferenceCompat
 import androidx.preference.forEach
 import androidx.preference.getOnBindEditTextListener
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.core.util.ifSourcesLoaded
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.R
@@ -165,6 +167,23 @@ class SourcePreferencesFragment : PreferenceFragmentCompat() {
                 }
             }
         }
+
+        val solverrPreferences = Injekt.get<SourcePreferences>()
+        val solverrSwitch = SwitchPreferenceCompat(requireContext()).apply {
+            key = "solverr_bypass_$sourceId"
+            title = "Bypass Cloudflare (Solverr)"
+            summary = "Usar o Solverr configurado quando esta fonte for bloqueada"
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
+            isChecked = sourceId.toString() !in solverrPreferences.solverrDisabledSources.get()
+            setOnPreferenceChangeListener { _, newValue ->
+                val disabled = solverrPreferences.solverrDisabledSources.get().toMutableSet()
+                if (newValue == true) disabled.remove(sourceId.toString()) else disabled.add(sourceId.toString())
+                solverrPreferences.solverrDisabledSources.set(disabled)
+                true
+            }
+        }
+        sourceScreen.addPreference(solverrSwitch)
 
         return sourceScreen
     }

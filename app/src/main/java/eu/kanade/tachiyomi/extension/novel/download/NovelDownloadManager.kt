@@ -194,6 +194,8 @@ object NovelDownloadManager {
         }
     }
 
+    suspend fun downloadChapterDirect(manga: Manga, chapter: Chapter): Boolean = downloadChapter(manga, chapter)
+
     suspend fun downloadChapter(manga: Manga, chapter: Chapter): Boolean = withContext(Dispatchers.IO) {
         currentCoroutineContext()[Job]?.let { activeJobs[chapter.id] = it }
         _downloadingChapters.update { it + chapter.id }
@@ -275,23 +277,12 @@ object NovelDownloadManager {
     }
 
     fun downloadChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean = true) {
-        if (!autoStart) return
-        chapters.forEach { chapter ->
-            if (activeJobs.containsKey(chapter.id)) return@forEach
-            _downloadingChapters.update { it + chapter.id }
-            val job = scope.launch {
-                try {
-                    downloadSemaphore.withPermit {
-                        currentCoroutineContext().ensureActive()
-                        downloadChapter(manga, chapter)
-                    }
-                } finally {
-                    activeJobs.remove(chapter.id)
-                    _downloadingChapters.update { it - chapter.id }
-                }
-            }
-            activeJobs[chapter.id] = job
-        }
+        if (!autoStart || chapters.isEmpty()) return
+        val pending = chapters
+            .filterNot { activeJobs.containsKey(it.id) }
+            .map { it.id }
+        if (pending.isEmpty()) return
+        NovelDownloadJob.enqueue(app, manga.id, pending)
     }
 
     fun cancelDownload(chapterId: Long) {
