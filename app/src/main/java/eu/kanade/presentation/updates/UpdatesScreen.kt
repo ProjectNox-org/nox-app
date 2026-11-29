@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.Refresh
@@ -180,7 +181,12 @@ fun UpdateScreen(
 
     Scaffold(
         topBar = { scrollBehavior ->
+            val unreadCount = state.items.count { !it.update.read }
             UpdatesAppBar(
+                unreadCount = unreadCount,
+                onMarkAllRead = {
+                    onMultiMarkAsReadClicked(state.items.filter { !it.update.read }, true)
+                },
                 onCalendarClicked = { onCalendarClicked() },
                 onUpdateLibrary = { onUpdateLibrary() },
                 onFilterClicked = { onFilterClicked() },
@@ -357,6 +363,8 @@ private fun UpdatesSkeleton(contentPadding: androidx.compose.foundation.layout.P
 
 @Composable
 private fun UpdatesAppBar(
+    unreadCount: Int = 0,
+    onMarkAllRead: (() -> Unit)? = null,
     onCalendarClicked: () -> Unit,
     onUpdateLibrary: () -> Unit,
     onFilterClicked: () -> Unit,
@@ -376,7 +384,16 @@ private fun UpdatesAppBar(
             title = stringResource(MR.strings.label_recent_updates),
             actions = {
                 AppBarActions(
-                    listOf(
+                    listOfNotNull(
+                        if (unreadCount > 0 && onMarkAllRead != null) {
+                            AppBar.Action(
+                                title = stringResource(MR.strings.action_mark_as_read),
+                                icon = Icons.Outlined.DoneAll,
+                                onClick = onMarkAllRead,
+                            )
+                        } else {
+                            null
+                        },
                         AppBar.Action(
                             title = stringResource(MR.strings.action_filter),
                             icon = Icons.Outlined.FilterList,

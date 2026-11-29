@@ -602,6 +602,9 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         }
     }
 
+    private val sourceMetaCache = HashMap<Long, CachedSourceMeta>(32)
+    private var sourceMetaSnapshot: List<Long> = emptyList()
+
     private class CachedSourceMeta(
         val source: eu.kanade.tachiyomi.source.Source,
         val lowerName: String,
@@ -636,7 +639,7 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             sourceManager.sources,
             getLibraryItemPreferencesFlow(),
             downloadChanges,
-        ) { libraryManga, media, _, preferences, _ ->
+        ) { libraryManga, media, sources, preferences, _ ->
             val targetBucket = when (media) {
                 "Anime" -> "Anime"
                 "Novel" -> "Novel"
@@ -645,7 +648,11 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             val needsDownloadCount = preferences.downloadBadge ||
                 preferences.filterDownloaded != TriState.DISABLED ||
                 preferences.globalFilterDownloaded
-            val sourceMetaCache = HashMap<Long, CachedSourceMeta>(32)
+            val currentSourceIds = sources.map { it.id }
+            if (currentSourceIds != sourceMetaSnapshot) {
+                sourceMetaSnapshot = currentSourceIds
+                sourceMetaCache.clear()
+            }
 
             libraryManga.mapNotNull { manga ->
                 val meta = sourceMetaCache.getOrPut(manga.manga.source) {

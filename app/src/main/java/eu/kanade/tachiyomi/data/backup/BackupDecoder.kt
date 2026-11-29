@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.buffer
 import okio.gzip
@@ -29,20 +30,33 @@ class BackupDecoder(
                 require(2)
             }
             val id1id2 = peeked.readShort()
-            val backupString = when (id1id2.toInt()) {
-                0x1f8b -> source.gzip().buffer() // 0x1f8b is gzip magic bytes
-                MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 -> {
-                    throw IOException(context.stringResource(MR.strings.invalid_backup_file_json))
-                }
-                else -> source
-            }.use { it.readByteArray() }
+            val isGzip = id1id2.toInt() == 0x1f8b
+            val bytes = (if (isGzip) source.gzip().buffer() else source)
+                .use { it.readByteArray() }
+            val jsonLike = bytes.isNotEmpty() &&
+                (bytes[0] == '{'.code.toByte() || bytes[0] == '['.code.toByte())
+
+            // JSON backups (Mihon/Aniyomi forks and older Nox exports) use the same model shape.
+            if (jsonLike) {
+                runCatching {
+                    json.decodeFromString(Backup.serializer(), bytes.decodeToString())
+                }.onSuccess { return@use it }
+            }
 
             try {
-                parser.decodeFromByteArray(Backup.serializer(), backupString)
+                parser.decodeFromByteArray(Backup.serializer(), bytes)
             } catch (_: SerializationException) {
+                if (jsonLike) {
+                    throw IOException(context.stringResource(MR.strings.invalid_backup_file_json))
+                }
                 throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
             }
         }
+    }
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
     }
 
     companion object {

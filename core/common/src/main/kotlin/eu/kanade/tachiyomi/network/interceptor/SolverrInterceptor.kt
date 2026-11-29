@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.network.interceptor
 
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import eu.kanade.tachiyomi.network.NetworkPreferences
+import eu.kanade.tachiyomi.network.SolverrHostRegistry
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -36,7 +37,9 @@ class SolverrInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (!isEnabled()) return chain.proceed(request)
+        if (!isEnabled() || request.url.host in SolverrHostRegistry.disabledHosts) {
+            return chain.proceed(request)
+        }
 
         val response = try {
             chain.proceed(request)

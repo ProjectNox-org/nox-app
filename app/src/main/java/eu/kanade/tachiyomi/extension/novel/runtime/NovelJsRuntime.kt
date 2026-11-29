@@ -140,6 +140,10 @@ class NovelJsRuntime(
             Log.w(LOG_TAG, "Timed out or failed closing QuickJS runtime for plugin id=$pluginId", e)
         } finally {
             runtimeExecutor.shutdownNow()
+            // If the runtime thread was wedged, force-close the native context so the
+            // QuickJS/DOM memory is released instead of leaking until process death.
+            runCatching { quickJs.close() }
+                .onFailure { Log.w(LOG_TAG, "Failed to force-close QuickJS for plugin id=$pluginId", it) }
         }
     }
 

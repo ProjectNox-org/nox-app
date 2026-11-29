@@ -56,6 +56,8 @@ import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import okhttp3.Headers
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.ImageUtil
@@ -199,6 +201,7 @@ object SettingsAdvancedScreen : SearchableSettings {
         networkPreferences: NetworkPreferences,
     ): Preference.PreferenceGroup {
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         val networkHelper = remember { Injekt.get<NetworkHelper>() }
 
         val userAgentPref = networkPreferences.defaultUserAgent
@@ -293,6 +296,42 @@ object SettingsAdvancedScreen : SearchableSettings {
                         val valid = it.isBlank() || it.trim().startsWith("http://") || it.trim().startsWith("https://")
                         if (!valid) context.toast(MR.strings.pref_solverr_url_invalid)
                         valid
+                    },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.pref_solverr_test),
+                    subtitle = stringResource(MR.strings.pref_solverr_test_summary),
+                    onClick = {
+                        scope.launch {
+                            val url = networkPreferences.solverrUrl.get().trim().trimEnd('/')
+                            if (url.isBlank()) {
+                                context.toast(MR.strings.pref_solverr_url_invalid)
+                                return@launch
+                            }
+                            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching {
+                                    val payload = org.json.JSONObject()
+                                        .put("cmd", "request.get")
+                                        .put("url", "https://example.com")
+                                        .put("maxTimeout", 20000)
+                                    val request = okhttp3.Request.Builder()
+                                        .url("$url/v1")
+                                        .post(
+                                            payload.toString().toRequestBody(
+                                                "application/json".toMediaType(),
+                                            ),
+                                        )
+                                        .build()
+                                    okhttp3.OkHttpClient().newCall(request).execute().use {
+                                        it.isSuccessful && org.json.JSONObject(it.body.string())
+                                            .optString("status") == "ok"
+                                    }
+                                }.getOrDefault(false)
+                            }
+                            context.toast(
+                                if (ok) MR.strings.pref_solverr_test_ok else MR.strings.pref_solverr_test_fail,
+                            )
+                        }
                     },
                 ),
                 Preference.PreferenceItem.ListPreference(

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.source
 
 import android.content.Context
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.model.StubSource
@@ -39,6 +41,7 @@ class AndroidSourceManager(
     override val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
 
     private val downloadManager: DownloadManager by injectLazy()
+    private val sourcePreferences: SourcePreferences by injectLazy()
 
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 
@@ -101,6 +104,20 @@ class AndroidSourceManager(
             }.collectLatest { mutableMap ->
                 sourcesMapFlow.value = mutableMap
                 _isInitialized.value = true
+            }
+        }
+
+        scope.launch {
+            kotlinx.coroutines.flow.combine(
+                sourcesMapFlow,
+                sourcePreferences.solverrDisabledSources.changes(),
+            ) { sources, disabled ->
+                sources.values
+                    .filter { it.id.toString() in disabled }
+                    .mapNotNull { (it as? HttpSource)?.baseUrl?.toHttpUrlOrNull()?.host }
+                    .toSet()
+            }.collectLatest { hosts ->
+                eu.kanade.tachiyomi.network.SolverrHostRegistry.disabledHosts = hosts
             }
         }
 
