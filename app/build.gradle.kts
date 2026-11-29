@@ -99,11 +99,13 @@ android {
         getByName("preview").res.directories.add("src/debug/res")
         getByName("benchmark").res.directories.add("src/debug/res")
     }
-    splits { abi { isEnable = true; isUniversalApk = true; reset(); include("armeabi-v7a", "arm64-v8a", "x86", "x86_64") } }
+    splits { abi { isEnable = true; isUniversalApk = false; reset(); include("armeabi-v7a", "arm64-v8a", "x86", "x86_64") } }
     packaging {
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so")
-            keepDebugSymbols += listOf("libandroidx.graphics.path", "libarchive-jni", "libconscrypt_jni", "libimagedecoder", "libquickjs", "libsqlite3x").map { "**/$it.so" }
+            // Compress the native libraries inside the APK; this roughly halves the download at
+            // the cost of extracting them on install.
+            useLegacyPackaging = true
         }
         resources {
             excludes += setOf("kotlin-tooling-metadata.json", "LICENSE.txt", "META-INF/**/*.properties", "META-INF/**/LICENSE.txt", "META-INF/*.properties", "META-INF/*.version", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST", "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/README.md")
