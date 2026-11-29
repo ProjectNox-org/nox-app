@@ -3,6 +3,7 @@
 package eu.kanade.tachiyomi.data.track.model
 
 import eu.kanade.tachiyomi.data.database.models.Track
+import tachiyomi.domain.merge.model.ContentType
 
 class TrackSearch : Track {
 
@@ -33,6 +34,8 @@ class TrackSearch : Track {
     override var private: Boolean = false
 
     override lateinit var tracking_url: String
+
+    override var media_type: Int = ContentType.MANGA.id.toInt()
 
     var authors: List<String> = emptyList()
 

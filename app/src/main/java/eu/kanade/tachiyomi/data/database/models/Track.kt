@@ -32,6 +32,8 @@ interface Track : Serializable {
 
     var tracking_url: String
 
+    var media_type: Int
+
     var private: Boolean
 
     fun copyPersonalFrom(other: Track, copyRemotePrivate: Boolean = true) {

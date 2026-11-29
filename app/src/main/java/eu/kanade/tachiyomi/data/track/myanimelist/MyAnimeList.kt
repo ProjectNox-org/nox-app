@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.track.DeletableTracker
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALOAuth
 import kotlinx.serialization.json.Json
+import tachiyomi.domain.merge.model.ContentType
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.injectLazy
@@ -128,10 +129,10 @@ class MyAnimeList(id: Long) : BaseTracker(id, "MyAnimeList"), DeletableTracker {
     }
 
     override suspend fun search(query: String): List<TrackSearch> {
-        return search(query, isAnime = false)
+        return search(query, ContentType.MANGA)
     }
 
-    override suspend fun search(query: String, isAnime: Boolean): List<TrackSearch> {
+    override suspend fun search(query: String, mediaType: ContentType): List<TrackSearch> {
         if (query.startsWith(SEARCH_ID_PREFIX)) {
             query.substringAfter(SEARCH_ID_PREFIX).toIntOrNull()?.let { id ->
                 return listOf(api.getMangaDetails(id))
@@ -144,7 +145,7 @@ class MyAnimeList(id: Long) : BaseTracker(id, "MyAnimeList"), DeletableTracker {
             }
         }
 
-        return api.search(query, isAnime)
+        return api.search(query, mediaType)
     }
 
     override suspend fun refresh(track: Track): Track {

@@ -28,6 +28,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.merge.model.ContentType
 import uy.kohesive.injekt.injectLazy
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -130,24 +131,29 @@ class KitsuApi(private val client: OkHttpClient, interceptor: KitsuInterceptor) 
     }
 
     suspend fun search(query: String): List<TrackSearch> {
-        return search(query, isAnime = false)
+        return search(query, mediaType = ContentType.MANGA)
     }
 
-    suspend fun search(query: String, isAnime: Boolean = false): List<TrackSearch> {
+    suspend fun search(query: String, mediaType: ContentType = ContentType.MANGA): List<TrackSearch> {
         return withIOContext {
             with(json) {
                 authClient.newCall(GET(ALGOLIA_KEY_URL))
                     .awaitSuccess()
                     .parseAs<KitsuSearchResult>()
                     .let {
-                        algoliaSearch(it.media.key, query, isAnime)
+                        algoliaSearch(it.media.key, query, mediaType)
                     }
             }
         }
     }
 
-    private suspend fun algoliaSearch(key: String, query: String, isAnime: Boolean = false): List<TrackSearch> {
+    private suspend fun algoliaSearch(
+        key: String,
+        query: String,
+        mediaType: ContentType = ContentType.MANGA,
+    ): List<TrackSearch> {
         return withIOContext {
+            val isAnime = mediaType == ContentType.ANIME
             val filter = if (isAnime) ALGOLIA_ANIME_FILTER else ALGOLIA_FILTER
             val jsonObject = buildJsonObject {
                 put("params", "query=${URLEncoder.encode(query, StandardCharsets.UTF_8.name())}$filter")
@@ -169,7 +175,14 @@ class KitsuApi(private val client: OkHttpClient, interceptor: KitsuInterceptor) 
                     .awaitSuccess()
                     .parseAs<KitsuAlgoliaSearchResult>()
                     .hits
-                    .filter { if (isAnime) true else it.subtype != "novel" }
+                    .filter {
+                        when (mediaType) {
+                            // Novels are manga entries on Kitsu, so keep every manga subtype
+                            ContentType.NOVEL -> true
+                            ContentType.ANIME -> true
+                            else -> it.subtype != "novel"
+                        }
+                    }
                     .map { it.toTrack() }
             }
         }
