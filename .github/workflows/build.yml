@@ -78,6 +78,15 @@ jobs:
 
       - name: Verify schema snapshot
         run: |
+          expected=1
+          for migration in $(ls data/src/main/sqldelight/tachiyomi/migrations/*.sqm | sort -V); do
+            version=$(basename "$migration" .sqm)
+            if [ "$version" != "$expected" ]; then
+              echo "Sequência de migrações com lacuna: esperado $expected, encontrado $version"
+              exit 1
+            fi
+            expected=$((expected + 1))
+          done
           ./gradlew :data:generateDebugDatabaseSchema
           if ! git diff --exit-code -- data/src/main/sqldelight; then
             echo "O schema atual difere do snapshot .db. Gere/commit o snapshot e a migração correspondente."
