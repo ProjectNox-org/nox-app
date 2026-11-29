@@ -1402,6 +1402,8 @@
     <string name="library_grouping_tag">Tag</string>
     <string name="pref_hidden_categories">Categorias ocultas</string>
     <string name="pref_hidden_categories_summary">Abas que não aparecem na biblioteca</string>
+    <string name="pref_single_list_library">Biblioteca em lista única</string>
+    <string name="pref_single_list_library_summary">Mostra todas as obras em uma só lista (o agrupamento dinâmico tem prioridade)</string>
     <string name="action_edit_info">Editar informações</string>
     <string name="action_fill_from_tracker">Preencher do tracker</string>
     <string name="manga_title">Título</string>

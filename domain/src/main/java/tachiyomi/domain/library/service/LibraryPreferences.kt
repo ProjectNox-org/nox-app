@@ -144,6 +144,8 @@ class LibraryPreferences(
 
     val tasteProfileEnabled: Preference<Boolean> = preferenceStore.getBoolean("pref_taste_profile", true)
 
+    val singleListLibrary: Preference<Boolean> = preferenceStore.getBoolean("pref_single_list_library", false)
+
     val libraryGrouping: Preference<tachiyomi.domain.library.model.LibraryGrouping> = preferenceStore.getEnum(
         "pref_library_grouping",
         tachiyomi.domain.library.model.LibraryGrouping.NONE,

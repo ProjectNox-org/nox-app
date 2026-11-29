@@ -11,7 +11,7 @@ O workflow de lançamento lê automaticamente a seção correspondente à versã
 - Bypass Cloudflare via Solverr/Byparr/FlareSolverr (configurável em Avançado → Rede).
 - Tela de erros de atualização com repetição individual.
 - Abertura automática de webtoons/manhwas no leitor vertical.
-- Categorias ocultas na biblioteca e agrupamento dinâmico por fonte, autor, status ou tag.
+- Categorias ocultas, biblioteca em lista única e agrupamento dinâmico por fonte, autor, status ou tag.
 - Banner de progresso para atualização, sincronização e backup.
 - Sugestões de outras fontes e perfil de gosto nas recomendações.
 - Buscas salvas como chips na tela da fonte.
@@ -25,7 +25,7 @@ O workflow de lançamento lê automaticamente a seção correspondente à versã
 - Cloudflare bypass through Solverr/Byparr/FlareSolverr (Advanced → Network).
 - Update errors screen with per-entry retry.
 - Automatic webtoon/manhwa vertical reader.
-- Hidden library categories and dynamic grouping by source, author, status or tag.
+- Hidden library categories, single-list library and dynamic grouping by source, author, status or tag.
 - Progress banner for updates, sync and backup.
 - Cross-source suggestions and a taste profile for recommendations.
 - Saved searches as chips on the source screen.

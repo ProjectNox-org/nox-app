@@ -153,12 +153,21 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                     combine(
                         libraryPreferences.libraryGrouping.changes(),
                         libraryPreferences.hiddenCategories.changes(),
-                    ) { grouping, hidden -> grouping to hidden },
-                ) { prefs, memberships, enabled, groupCounts, (grouping, hidden) ->
-                    MergeFlowInputs(prefs, memberships, enabled, groupCounts, grouping, hidden)
+                        libraryPreferences.singleListLibrary.changes(),
+                    ) { grouping, hidden, singleList -> Triple(grouping, hidden, singleList) },
+                ) { prefs, memberships, enabled, groupCounts, viewPrefs ->
+                    MergeFlowInputs(
+                        prefs,
+                        memberships,
+                        enabled,
+                        groupCounts,
+                        viewPrefs.first,
+                        viewPrefs.second,
+                        viewPrefs.third,
+                    )
                 },
             ) { searchQuery, categories, favorites, (tracksMap, trackingFilters), mergeInputs ->
-                val (itemPreferences, memberships, mergingEnabled, groupCounts, grouping, hiddenCategories) = mergeInputs
+                val (itemPreferences, memberships, mergingEnabled, groupCounts, grouping, hiddenCategories, singleList) = mergeInputs
                 val visibleCategories = categories.filterNot { it.id.toString() in hiddenCategories }
                 val showSystemCategory = favorites.isEmpty() || favorites.any { it.libraryManga.categories.contains(0) }
                 val mergedAwareFavorites = if (mergingEnabled && memberships.isNotEmpty()) {
@@ -262,6 +271,7 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                             categories = data.categories,
                             showSystemCategory = data.showSystemCategory,
                             grouping = libraryPreferences.libraryGrouping.get(),
+                            singleList = libraryPreferences.singleListLibrary.get(),
                         )
                         .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds)
                 }
@@ -389,9 +399,15 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         categories: List<Category>,
         showSystemCategory: Boolean,
         grouping: LibraryGrouping = LibraryGrouping.NONE,
+        singleList: Boolean = false,
     ): Map<Category, List</* LibraryItem */ Long>> {
         if (grouping != LibraryGrouping.NONE) {
             return dynamicGrouping(grouping)
+        }
+        if (singleList) {
+            return mapOf(
+                Category(id = Category.UNCATEGORIZED_ID, name = "Todos", order = 0, flags = 0) to map { it.id },
+            )
         }
         val groupCache = mutableMapOf</* Category */ Long, MutableList</* LibraryItem */ Long>>()
         forEach { item ->
@@ -1136,6 +1152,7 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         val groupCounts: Map<Long, MergedGroupCounts>,
         val grouping: LibraryGrouping,
         val hiddenCategories: Set<String>,
+        val singleList: Boolean,
     )
 
     @Immutable

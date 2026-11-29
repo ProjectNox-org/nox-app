@@ -253,6 +253,11 @@ object SettingsLibraryScreen : SearchableSettings {
                     title = stringResource(MR.strings.pref_suggestions_from_sources),
                     subtitle = stringResource(MR.strings.pref_suggestions_from_sources_summary),
                 ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.singleListLibrary,
+                    title = stringResource(MR.strings.pref_single_list_library),
+                    subtitle = stringResource(MR.strings.pref_single_list_library_summary),
+                ),
                 Preference.PreferenceItem.ListPreference(
                     preference = libraryPreferences.libraryGrouping,
                     entries = mapOf(
