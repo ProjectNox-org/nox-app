@@ -1382,6 +1382,10 @@
     <string name="pref_solverr_url_summary">Ex.: http://192.168.1.10:8191</string>
     <string name="pref_solverr_url_invalid">Informe uma URL http:// ou https://</string>
     <string name="pref_solverr_timeout">Tempo máximo do solver</string>
+    <string name="pref_solverr_test">Testar conexão</string>
+    <string name="pref_solverr_test_summary">Faz uma requisição de teste ao Solverr configurado</string>
+    <string name="pref_solverr_test_ok">Solverr respondeu com sucesso</string>
+    <string name="pref_solverr_test_fail">Solverr indisponível ou URL inválida</string>
     <string name="pref_update_errors">Erros de atualização</string>
     <string name="pref_update_errors_summary">Obras que falharam na última atualização da biblioteca</string>
     <string name="pref_update_errors_empty">Nenhuma falha registrada.</string>
