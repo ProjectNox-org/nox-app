@@ -31,6 +31,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.resume
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
@@ -94,10 +95,13 @@ class TelegramCloudManager(
     private val apiHash = "b18441a1ff607e10a989891a5462e627"
 
     private val pendingUploads = ConcurrentHashMap<Long, PendingUpload>()
-    private val pendingDownloads = ConcurrentHashMap<Int, CompletableDeferred<String>>()
+    private val pendingDownloads = ConcurrentHashMap<Int, ConcurrentHashMap<Long, CompletableDeferred<String>>>()
+    private val downloadRequestTokens = java.util.concurrent.atomic.AtomicLong()
     private val indexMutex = Mutex()
 
     companion object {
+        private const val MAX_RESTORE_SCAN_PAGES = 30
+        private const val HISTORY_PAGE_SIZE = 100
         private val uploadMutex = Mutex()
         private val BOT_TOKEN_REGEX = Regex("""\b\d{6,12}:[A-Za-z0-9_-]{30,}\b""")
         private const val INDEX_TAG = "#NoxIndex"
@@ -227,6 +231,36 @@ class TelegramCloudManager(
         }
     }
 
+    /**
+     * Registers one waiter for a TDLib file download. Several callers may wait on the
+     * same file, so waiters are keyed by a per-request token instead of by [fileId].
+     */
+    private fun registerPendingDownload(fileId: Int, completer: CompletableDeferred<String>): Long {
+        val token = downloadRequestTokens.incrementAndGet()
+        pendingDownloads.computeIfAbsent(fileId) { ConcurrentHashMap() }[token] = completer
+        return token
+    }
+
+    private fun unregisterPendingDownload(fileId: Int, token: Long) {
+        val waiters = pendingDownloads[fileId] ?: return
+        waiters.remove(token)
+        if (waiters.isEmpty()) {
+            pendingDownloads.remove(fileId, waiters)
+        }
+    }
+
+    /**
+     * Aborts the underlying TDLib download when the last waiter gave up on it.
+     */
+    private fun cancelPendingTdDownload(fileId: Int) {
+        if (pendingDownloads[fileId]?.isNotEmpty() == true) return
+        tdClient?.send(TdApi.CancelDownloadFile(fileId, false)) { result ->
+            if (result is TdApi.Error) {
+                logcat(LogPriority.WARN) { "Falha ao cancelar download TDLib $fileId: ${result.message}" }
+            }
+        }
+    }
+
     fun showNotification(
         title: String,
         text: String,
@@ -320,8 +354,10 @@ class TelegramCloudManager(
                 if (file.local.isDownloadingCompleted && file.local.path.isNotBlank()) {
                     val f = File(file.local.path)
                     if (f.exists() && f.length() > 0L) {
-                        val completer = pendingDownloads.remove(file.id)
-                        completer?.complete(file.local.path)
+                        // Complete every in-flight request waiting on this file.
+                        pendingDownloads.remove(file.id)?.values?.forEach { completer ->
+                            completer.complete(file.local.path)
+                        }
                     }
                 }
             }
@@ -1025,7 +1061,7 @@ class TelegramCloudManager(
         if (!ready || fileId == 0) return null
 
         val completer = CompletableDeferred<String>()
-        pendingDownloads[fileId] = completer
+        val requestToken = registerPendingDownload(fileId, completer)
 
         tdClient?.send(TdApi.DownloadFile(fileId, 32, 0, 0, false)) { res ->
             if (res is TdApi.File && res.local.isDownloadingCompleted && res.local.path.isNotBlank()) {
@@ -1045,7 +1081,8 @@ class TelegramCloudManager(
             logcat(LogPriority.ERROR, e) { "Excecao aguardando download do Telegram" }
             null
         } finally {
-            pendingDownloads.remove(fileId)
+            unregisterPendingDownload(fileId, requestToken)
+            if (!completer.isCompleted) cancelPendingTdDownload(fileId)
         }
     }
 
@@ -1197,7 +1234,7 @@ class TelegramCloudManager(
 
         // Solicita download com prioridade maxima na sessao atual
         val completer = CompletableDeferred<String>()
-        pendingDownloads[fileToDownload.id] = completer
+        val requestToken = registerPendingDownload(fileToDownload.id, completer)
 
         tdClient?.send(TdApi.DownloadFile(fileToDownload.id, 32, 0, 0, false)) { res ->
             if (res is TdApi.File && res.local.isDownloadingCompleted && res.local.path.isNotBlank()) {
@@ -1218,7 +1255,8 @@ class TelegramCloudManager(
             logcat(LogPriority.ERROR, e) { "Excecao aguardando download do Telegram" }
             null
         } finally {
-            pendingDownloads.remove(fileToDownload.id)
+            unregisterPendingDownload(fileToDownload.id, requestToken)
+            if (!completer.isCompleted) cancelPendingTdDownload(fileToDownload.id)
         }
     }
 
@@ -1301,14 +1339,18 @@ class TelegramCloudManager(
                                 thumb.local.path
                             } else {
                                 val c = CompletableDeferred<String>()
-                                pendingDownloads[thumb.id] = c
+                                val thumbToken = registerPendingDownload(thumb.id, c)
                                 tdClient?.send(TdApi.DownloadFile(thumb.id, 32, 0, 0, false)) { res ->
                                     if (res is TdApi.File && res.local.isDownloadingCompleted && res.local.path.isNotBlank()) {
                                         c.complete(res.local.path)
                                     }
                                 }
-                                val p = withTimeoutOrNull(10000) { c.await() }
-                                pendingDownloads.remove(thumb.id)
+                                val p = try {
+                                    withTimeoutOrNull(10000) { c.await() }
+                                } finally {
+                                    unregisterPendingDownload(thumb.id, thumbToken)
+                                    if (!c.isCompleted) cancelPendingTdDownload(thumb.id)
+                                }
                                 p
                             }
                             if (thumbPath != null) {
@@ -1896,6 +1938,31 @@ class TelegramCloudManager(
         }
     }
 
+    /**
+     * Fetches one page of chat history, cancellable from the caller's coroutine.
+     *
+     * Returns an empty array when TDLib is unavailable or the request failed, which ends
+     * the scan loop.
+     */
+    private suspend fun getChatHistoryPage(chatId: Long, fromMessageId: Long): Array<TdApi.Message> =
+        suspendCancellableCoroutine { cont ->
+            val client = tdClient
+            if (client == null) {
+                cont.resume(emptyArray())
+                return@suspendCancellableCoroutine
+            }
+            client.send(TdApi.GetChatHistory(chatId, fromMessageId, 0, HISTORY_PAGE_SIZE, false)) { result ->
+                if (result is TdApi.Messages) {
+                    if (cont.isActive) cont.resume(result.messages)
+                } else {
+                    if (result is TdApi.Error) {
+                        logcat(LogPriority.WARN) { "GetChatHistory falhou: ${result.message}" }
+                    }
+                    if (cont.isActive) cont.resume(emptyArray())
+                }
+            }
+        }
+
     suspend fun restoreNovelChapter(mangaTitle: String, chapterName: String, localTargetFile: File): Boolean {
         if (!preferences.enableTelegramCloud.get()) return false
         return withContext(Dispatchers.IO) {
@@ -1924,18 +1991,15 @@ class TelegramCloudManager(
                 }
             }
 
-            // 2. Fallback: escaneia histórico recente do canal se não estiver no índice
+            // 2. Fallback: escaneia o histórico recente do canal se não estiver no índice
             var fromMessageId = 0L
             var iterations = 0
             var foundMsg: TdApi.Message? = null
 
-            while (iterations < 30) {
-                val messages = kotlin.coroutines.suspendCoroutine<Array<TdApi.Message>> { cont ->
-                    tdClient?.send(TdApi.GetChatHistory(targetChatId, fromMessageId, 0, 100, false)) { result ->
-                        if (result is TdApi.Messages) cont.resumeWith(Result.success(result.messages))
-                        else cont.resumeWith(Result.success(emptyArray()))
-                    }
-                }
+            while (iterations < MAX_RESTORE_SCAN_PAGES) {
+                // Cooperative cancellation between pages.
+                coroutineContext.ensureActive()
+                val messages = getChatHistoryPage(targetChatId, fromMessageId)
                 if (messages.isEmpty()) break
                 foundMsg = messages.firstOrNull { msg ->
                     val c = msg.content
@@ -1945,7 +2009,9 @@ class TelegramCloudManager(
                     } else false
                 }
                 if (foundMsg != null) break
-                fromMessageId = messages.last().id
+                val oldestId = messages.last().id
+                if (oldestId == fromMessageId) break
+                fromMessageId = oldestId
                 iterations++
             }
 

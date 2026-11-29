@@ -45,13 +45,14 @@ class TelegramSource(
             val url = chain.request().url.toString()
             if (url.startsWith("http://telegram-cache/")) {
                 val path = url.substringAfter("http://telegram-cache/")
-                val file = File(context.cacheDir, "telegram_pages/$path")
-                val body = if (file.exists()) {
+                // Only accept "<hex-chapter-hash>/<file>" paths that resolve inside the page cache.
+                val file = resolvePageFile(path)
+                val body = if (file != null && file.exists()) {
                     file.readBytes()
                 } else {
                     ByteArray(0)
                 }
-                val mimeType = when (file.extension.lowercase()) {
+                val mimeType = when (file?.extension?.lowercase()) {
                     "png" -> "image/png"
                     "webp" -> "image/webp"
                     "gif" -> "image/gif"
@@ -70,6 +71,30 @@ class TelegramSource(
                 chain.proceed(chain.request())
             }
         }.build()
+
+    /**
+     * Maps a `telegram-cache` URL path to a cached page file, rejecting path traversal.
+     */
+    private fun resolvePageFile(rawPath: String): File? {
+        val separator = rawPath.indexOf('/')
+        if (separator <= 0) return null
+        val dirSegment = rawPath.substring(0, separator)
+        val encodedFileSegment = rawPath.substring(separator + 1)
+        if (!PAGE_DIR_SEGMENT_REGEX.matches(dirSegment)) return null
+        // OkHttp percent-encodes the URL, so decode back to the on-disk file name.
+        val fileSegment = runCatching {
+            java.net.URLDecoder.decode(encodedFileSegment.replace("+", "%2B"), "UTF-8")
+        }.getOrNull() ?: return null
+        if (fileSegment.isEmpty() || fileSegment.contains('/') || fileSegment.contains('\\') || fileSegment.contains("..")) {
+            return null
+        }
+        val rootDir = File(context.cacheDir, "telegram_pages")
+        val canonicalRoot = runCatching { rootDir.canonicalFile }.getOrNull() ?: return null
+        val canonicalDir = runCatching { File(rootDir, dirSegment).canonicalFile }.getOrNull() ?: return null
+        if (canonicalDir.parentFile != canonicalRoot) return null
+        val candidate = runCatching { File(canonicalDir, fileSegment).canonicalFile }.getOrNull() ?: return null
+        return candidate.takeIf { it.parentFile == canonicalDir }
+    }
 
     override suspend fun getPopularManga(page: Int): MangasPage = withContext(Dispatchers.IO) {
         val index = telegramCloudManager.getCloudIndex().filterNot { it.isNovel }
@@ -158,19 +183,16 @@ class TelegramSource(
 
         telegramCloudManager.showNotification("Biblioteca Telegram", "Baixando o capítulo da nuvem...", ongoing = true)
 
-        val chapterHash = chapter.url.hashCode().toString()
+        val chapterHash = chapter.url.hashCode().toUInt().toString(16)
         val rootDir = File(context.cacheDir, "telegram_pages")
-        if (rootDir.exists()) {
-            val dirs = rootDir.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.lastModified() }
-            if (dirs != null && dirs.size > 2) {
-                dirs.drop(2).forEach { it.deleteRecursively() }
-            }
-        }
         val extractDir = File(rootDir, chapterHash)
+        // Only this chapter's own cache folder is cleared. Deleting by lastModified would
+        // race with another chapter that the reader may still be displaying.
         if (extractDir.exists()) {
             extractDir.deleteRecursively()
         }
         extractDir.mkdirs()
+        pruneStalePageDirs(rootDir, keepHash = chapterHash)
 
         val downloadedPath = telegramCloudManager.downloadChapterFile(mangaTitle, cloudChapter, chatId)
         if (downloadedPath.isNullOrBlank()) {
@@ -209,6 +231,17 @@ class TelegramSource(
         pages
     }
 
+    /**
+     * Removes page folders that have not been touched for a while, but never the
+     * folder of the chapter currently being opened.
+     */
+    private fun pruneStalePageDirs(rootDir: File, keepHash: String) {
+        val cutoff = System.currentTimeMillis() - PAGE_CACHE_TTL_MS
+        rootDir.listFiles()
+            ?.filter { it.isDirectory && it.name != keepHash && it.lastModified() < cutoff }
+            ?.forEach { it.deleteRecursively() }
+    }
+
     override fun imageRequest(page: Page): Request {
         return Request.Builder().url(page.imageUrl!!).build()
     }
@@ -217,5 +250,8 @@ class TelegramSource(
 
     companion object {
         const val ID = 9876543210L
+
+        private val PAGE_DIR_SEGMENT_REGEX = Regex("^[0-9a-f]{1,16}$")
+        private const val PAGE_CACHE_TTL_MS = 24 * 60 * 60 * 1000L
     }
 }
