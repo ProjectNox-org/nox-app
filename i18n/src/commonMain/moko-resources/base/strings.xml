@@ -235,7 +235,7 @@
     <string name="pref_telegram_restore_to_local_source_summary">When restoring from cloud, saves directly to Local Source folder with cover and metadata</string>
     <string name="pref_telegram_cloud_manager">Cloud Manga Manager</string>
     <string name="pref_telegram_cloud_manager_summary">View all manga saved in Telegram and batch download to Local Source</string>
-    <string name="label_yomotsu_profile">Yomotsu Profile</string>
+    <string name="label_yomotsu_profile">Nox Profile</string>
     <string name="telegram_cloud_syncing">Syncing with Telegram Cloud…</string>
     <string name="telegram_cloud_sync_completed">Sync completed! %1$d manga synced.</string>
     <string name="telegram_cloud_sync_error">Error syncing: %1$s</string>
@@ -422,11 +422,11 @@
     <string name="profile_title_970">The Architect</string>
     <string name="profile_title_980">The One Who Controls All</string>
     <string name="profile_title_990">Omicron Entity</string>
-    <string name="profile_title_1000">Supreme God of Yomotsu</string>
+    <string name="profile_title_1000">Supreme God of Nox</string>
 
     <string name="telegram_cloud_no_results_for">No results for \"%1$s\"</string>
     <string name="backup_saving_custom_location">Save to custom location</string>
-    <string name="backup_creating_yomotsu_folder">Creating backup in Yomotsu folder…</string>
+    <string name="backup_creating_yomotsu_folder">Creating backup in Nox folder…</string>
 
     <string name="label_update_available">Update available!</string>
     <string name="pref_category_tracking">Tracking</string>
@@ -1302,14 +1302,14 @@
     <string name="supportUsScreen.perks">Patrons get access to exclusive channels, with more perks to come.</string>
     <string name="supportUsScreen.donationPlatform.patreon">Patreon (preferred)</string>
     <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.currentlySupportedBy">Yomotsu is an open-source and free project for everyone. Thank you for your support!</string>
+    <string name="supportUsScreen.currentlySupportedBy">Nox is an open-source and free project for everyone. Thank you for your support!</string>
     <string name="supportUsScreen.contactForDetailsMessage">For alternative options or any related questions, join our community on Telegram or Discord.</string>
     <string name="supportUsScreen.contactPlatform">Community</string>
 
-    <string name="donationCampaign.title">Enjoying Yomotsu?</string>
-    <string name="donationCampaign.paragraph1">Hi! I’m the developer behind Yomotsu, and I’d like to ask you to consider supporting its development. With enough support, I’ll be able to work on Yomotsu full-time and focus on long-standing issues as well as highly requested features.</string>
+    <string name="donationCampaign.title">Enjoying Nox?</string>
+    <string name="donationCampaign.paragraph1">Hi! I’m one of the developers behind Nox, and I’d like to ask you to consider supporting its development. With enough support, I’ll be able to work on Nox full-time and focus on long-standing issues as well as highly requested features.</string>
     <string name="donationCampaign.paragraph2">You can donate through either Patreon or OpenCollective, or reach out to us through our Telegram and Discord communities.</string>
-    <string name="donationCampaign.paragraph3">Regardless, Yomotsu will continue to be maintained and will stay free and open source.</string>
+    <string name="donationCampaign.paragraph3">Regardless, Nox will continue to be maintained and will stay free and open source.</string>
     <string name="donationCampaign.contactPlatform">Community</string>
     <string name="donationCampaign.dismiss">Dismiss</string>
 
