@@ -154,7 +154,7 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory { LocalAnimeSourceFileSystem(get()) }
         addSingletonFactory { LocalAnimeCoverManager(app, get()) }
         addSingletonFactory { LocalEpisodeThumbnailManager(app, get()) }
-        addSingletonFactory { StorageManager(app, get()) }
+        addSingletonFactory { StorageManager(app, get(), get<AndroidStorageFolderProvider>()) }
         addSingletonFactory { eu.kanade.tachiyomi.data.telegram.TelegramCloudManager(app) }
         addSingletonFactory {
             eu.kanade.tachiyomi.data.telegram.drive.TelegramDriveManager(

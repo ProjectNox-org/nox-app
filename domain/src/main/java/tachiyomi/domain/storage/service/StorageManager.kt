@@ -17,11 +17,13 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import logcat.LogPriority
+import tachiyomi.core.common.storage.FolderProvider
 import tachiyomi.core.common.util.system.logcat
 
 class StorageManager(
     private val context: Context,
-    storagePreferences: StoragePreferences,
+    private val storagePreferences: StoragePreferences,
+    private val folderProvider: FolderProvider,
 ) {
 
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -34,7 +36,7 @@ class StorageManager(
      */
     val storageState: StateFlow<StorageState> = _storageState.asStateFlow()
 
-    private var baseDir: UniFile? = getBaseDir(storagePreferences.baseStorageDirectory.get())
+    private var baseDir: UniFile? = resolveBaseDir()
     private val migrationLock = Any()
     @Volatile
     private var migratedUri: String? = null
@@ -57,6 +59,28 @@ class StorageManager(
                 }
             }
             .launchIn(scope)
+    }
+
+    /**
+     * Resolves the configured root, repairing the historical default when it cannot be written.
+     *
+     * Builds before 0.2.12 defaulted to a directory under the shared storage root, which Android
+     * refuses to create without all-files access; downloads then failed with "directory not
+     * found". Only a `file://` root is repaired, so a SAF folder or a temporarily missing SD card
+     * is never overwritten.
+     */
+    private fun resolveBaseDir(): UniFile? {
+        val configured = storagePreferences.baseStorageDirectory.get()
+        getBaseDir(configured)?.let { return it }
+
+        if (!configured.startsWith("file://")) return null
+
+        val fallback = folderProvider.path()
+        if (fallback == configured) return null
+
+        logcat(LogPriority.WARN) { "Storage root $configured is not writable; using $fallback" }
+        storagePreferences.baseStorageDirectory.set(fallback)
+        return getBaseDir(fallback)
     }
 
     private fun setupDirectories(parent: UniFile, uri: String) {
