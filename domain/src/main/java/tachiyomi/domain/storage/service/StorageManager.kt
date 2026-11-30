@@ -71,16 +71,28 @@ class StorageManager(
      */
     private fun resolveBaseDir(): UniFile? {
         val configured = storagePreferences.baseStorageDirectory.get()
-        getBaseDir(configured)?.let { return it }
+        getBaseDir(configured)?.let {
+            logcat(LogPriority.INFO) { "Storage root ready: $configured" }
+            return it
+        }
 
-        if (!configured.startsWith("file://")) return null
+        // A configured filesystem root that Android refuses to create, or a SAF tree whose
+        // persisted grant was revoked, can never work again: both are migrated once. A SAF root
+        // that still holds its grant is left alone, so an unmounted SD card is not rewritten.
+        val revocable = configured.startsWith("file://") ||
+            (configured.startsWith("content://") && !hasPersistedWriteAccess(configured))
+        if (!revocable) return null
 
-        val fallback = folderProvider.path()
+        val fallback = folderProvider.appSpecificPath()
         if (fallback == configured) return null
 
-        logcat(LogPriority.WARN) { "Storage root $configured is not writable; using $fallback" }
+        logcat(LogPriority.WARN) { "Storage root $configured is unusable; switching to $fallback" }
         storagePreferences.baseStorageDirectory.set(fallback)
         return getBaseDir(fallback)
+    }
+
+    private companion object {
+        const val WRITE_PROBE_FILE = ".nox_write_probe"
     }
 
     private fun setupDirectories(parent: UniFile, uri: String) {
@@ -162,8 +174,17 @@ class StorageManager(
 
         // A revoked (or never persisted) SAF grant still passes exists(), and every later write
         // then fails silently, so surface it as a typed state instead of handing out a broken root.
-        if (!hasPersistedWriteAccess(uri) || !dir.canWrite()) {
+        if (!hasPersistedWriteAccess(uri)) {
             logcat(LogPriority.WARN) { "Storage permission lost for $uri" }
+            _storageState.value = StorageState.PERMISSION_LOST
+            return null
+        }
+
+        // A legacy root created by an older install can still exist and report writable while
+        // MediaProvider refuses every new entry, which is exactly what breaks downloads. Probe an
+        // actual directory creation instead of trusting canWrite().
+        if (!canCreateEntry(dir)) {
+            logcat(LogPriority.WARN) { "Storage root $uri is not writable" }
             _storageState.value = StorageState.PERMISSION_LOST
             return null
         }
@@ -171,6 +192,20 @@ class StorageManager(
         _storageState.value = StorageState.OK
         return dir
     }
+
+    /**
+     * Creates a real file, because Android 17 lets an app create directories under an unwritable
+     * top-level folder and then refuses every file inside it (EPERM from MediaProvider).
+     */
+    private fun canCreateEntry(dir: UniFile): Boolean = runCatching {
+        val probe = dir.createFile(WRITE_PROBE_FILE) ?: return@runCatching false
+        val written = runCatching {
+            probe.openOutputStream().use { it.write(1) }
+        }.isSuccess
+        logcat(LogPriority.DEBUG) { "Storage write probe on ${dir.uri}: $written" }
+        probe.delete()
+        written
+    }.getOrDefault(false)
 
     /**
      * Returns true if the persisted read/write grant of a `content://` storage root is still there.

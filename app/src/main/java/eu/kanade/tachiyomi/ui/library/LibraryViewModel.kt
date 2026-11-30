@@ -112,6 +112,12 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
     private val getManga: GetManga by injectLazy()
     private val uiPreferences: eu.kanade.domain.ui.UiPreferences by injectLazy()
 
+    // Declared before the init blocks on purpose: the favourites flow starts collecting right away
+    // and its first emission can run on another thread while the constructor is still executing.
+    private val sourceMetaCache = HashMap<Long, CachedSourceMeta>(32)
+    @Volatile
+    private var sourceMetaSnapshot: List<Long> = emptyList()
+
     init {
         viewModelScope.launchIO {
             uiPreferences.lastUsedLibraryMedia.changes().collectLatest { media ->
@@ -607,9 +613,6 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             )
         }
     }
-
-    private val sourceMetaCache = HashMap<Long, CachedSourceMeta>(32)
-    private var sourceMetaSnapshot: List<Long> = emptyList()
 
     private class CachedSourceMeta(
         val source: eu.kanade.tachiyomi.source.Source,

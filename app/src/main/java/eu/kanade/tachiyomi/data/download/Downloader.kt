@@ -364,6 +364,7 @@ class Downloader(
     private suspend fun downloadChapter(download: Download) {
         val mangaDir = provider.getMangaDir(download.manga.title, download.source).getOrElse { e ->
             download.status = Download.State.ERROR
+            logcat(LogPriority.ERROR, e) { "Could not create the download directory for ${download.manga.title}" }
             notifier.onError(e.message, download.chapter.name, download.manga.title, download.manga.id)
             return
         }

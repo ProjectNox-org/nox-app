@@ -763,6 +763,8 @@
     <string name="not_selected">Não selecionado</string>
     <string name="pref_storage_location">Local de armazenamento</string>
     <string name="pref_storage_location_info">Usado para backups automáticos, downloads de capítulos e na fonte local.</string>
+    <string name="pref_all_files_access">Permitir acesso a todos os arquivos</string>
+    <string name="pref_all_files_access_summary">Necessário para gravar downloads e backups em pastas compartilhadas fora do armazenamento do app</string>
     <string name="action_menu_overflow_description">Mais opções</string>
     <string name="action_bar_up_description">Navegar para cima</string>
     <string name="onboarding_storage_action_select">Selecionar uma pasta</string>
