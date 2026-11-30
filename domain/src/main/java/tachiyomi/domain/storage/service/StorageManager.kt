@@ -36,6 +36,7 @@ class StorageManager(
      */
     val storageState: StateFlow<StorageState> = _storageState.asStateFlow()
 
+    private var lastFailure: StorageRootFailure = StorageRootFailure.NONE
     private var baseDir: UniFile? = resolveBaseDir()
     private val migrationLock = Any()
     @Volatile
@@ -50,7 +51,7 @@ class StorageManager(
             .distinctUntilChanged()
             .onEach { uri ->
                 val isInitial = migratedUri == null
-                baseDir = getBaseDir(uri)
+                baseDir = resolveBaseDir(uri)
                 baseDir?.let { parent ->
                     setupDirectories(parent, uri)
                 }
@@ -69,30 +70,26 @@ class StorageManager(
      * found". Only a `file://` root is repaired, so a SAF folder or a temporarily missing SD card
      * is never overwritten.
      */
-    private fun resolveBaseDir(): UniFile? {
-        val configured = storagePreferences.baseStorageDirectory.get()
-        getBaseDir(configured)?.let {
-            logcat(LogPriority.INFO) { "Storage root ready: $configured" }
-            return it
-        }
-
-        // A configured filesystem root that Android refuses to create, or a SAF tree whose
-        // persisted grant was revoked, can never work again: both are migrated once. A SAF root
-        // that still holds its grant is left alone, so an unmounted SD card is not rewritten.
-        val revocable = configured.startsWith("file://") ||
-            (configured.startsWith("content://") && !hasPersistedWriteAccess(configured))
-        if (!revocable) return null
-
-        val fallback = folderProvider.appSpecificPath()
-        if (fallback == configured) return null
-
-        logcat(LogPriority.WARN) { "Storage root $configured is unusable; switching to $fallback" }
-        storagePreferences.baseStorageDirectory.set(fallback)
-        return getBaseDir(fallback)
-    }
+    private enum class StorageRootFailure { NONE, MISSING, UNWRITABLE }
 
     private companion object {
         const val WRITE_PROBE_FILE = ".nox_write_probe"
+    }
+
+    private fun resolveBaseDir(uri: String = storagePreferences.baseStorageDirectory.get()): UniFile? {
+        getBaseDir(uri)?.let { return it }
+
+        val grantLost = uri.startsWith("content://") && !hasPersistedWriteAccess(uri)
+        val replaceable = lastFailure == StorageRootFailure.UNWRITABLE ||
+            (lastFailure == StorageRootFailure.MISSING && grantLost)
+        if (!replaceable) return null
+
+        val fallback = folderProvider.appSpecificPath()
+        if (fallback == uri) return null
+
+        logcat(LogPriority.WARN) { "Storage root $uri is unusable; switching to $fallback" }
+        storagePreferences.baseStorageDirectory.set(fallback)
+        return getBaseDir(fallback)
     }
 
     private fun setupDirectories(parent: UniFile, uri: String) {
@@ -162,35 +159,42 @@ class StorageManager(
 
     private fun getBaseDir(uri: String): UniFile? {
         if (uri.isBlank()) {
-            _storageState.value = StorageState.NOT_AVAILABLE
+            failWith(StorageRootFailure.MISSING, uri, "blank root")
             return null
         }
 
         val dir = UniFile.fromUri(context, uri.toUri())
         if (dir == null || !dir.exists()) {
-            _storageState.value = StorageState.NOT_AVAILABLE
+            failWith(StorageRootFailure.MISSING, uri, "missing root")
             return null
         }
 
-        // A revoked (or never persisted) SAF grant still passes exists(), and every later write
-        // then fails silently, so surface it as a typed state instead of handing out a broken root.
-        if (!hasPersistedWriteAccess(uri)) {
-            logcat(LogPriority.WARN) { "Storage permission lost for $uri" }
-            _storageState.value = StorageState.PERMISSION_LOST
-            return null
-        }
-
-        // A legacy root created by an older install can still exist and report writable while
-        // MediaProvider refuses every new entry, which is exactly what breaks downloads. Probe an
-        // actual directory creation instead of trusting canWrite().
+        // Probe an actual file write. A revoked SAF grant and a legacy folder that Android refuses
+        // to write into both pass exists(), so the only reliable signal is writing something.
         if (!canCreateEntry(dir)) {
-            logcat(LogPriority.WARN) { "Storage root $uri is not writable" }
-            _storageState.value = StorageState.PERMISSION_LOST
+            failWith(StorageRootFailure.UNWRITABLE, uri, "root is not writable")
             return null
         }
 
+        if (!hasPersistedWriteAccess(uri)) {
+            // Some devices (InkBook, certain Samsung builds) never persist the grant although the
+            // URI keeps working for the process, so a passing write probe wins over the grant.
+            logcat(LogPriority.WARN) { "Storage root $uri has no persisted grant, using it anyway" }
+        }
+
+        lastFailure = StorageRootFailure.NONE
         _storageState.value = StorageState.OK
         return dir
+    }
+
+    private fun failWith(reason: StorageRootFailure, uri: String, message: String) {
+        lastFailure = reason
+        logcat(LogPriority.WARN) { "Storage $message: $uri" }
+        _storageState.value = if (reason == StorageRootFailure.MISSING) {
+            StorageState.NOT_AVAILABLE
+        } else {
+            StorageState.PERMISSION_LOST
+        }
     }
 
     /**
