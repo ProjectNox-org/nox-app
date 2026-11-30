@@ -3,6 +3,32 @@
 Este arquivo contém somente as mudanças importantes para quem usa o aplicativo.
 O workflow de lançamento lê automaticamente a seção correspondente à versão publicada.
 
+## 0.2.12
+
+🇧🇷 **Português (Brasil)**
+
+### 🛠️ Correções
+- **Downloads voltaram a funcionar no Android 11+.** O app tinha perdido a permissão de acesso a todos os arquivos, então o sistema deixava criar a pasta do Nox mas recusava qualquer arquivo dentro dela. A permissão voltou (com atalho em Configurações > Dados), a verificação da pasta agora grava um arquivo de teste de verdade e, se a pasta escolhida não puder ser escrita, o app passa a usar o próprio diretório automaticamente.
+- Trocar a pasta de armazenamento no meio do uso não deixa mais o app sem raiz até reiniciar.
+- Corrigido travamento ao abrir a biblioteca quando ela carregava com muitas obras.
+- Falha de download agora registra a causa real no log em vez de só "erro inesperado".
+
+### 🔒 Privacidade
+- Os repositórios de extensões não vêm mais ativados por padrão. Extensões já instaladas continuam funcionando; qualquer índice pode ser adicionado manualmente em Navegar > Extensões.
+
+---
+
+🇺🇸 **English**
+
+### 🛠️ Fixes
+- **Downloads work again on Android 11+.** The app had lost all-files access, so the system allowed creating the Nox folder but refused every file inside it. The permission is back (with a shortcut in Settings > Data), the folder check now writes a real test file, and an unusable folder falls back to the app directory automatically.
+- Changing the storage folder while the app runs no longer leaves it without a root until restart.
+- Fixed a crash when opening the library with a large collection.
+- Download failures now log the real cause instead of only "unexpected error".
+
+### 🔒 Privacy
+- Extension repositories are no longer enabled by default. Installed extensions keep working; any index can still be added manually under Browse > Extensions.
+
 ## 0.2.11
 
 🇧🇷 **Português (Brasil)**
