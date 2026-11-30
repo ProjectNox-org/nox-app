@@ -17,11 +17,13 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import logcat.LogPriority
+import tachiyomi.core.common.storage.FolderProvider
 import tachiyomi.core.common.util.system.logcat
 
 class StorageManager(
     private val context: Context,
-    storagePreferences: StoragePreferences,
+    private val storagePreferences: StoragePreferences,
+    private val folderProvider: FolderProvider,
 ) {
 
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -34,7 +36,7 @@ class StorageManager(
      */
     val storageState: StateFlow<StorageState> = _storageState.asStateFlow()
 
-    private var baseDir: UniFile? = getBaseDir(storagePreferences.baseStorageDirectory.get())
+    private var baseDir: UniFile? = resolveBaseDir()
     private val migrationLock = Any()
     @Volatile
     private var migratedUri: String? = null
@@ -57,6 +59,40 @@ class StorageManager(
                 }
             }
             .launchIn(scope)
+    }
+
+    /**
+     * Resolves the configured root, repairing the historical default when it cannot be written.
+     *
+     * Builds before 0.2.12 defaulted to a directory under the shared storage root, which Android
+     * refuses to create without all-files access; downloads then failed with "directory not
+     * found". Only a `file://` root is repaired, so a SAF folder or a temporarily missing SD card
+     * is never overwritten.
+     */
+    private fun resolveBaseDir(): UniFile? {
+        val configured = storagePreferences.baseStorageDirectory.get()
+        getBaseDir(configured)?.let {
+            logcat(LogPriority.INFO) { "Storage root ready: $configured" }
+            return it
+        }
+
+        // A configured filesystem root that Android refuses to create, or a SAF tree whose
+        // persisted grant was revoked, can never work again: both are migrated once. A SAF root
+        // that still holds its grant is left alone, so an unmounted SD card is not rewritten.
+        val revocable = configured.startsWith("file://") ||
+            (configured.startsWith("content://") && !hasPersistedWriteAccess(configured))
+        if (!revocable) return null
+
+        val fallback = folderProvider.appSpecificPath()
+        if (fallback == configured) return null
+
+        logcat(LogPriority.WARN) { "Storage root $configured is unusable; switching to $fallback" }
+        storagePreferences.baseStorageDirectory.set(fallback)
+        return getBaseDir(fallback)
+    }
+
+    private companion object {
+        const val WRITE_PROBE_FILE = ".nox_write_probe"
     }
 
     private fun setupDirectories(parent: UniFile, uri: String) {
@@ -138,8 +174,17 @@ class StorageManager(
 
         // A revoked (or never persisted) SAF grant still passes exists(), and every later write
         // then fails silently, so surface it as a typed state instead of handing out a broken root.
-        if (!hasPersistedWriteAccess(uri) || !dir.canWrite()) {
+        if (!hasPersistedWriteAccess(uri)) {
             logcat(LogPriority.WARN) { "Storage permission lost for $uri" }
+            _storageState.value = StorageState.PERMISSION_LOST
+            return null
+        }
+
+        // A legacy root created by an older install can still exist and report writable while
+        // MediaProvider refuses every new entry, which is exactly what breaks downloads. Probe an
+        // actual directory creation instead of trusting canWrite().
+        if (!canCreateEntry(dir)) {
+            logcat(LogPriority.WARN) { "Storage root $uri is not writable" }
             _storageState.value = StorageState.PERMISSION_LOST
             return null
         }
@@ -147,6 +192,20 @@ class StorageManager(
         _storageState.value = StorageState.OK
         return dir
     }
+
+    /**
+     * Creates a real file, because Android 17 lets an app create directories under an unwritable
+     * top-level folder and then refuses every file inside it (EPERM from MediaProvider).
+     */
+    private fun canCreateEntry(dir: UniFile): Boolean = runCatching {
+        val probe = dir.createFile(WRITE_PROBE_FILE) ?: return@runCatching false
+        val written = runCatching {
+            probe.openOutputStream().use { it.write(1) }
+        }.isSuccess
+        logcat(LogPriority.DEBUG) { "Storage write probe on ${dir.uri}: $written" }
+        probe.delete()
+        written
+    }.getOrDefault(false)
 
     /**
      * Returns true if the persisted read/write grant of a `content://` storage root is still there.

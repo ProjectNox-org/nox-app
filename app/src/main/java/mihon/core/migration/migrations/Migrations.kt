@@ -11,6 +11,6 @@ val migrations: List<Migration>
         InstallationIdMigration(),
         VerticalNavigatorMigration(),
         TranslationFontMigration(),
-        SetupNoxExtensionStoresMigration(),
+        RemoveDefaultNoxExtensionStoresMigration(),
         EnablePortugueseSourcesMigration(),
     )
