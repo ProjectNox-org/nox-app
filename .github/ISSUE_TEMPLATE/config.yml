@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: "🔒 Reportar falha de segurança / Report a security vulnerability"
-    url: https://github.com/ProjectNox-org/nox-app/security/advisories/new
+    url: https://github.com/ProjectNox-org/project-nox-app/security/advisories/new
     about: "Envie vulnerabilidades em privado sem expor detalhes publicamente. (Submit vulnerabilities privately without disclosing details publicly.)"
   - name: "📦 Pedir nova extensão ou corrigir fonte / Request an extension or fix a broken source"
     url: https://github.com/ProjectNox-org/project-nox-requests/issues/new/choose

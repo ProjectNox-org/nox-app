@@ -765,6 +765,8 @@
     <string name="not_selected">Não selecionado</string>
     <string name="pref_storage_location">Local de armazenamento</string>
     <string name="pref_storage_location_info">Usado para backups automáticos, downloads de capítulos e na fonte local.</string>
+    <string name="pref_all_files_access">Permitir acesso a todos os arquivos</string>
+    <string name="pref_all_files_access_summary">Necessário para gravar downloads e backups em pastas compartilhadas fora do armazenamento do app</string>
     <string name="action_menu_overflow_description">Mais opções</string>
     <string name="action_bar_up_description">Navegar para cima</string>
     <string name="onboarding_storage_action_select">Selecionar uma pasta</string>
@@ -928,13 +930,13 @@
     <string name="supportUsScreen.perks">Patrons tem acesso a canais exclusivos, com mais recursos por vir.</string>
     <string name="supportUsScreen.donationPlatform.patreon">Patreon (preferido)</string>
     <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.currentlySupportedBy">O Yomotsu é um projeto gratuito e de código aberto para todos. Agradecemos o apoio de toda a comunidade!</string>
+    <string name="supportUsScreen.currentlySupportedBy">O Nox é um projeto gratuito e de código aberto para todos. Agradecemos o apoio de toda a comunidade!</string>
     <string name="supportUsScreen.contactForDetailsMessage">Para opções alternativas ou dúvidas, participe da nossa comunidade no Telegram e Discord.</string>
     <string name="supportUsScreen.contactPlatform">Comunidade</string>
-    <string name="donationCampaign.title">Gostando do Yomotsu?</string>
-    <string name="donationCampaign.paragraph1">Olá! Eu sou o desenvolvedor por trás do Yomotsu, e eu gostaria de convidar você a apoiar o desenvolvimento do projeto. Com apoio suficiente, poderei dedicar mais tempo ao Yomotsu e focar em novos recursos e melhorias contínuas.</string>
+    <string name="donationCampaign.title">Gostando do Nox?</string>
+    <string name="donationCampaign.paragraph1">Olá! Eu sou o desenvolvedor por trás do Nox, e eu gostaria de convidar você a apoiar o desenvolvimento do projeto. Com apoio suficiente, poderei dedicar mais tempo ao Nox e focar em novos recursos e melhorias contínuas.</string>
     <string name="donationCampaign.paragraph2">Você pode apoiar através do Patreon, OpenCollective ou participando da nossa comunidade no Telegram e Discord.</string>
-    <string name="donationCampaign.paragraph3">Apesar disso, o Yomotsu continuará sendo mantido ativamente e se manterá 100% gratuito e de código aberto.</string>
+    <string name="donationCampaign.paragraph3">Apesar disso, o Nox continuará sendo mantido ativamente e se manterá 100% gratuito e de código aberto.</string>
     <string name="donationCampaign.contactPlatform">Comunidade</string>
     <string name="donationCampaign.dismiss">Ignorar</string>
     <string name="extensionStores">Loja de extensões</string>
@@ -966,7 +968,6 @@
     <string name="pref_telegram_cloud_manager">Gerenciador de Obras da Nuvem</string>
     <string name="telegram_cloud_toolbar_title">Nuvem Telegram</string>
     <string name="pref_telegram_cloud_manager_summary">Ver lista de todas as obras salvas no Telegram e baixar em lote para a Fonte Local</string>
-    <string name="label_yomotsu_profile">Perfil Nox</string>
     <string name="theme_onyx">Ônix</string>
     <string name="theme_twilight">Crepúsculo</string>
     <string name="theme_orchid">Orquídea</string>
@@ -1161,7 +1162,7 @@
 
     <string name="telegram_cloud_no_results_for">Nenhum resultado para \"%1$s\"</string>
     <string name="backup_saving_custom_location">Salvar em outro local</string>
-    <string name="backup_creating_yomotsu_folder">Criando backup na pasta Nox…</string>
+    <string name="backup_creating_nox_folder">Criando backup na pasta Nox…</string>
 
     <string name="label_update_available">Atualização disponível!</string>
 
@@ -1917,4 +1918,17 @@
     <string name="pref_discord_oauth_connect">Conectar via OAuth2 PKCE</string>
     <string name="pref_discord_companion_url">Endpoint do bridge RPC autorizado (opcional)</string>
     <string name="pref_discord_tutorial_title">Tutorial (?): Configurar no Discord Developer Portal</string>
+    <string name="feed_empty">Nenhuma entrada recente</string>
+    <string name="feed_entries">%1$d recentes</string>
+    <string name="feed_configure">Configurar feed</string>
+    <string name="feed_use_sources">Usar minhas fontes</string>
+    <string name="feed_customize_hint">Monte seu feed escolhendo fontes, populares e buscas salvas.</string>
+    <string name="feed_manage_title">Gerenciar feed</string>
+    <string name="feed_add_section">Adicionar seção</string>
+    <string name="feed_saved_search">Busca salva</string>
+    <string name="feed_saved_search_hint">Termo da busca</string>
+    <string name="feed_empty_sections">Nenhuma seção configurada ainda.</string>
+    <string name="updates_summary_chapters">%1$d capítulos novos</string>
+    <string name="updates_summary_series">%1$d obras · %2$s</string>
+    <string name="action_see_more">Ver mais</string>
 </resources>

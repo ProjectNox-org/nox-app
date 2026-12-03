@@ -237,9 +237,14 @@ private fun ColumnScope.DisplayPage(
                 label = { Text(stringResource(titleRes)) },
             )
         }
+        FilterChip(
+            selected = displayMode == LibraryDisplayMode.YokaiGrid,
+            onClick = { viewModel.setDisplayMode(LibraryDisplayMode.YokaiGrid) },
+            label = { Text(stringResource(MR.strings.action_display_yokai_grid)) },
+        )
     }
 
-    if (displayMode != LibraryDisplayMode.List) {
+    if (displayMode != LibraryDisplayMode.List && displayMode != LibraryDisplayMode.YokaiGrid) {
         val configuration = LocalConfiguration.current
         val columnPreference = remember {
             if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {

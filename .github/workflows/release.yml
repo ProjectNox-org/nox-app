@@ -89,19 +89,57 @@ jobs:
           keyAlias: ${{ secrets.keyAlias }}
           keyPassword: ${{ secrets.keyPassword }}
         run: ./gradlew assembleRelease -Penable-updater
-      - name: Preparar APKs da Release
+      - name: Preparar APKs e Checksums da Release
+        shell: bash
         run: |
-          set -e
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk Nox-arm64-v8a-${{ needs.get_tag.outputs.version }}.apk
-          mv app/build/outputs/apk/release/app-arm64-v8a-release.apk Nox-${{ needs.get_tag.outputs.version }}.apk
-          mv app/build/outputs/apk/release/app-armeabi-v7a-release.apk Nox-armeabi-v7a-${{ needs.get_tag.outputs.version }}.apk
-          mv app/build/outputs/apk/release/app-x86-release.apk Nox-x86-${{ needs.get_tag.outputs.version }}.apk
-          mv app/build/outputs/apk/release/app-x86_64-release.apk Nox-x86_64-${{ needs.get_tag.outputs.version }}.apk
-      - name: Enviar APKs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+          set -euo pipefail
+          VERSION="${{ needs.get_tag.outputs.version }}"
+          cp app/build/outputs/apk/release/app-universal-release.apk "Project-Nox-${VERSION}-universal.apk"
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "Project-Nox-${VERSION}-arm64-v8a.apk"
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk "Project-Nox-${VERSION}-armeabi-v7a.apk"
+          cp app/build/outputs/apk/release/app-x86_64-release.apk "Project-Nox-${VERSION}-x86_64.apk"
+          cp app/build/outputs/apk/release/app-x86-release.apk "Project-Nox-${VERSION}-x86.apk"
+          sha256sum \
+            "Project-Nox-${VERSION}-universal.apk" \
+            "Project-Nox-${VERSION}-arm64-v8a.apk" \
+            "Project-Nox-${VERSION}-armeabi-v7a.apk" \
+            "Project-Nox-${VERSION}-x86_64.apk" \
+            "Project-Nox-${VERSION}-x86.apk" > SHA256SUMS.txt
+
+          {
+            echo "| APK | Arquitetura / Architecture | Tamanho / Size | SHA-256 |"
+            echo "|---|---|---:|---|"
+            for entry in \
+              "Project-Nox-${VERSION}-universal.apk|Universal — all ABIs (Recommended / Recomendado)" \
+              "Project-Nox-${VERSION}-arm64-v8a.apk|ARM64 (\`arm64-v8a\`)" \
+              "Project-Nox-${VERSION}-armeabi-v7a.apk|ARM 32-bit (\`armeabi-v7a\`)" \
+              "Project-Nox-${VERSION}-x86_64.apk|x86 64-bit (\`x86_64\`)" \
+              "Project-Nox-${VERSION}-x86.apk|x86 32-bit (\`x86\`)"
+            do
+              fname="${entry%%|*}"
+              desc="${entry#*|}"
+              bytes=$(wc -c < "$fname")
+              size_mb=$(awk -v b="$bytes" 'BEGIN { printf "%.2f MB", b / 1048576 }')
+              hash=$(sha256sum "$fname" | awk '{print $1}')
+              echo "| \`${fname}\` | ${desc} | ${size_mb} | \`${hash}\` |"
+            done
+          } > DOWNLOAD_TABLE.md
+
+      - name: Enviar APKs e Checksums
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: nox-release
-          path: Nox-*.apk
+          name: project-nox-release
+          path: |
+            Project-Nox-*.apk
+            SHA256SUMS.txt
+            DOWNLOAD_TABLE.md
+
+      - name: Enviar mapping de ofuscação R8
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mapping-Project-Nox-${{ needs.get_tag.outputs.version }}
+          path: app/build/outputs/mapping/release
 
   release:
     name: Criar Release oficial
@@ -112,62 +150,69 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Baixar APKs
+      - name: Baixar APKs e Checksums
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          name: nox-release
-      - name: Montar notas da versão
+          name: project-nox-release
+      - name: Definir metadados da Release (BETA vs Stable)
+        id: meta
         env:
           VERSION: ${{ needs.get_tag.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          NOTES=""
-          if [[ -f CHANGELOG.md ]]; then
-            NOTES=$(awk -v version="$VERSION" '
-              $0 == "## " version {found=1; next}
-              found && /^## / {exit}
-              found {print}
-            ' CHANGELOG.md)
+          if [[ "$VERSION" == 0.3.* || "$VERSION" == *beta* || "$VERSION" == *alpha* || "$VERSION" == *-rc* ]]; then
+            PRERELEASE="true"
+            TITLE="Project Nox ${VERSION} — BETA"
+          else
+            PRERELEASE="false"
+            TITLE="Project Nox ${VERSION}"
           fi
-
-          if [[ -z "${NOTES//[[:space:]]/}" ]]; then
-            NOTES="- Melhorias e correções no Nox."
-          fi
-
-          {
-            echo "## Nox $VERSION"
-            echo
-            echo "### Novidades"
-            echo "$NOTES"
-            echo
-            echo "### Download"
-            echo "**Recomendado para Android 64 bits:** \`Nox-$VERSION.apk\`"
-            echo
-            echo "O APK principal é a versão ARM64 otimizada e mais leve. Builds para arquiteturas antigas ou alternativas continuam disponíveis quando necessário."
-          } > RELEASE_NOTES.md
-      - name: Preparar Release existente
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+      - name: Montar notas da versão
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.get_tag.outputs.tag }}
+          VERSION: ${{ needs.get_tag.outputs.version }}
+          TITLE: ${{ steps.meta.outputs.title }}
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG já existe; ela será atualizada e publicada."
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --title "Nox ${{ needs.get_tag.outputs.version }}"
+          if [[ -f CHANGELOG.md ]]; then
+            awk -v version="$VERSION" '
+              $0 ~ "^## (\\[)?" version "(\\])?([[:space:]]|$)" {found=1; next}
+              found && /^## / {exit}
+              found {print}
+            ' CHANGELOG.md > RAW_NOTES.md
           else
-            echo "Release $TAG ainda não existe; uma nova será criada."
+            : > RAW_NOTES.md
           fi
-      - name: Criar ou atualizar Release do Nox
+
+          if [[ ! -s RAW_NOTES.md ]]; then
+            {
+              echo "## $TITLE"
+              echo
+              echo "### Download"
+              cat DOWNLOAD_TABLE.md
+            } > RELEASE_NOTES.md
+          else
+            python3 -c '
+          table = open("DOWNLOAD_TABLE.md", "r", encoding="utf-8").read().strip()
+          notes = open("RAW_NOTES.md", "r", encoding="utf-8").read().strip()
+          notes = notes.replace("<!-- DOWNLOAD_ASSETS_TABLE -->", table)
+          open("RELEASE_NOTES.md", "w", encoding="utf-8").write(notes + "\n")
+          '
+          fi
+      - name: Criar ou atualizar Release do Project Nox
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228
         with:
           tag_name: ${{ needs.get_tag.outputs.tag }}
           target_commitish: main
-          name: Nox ${{ needs.get_tag.outputs.version }}
+          name: ${{ steps.meta.outputs.title }}
           generate_release_notes: false
           body_path: RELEASE_NOTES.md
-          files: Nox-*.apk
+          files: |
+            Project-Nox-*.apk
+            SHA256SUMS.txt
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.meta.outputs.prerelease }}
           token: ${{ secrets.GITHUB_TOKEN }}

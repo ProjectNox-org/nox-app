@@ -54,6 +54,13 @@ interface MergeGroupRepository {
 
     suspend fun clearAll(contentType: ContentType)
 
+    /**
+     * Drops groups that can no longer merge anything (for example after a member's manga row was
+     * removed by a library cleanup). Runs at startup so a stale group can never leave a title in a
+     * half-merged state.
+     */
+    suspend fun repairGroups()
+
     suspend fun setSourceOrder(contentType: ContentType, groupId: Long, orderedMemberIds: List<Long>)
 
     suspend fun clearSourceOrder(contentType: ContentType, groupId: Long)

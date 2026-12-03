@@ -33,7 +33,7 @@ fun Screen.sourcesTab(
 
     return TabContent(
         titleRes = MR.strings.label_sources,
-        searchEnabled = false,
+        searchEnabled = true,
         actions = listOf(
             AppBar.Action(
                 title = stringResource(MR.strings.action_global_search),

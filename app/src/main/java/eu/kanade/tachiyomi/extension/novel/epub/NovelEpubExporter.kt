@@ -7,8 +7,13 @@ import eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager
 import eu.kanade.tachiyomi.extension.novel.translation.NovelTranslator
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
@@ -24,41 +29,57 @@ import java.util.zip.ZipOutputStream
 
 object NovelEpubExporter {
 
+    /** Exports left in the cache for longer than this are pruned on the next export. */
+    private const val EXPORT_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
+
+    /** Grace period before deleting a shared export so the receiver can read the URI. */
+    private const val SHARED_FILE_DELETE_DELAY_MS = 120_000L
+
     private val translationPreferences: TranslationPreferences by lazy { Injekt.get() }
     private val downloadProvider: DownloadProvider by lazy { Injekt.get() }
     private val sourceManager: SourceManager by lazy { Injekt.get() }
 
-    private suspend fun collectAvailableChapters(
+    /** A chapter whose text is loaded lazily so only one chapter is held in memory at a time. */
+    private class PendingChapter(
+        val chapter: Chapter,
+        val loadParagraphs: suspend () -> List<String>,
+    )
+
+    private class WrittenChapter(val number: Int, val title: String)
+
+    private suspend fun collectPendingChapters(
         manga: Manga,
         chapters: List<Chapter>,
         preferTranslated: Boolean,
         fallbackChaptersContent: Map<Long, String>,
-    ): List<Pair<Chapter, List<String>>> {
+    ): List<PendingChapter> {
         val sortedChapters = chapters.sortedBy {
             if (it.chapterNumber >= 0) it.chapterNumber else it.sourceOrder.toDouble()
         }
 
-        val availableChapters = mutableListOf<Pair<Chapter, List<String>>>()
-        for (chapter in sortedChapters) {
+        return sortedChapters.mapNotNull { chapter ->
             val cachedTranslation = if (preferTranslated) {
                 NovelTranslator.getCached(chapterId = chapter.id, seriesTitle = manga.title)
             } else {
                 null
             }
-            if (!cachedTranslation.isNullOrBlank()) {
-                val cleanParagraphs = cleanTextToParagraphs(cachedTranslation)
-                if (cleanParagraphs.isNotEmpty()) {
-                    availableChapters.add(chapter to cleanParagraphs)
-                    continue
+            val fallbackContent = fallbackChaptersContent[chapter.id]
+            val hasContent = !cachedTranslation.isNullOrBlank() ||
+                !fallbackContent.isNullOrBlank() ||
+                NovelDownloadManager.isChapterDownloaded(chapter.mangaId, chapter.id)
+            if (!hasContent) return@mapNotNull null
+
+            PendingChapter(chapter) load@{
+                if (!cachedTranslation.isNullOrBlank()) {
+                    return@load cleanTextToParagraphs(cachedTranslation)
                 }
-            }
 
-            val rawDownloaded = NovelDownloadManager.getDownloadedChapterText(chapter.mangaId, chapter.id)
-                ?: fallbackChaptersContent[chapter.id]
+                val rawDownloaded = NovelDownloadManager.getDownloadedChapterText(chapter.mangaId, chapter.id)
+                    ?: fallbackContent
+                if (rawDownloaded.isNullOrBlank()) return@load emptyList()
 
-            if (!rawDownloaded.isNullOrBlank()) {
                 val cleanPlain = NovelDownloadManager.cleanHtmlToPlainText(rawDownloaded)
-                if (cleanPlain.isBlank()) continue
+                if (cleanPlain.isBlank()) return@load emptyList()
 
                 val finalText = if (preferTranslated) {
                     runCatching {
@@ -67,24 +88,34 @@ object NovelEpubExporter {
                             text = cleanPlain,
                             seriesTitle = manga.title,
                         )
+                    }.onFailure { error ->
+                        logcat(LogPriority.WARN, error) { "Falha ao traduzir capítulo ${chapter.id} para exportação" }
                     }.getOrDefault(cleanPlain)
                 } else {
                     cleanPlain
                 }
 
-                val paragraphs = cleanTextToParagraphs(finalText)
-                if (paragraphs.isNotEmpty()) {
-                    availableChapters.add(chapter to paragraphs)
+                cleanTextToParagraphs(finalText)
+            }
+        }
+    }
+
+    /** Removes stale exports so the cache directory cannot grow without bound. */
+    private fun pruneExportCache(exportDir: File) {
+        val cutoff = System.currentTimeMillis() - EXPORT_CACHE_TTL_MS
+        exportDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) {
+                if (!file.delete()) {
+                    logcat(LogPriority.WARN) { "Não foi possível remover export antigo: ${file.name}" }
                 }
             }
         }
-        return availableChapters
     }
 
     /**
      * Generates a standard EPUB file from all downloaded (and/or reader-loaded) chapters of a Light Novel,
      * and also saves `.epub`, `.html` (direct phone browser/viewer format), and `.txt` (with UTF-8 BOM)
-     * into the Yomotsu downloads folder (`downloads/<Source>/<Novel>/`).
+     * into the Nox downloads folder (`downloads/<Source>/<Novel>/`).
      */
     suspend fun exportNovelToEpub(
         context: Context,
@@ -93,15 +124,16 @@ object NovelEpubExporter {
         preferTranslated: Boolean = translationPreferences.autoTranslateNovels().get(),
         fallbackChaptersContent: Map<Long, String> = emptyMap(),
     ): Result<File> = withContext(Dispatchers.IO) {
+        var producedFile: File? = null
         runCatching {
-            val availableChapters = collectAvailableChapters(
+            val pendingChapters = collectPendingChapters(
                 manga = manga,
                 chapters = chapters,
                 preferTranslated = preferTranslated,
                 fallbackChaptersContent = fallbackChaptersContent,
             )
 
-            if (availableChapters.isEmpty()) {
+            if (pendingChapters.isEmpty()) {
                 throw IllegalStateException("Nenhum capítulo baixado ou carregado para exportar em EPUB.")
             }
 
@@ -111,15 +143,19 @@ object NovelEpubExporter {
                 .ifBlank { "novel_${manga.id}" }
 
             val exportDir = File(context.cacheDir, "epub_exports").apply { mkdirs() }
+            pruneExportCache(exportDir)
             val epubFile = File(exportDir, "$safeTitle.epub")
             if (epubFile.exists()) epubFile.delete()
+            producedFile = epubFile
 
             val bookUuid = UUID.nameUUIDFromBytes("projectnox-novel-${manga.id}".toByteArray()).toString()
             val bookTitle = escapeXml(manga.title.ifBlank { "Novel" })
             val bookAuthor = escapeXml(manga.author ?: "Desconhecido")
             val bookDesc = escapeXml(manga.description ?: "")
 
-            ZipOutputStream(FileOutputStream(epubFile)).use { zos ->
+            val writtenChapters = mutableListOf<WrittenChapter>()
+
+            ZipOutputStream(java.io.BufferedOutputStream(FileOutputStream(epubFile))).use { zos ->
                 // 1. mimetype (must be first, uncompressed, and without extra fields per EPUB spec)
                 val mimeBytes = "application/epub+zip".toByteArray(Charsets.US_ASCII)
                 val mimeEntry = ZipEntry("mimetype").apply {
@@ -167,38 +203,28 @@ p {
 }""",
                 )
 
-                // 4. Write each chapter XHTML
-                availableChapters.forEachIndexed { index, (chapter, paragraphs) ->
-                    val chapterFileName = "chapter_${index + 1}.xhtml"
-                    val chapterTitle = escapeXml(chapter.name.ifBlank { "Capítulo ${index + 1}" })
-                    val bodyHtml = paragraphs.joinToString("\n") { line ->
-                        "  <p>${escapeXml(line)}</p>"
-                    }
+                // 4. Write each chapter XHTML, streaming one chapter at a time
+                pendingChapters.forEach { pending ->
+                    val paragraphs = pending.loadParagraphs()
+                    if (paragraphs.isEmpty()) return@forEach
+                    val num = writtenChapters.size + 1
+                    val chapterTitle = pending.chapter.name.ifBlank { "Capítulo $num" }
+                    writeChapterEntry(zos, "OEBPS/chapter_$num.xhtml", chapterTitle, paragraphs)
+                    writtenChapters.add(WrittenChapter(num, chapterTitle))
+                }
 
-                    val xhtml = """<?xml version="1.0" encoding="utf-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="pt">
-<head>
-  <meta http-equiv="Content-Type" content="application/xhtml+xml; charset=utf-8" />
-  <title>$chapterTitle</title>
-  <link rel="stylesheet" type="text/css" href="style.css" />
-</head>
-<body>
-  <h2>$chapterTitle</h2>
-$bodyHtml
-</body>
-</html>"""
-                    writeTextEntry(zos, "OEBPS/$chapterFileName", xhtml)
+                if (writtenChapters.isEmpty()) {
+                    throw IllegalStateException("Nenhum capítulo com texto para exportar em EPUB.")
                 }
 
                 // 5. OEBPS/toc.ncx
-                val navPoints = availableChapters.mapIndexed { index, (chapter, _) ->
-                    val num = index + 1
-                    val title = escapeXml(chapter.name.ifBlank { "Capítulo $num" })
+                val navPoints = writtenChapters.joinToString("\n") { written ->
+                    val num = written.number
                     """    <navPoint id="navPoint-$num" playOrder="$num">
-      <navLabel><text>$title</text></navLabel>
+      <navLabel><text>${escapeXml(written.title)}</text></navLabel>
       <content src="chapter_$num.xhtml"/>
     </navPoint>"""
-                }.joinToString("\n")
+                }
 
                 val tocNcx = """<?xml version="1.0" encoding="UTF-8"?>
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
@@ -216,12 +242,12 @@ $navPoints
                 writeTextEntry(zos, "OEBPS/toc.ncx", tocNcx)
 
                 // 6. OEBPS/content.opf
-                val manifestItems = availableChapters.indices.joinToString("\n") { index ->
-                    val num = index + 1
+                val manifestItems = writtenChapters.joinToString("\n") { written ->
+                    val num = written.number
                     """    <item id="chap$num" href="chapter_$num.xhtml" media-type="application/xhtml+xml"/>"""
                 }
-                val spineItems = availableChapters.indices.joinToString("\n") { index ->
-                    val num = index + 1
+                val spineItems = writtenChapters.joinToString("\n") { written ->
+                    val num = written.number
                     """    <itemref idref="chap$num"/>"""
                 }
 
@@ -246,7 +272,7 @@ $spineItems
                 writeTextEntry(zos, "OEBPS/content.opf", contentOpf)
             }
 
-            // Save ONLY the compact translated .epub into the Yomotsu novels folder
+            // Save ONLY the compact translated .epub into the Nox novels folder
             runCatching {
                 val source = sourceManager.get(manga.source)
                 if (source != null) {
@@ -262,9 +288,14 @@ $spineItems
                         }
                     }
                 }
+            }.onFailure { error ->
+                logcat(LogPriority.WARN, error) { "Falha ao copiar EPUB exportado para a pasta de downloads" }
             }
 
             epubFile
+        }.onFailure { error ->
+            logcat(LogPriority.ERROR, error) { "Falha ao exportar novela para EPUB" }
+            producedFile?.delete()
         }
     }
 
@@ -279,15 +310,16 @@ $spineItems
         preferTranslated: Boolean = translationPreferences.autoTranslateNovels().get(),
         fallbackChaptersContent: Map<Long, String> = emptyMap(),
     ): Result<File> = withContext(Dispatchers.IO) {
+        var producedFile: File? = null
         runCatching {
-            val availableChapters = collectAvailableChapters(
+            val pendingChapters = collectPendingChapters(
                 manga = manga,
                 chapters = chapters,
                 preferTranslated = preferTranslated,
                 fallbackChaptersContent = fallbackChaptersContent,
             )
 
-            if (availableChapters.isEmpty()) {
+            if (pendingChapters.isEmpty()) {
                 throw IllegalStateException("Nenhum capítulo baixado ou carregado para exportar.")
             }
 
@@ -297,34 +329,55 @@ $spineItems
                 .ifBlank { "novel_${manga.id}" }
 
             val exportDir = File(context.cacheDir, "epub_exports").apply { mkdirs() }
+            pruneExportCache(exportDir)
             val htmlFile = File(exportDir, "$safeTitle.html")
+            producedFile = htmlFile
             val bookTitle = escapeXml(manga.title.ifBlank { "Novel" })
             val bookAuthor = escapeXml(manga.author ?: "Desconhecido")
-            val htmlContent = buildStandaloneHtmlBook(bookTitle, bookAuthor, availableChapters)
-            htmlFile.writeText(htmlContent, Charsets.UTF_8)
+
+            var chaptersWithText = 0
+            htmlFile.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(buildStandaloneHtmlHeader(bookTitle, bookAuthor))
+
+                // Table of contents
+                pendingChapters.forEachIndexed { idx, pending ->
+                    val num = idx + 1
+                    val title = escapeXml(pending.chapter.name.ifBlank { "Capítulo $num" })
+                    writer.write("<li><a href=\"#chap-$num\">$title</a></li>\n")
+                }
+                writer.write("</ul>\n<hr/>\n")
+
+                // Chapter sections, streamed one chapter at a time
+                pendingChapters.forEachIndexed { idx, pending ->
+                    val num = idx + 1
+                    val paragraphs = pending.loadParagraphs()
+                    val title = escapeXml(pending.chapter.name.ifBlank { "Capítulo $num" })
+                    writer.write("<section id=\"chap-$num\">\n<h2>$title</h2>\n")
+                    paragraphs.forEach { line ->
+                        writer.write("<p>${escapeXml(line)}</p>\n")
+                    }
+                    writer.write("</section><hr/>\n")
+                    if (paragraphs.isNotEmpty()) chaptersWithText++
+                }
+
+                writer.write("</body>\n</html>")
+            }
+
+            if (chaptersWithText == 0) {
+                throw IllegalStateException("Nenhum capítulo com texto para exportar.")
+            }
+
             htmlFile
+        }.onFailure { error ->
+            logcat(LogPriority.ERROR, error) { "Falha ao exportar novela para HTML" }
+            producedFile?.delete()
         }
     }
 
-    private fun buildStandaloneHtmlBook(
+    private fun buildStandaloneHtmlHeader(
         bookTitle: String,
         bookAuthor: String,
-        availableChapters: List<Pair<Chapter, List<String>>>,
     ): String {
-        val tocLinks = availableChapters.mapIndexed { idx, (chap, _) ->
-            val num = idx + 1
-            "<li><a href=\"#chap-$num\">${escapeXml(chap.name.ifBlank { "Capítulo $num" })}</a></li>"
-        }.joinToString("\n")
-
-        val chaptersHtml = availableChapters.mapIndexed { idx, (chap, paragraphs) ->
-            val num = idx + 1
-            val pTags = paragraphs.joinToString("\n") { "<p>${escapeXml(it)}</p>" }
-            """<section id="chap-$num">
-<h2>${escapeXml(chap.name.ifBlank { "Capítulo $num" })}</h2>
-$pTags
-</section><hr/>"""
-        }.joinToString("\n")
-
         return """<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -347,12 +400,7 @@ $pTags
 <hr/>
 <h2>Sumário</h2>
 <ul>
-$tocLinks
-</ul>
-<hr/>
-$chaptersHtml
-</body>
-</html>"""
+"""
     }
 
     private fun buildStandaloneTxtBook(
@@ -394,7 +442,18 @@ $chaptersHtml
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(shareIntent, file.name))
+            // The receiver reads the content URI asynchronously; drop the cached copy
+            // afterwards so `epub_exports` does not keep every exported book around.
+            if (file.parentFile?.name == "epub_exports") {
+                CoroutineScope(Dispatchers.IO).launch {
+                    delay(SHARED_FILE_DELETE_DELAY_MS)
+                    if (!file.delete()) {
+                        logcat(LogPriority.WARN) { "Não foi possível remover export compartilhado: ${file.name}" }
+                    }
+                }
+            }
         } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Falha ao compartilhar export ${file.name}" }
             context.toast(e.message ?: "Erro ao compartilhar arquivo")
         }
     }
@@ -406,13 +465,41 @@ $chaptersHtml
         zos.closeEntry()
     }
 
+    /** Streams a chapter XHTML entry so the whole book is never held as one string. */
+    private fun writeChapterEntry(
+        zos: ZipOutputStream,
+        path: String,
+        chapterTitle: String,
+        paragraphs: List<String>,
+    ) {
+        val escapedTitle = escapeXml(chapterTitle)
+        zos.putNextEntry(ZipEntry(path))
+        zos.write(
+            """<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="pt">
+<head>
+  <meta http-equiv="Content-Type" content="application/xhtml+xml; charset=utf-8" />
+  <title>$escapedTitle</title>
+  <link rel="stylesheet" type="text/css" href="style.css" />
+</head>
+<body>
+  <h2>$escapedTitle</h2>
+""".toByteArray(Charsets.UTF_8),
+        )
+        paragraphs.forEach { line ->
+            zos.write("  <p>${escapeXml(line)}</p>\n".toByteArray(Charsets.UTF_8))
+        }
+        zos.write("</body>\n</html>".toByteArray(Charsets.UTF_8))
+        zos.closeEntry()
+    }
+
     private fun cleanTextToParagraphs(rawContent: String): List<String> {
         val cleaned = NovelDownloadManager.cleanHtmlToPlainText(rawContent)
         return cleaned.lines()
             .map { line ->
                 line.trim()
                     .replace(Regex("\\[\\[IMG:[^]]*]]"), "")
-                    .replace(Regex("\\[\\[YOMOTSU_TERM_\\d+]]"), "")
+                    .replace(Regex("\\[\\[(?:YOMOTSU|NOX)_TERM_\\d+]]"), "")
                     .trim()
             }
             .filter { it.isNotEmpty() }

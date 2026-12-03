@@ -195,12 +195,10 @@ class UpdatesViewModel(
 
         val unitLookup = HashMap<Long, Pair<Long, tachiyomi.domain.merge.ChapterUnit>>()
         updatesByGroup.groupBy({ it.first }, { it.second }).forEach { (groupId, groupUpdates) ->
-            val source = sourceManager.get(groupUpdates.first().sourceId)
-            val contentType = when {
-                source is eu.kanade.tachiyomi.animesource.AnimeSource -> tachiyomi.domain.merge.model.ContentType.ANIME
-                source is eu.kanade.tachiyomi.novelsource.NovelSource || source is eu.kanade.tachiyomi.source.INovelSource -> tachiyomi.domain.merge.model.ContentType.NOVEL
-                else -> tachiyomi.domain.merge.model.ContentType.MANGA
-            }
+            // The group's persisted content type is authoritative; a removed source would
+            // otherwise mis-type anime/novel groups as manga.
+            val contentType = mergeGroupRepository.getGroup(groupId)?.contentType
+                ?: contentTypeOf(groupUpdates.first().sourceId)
             val stitch = runCatching { reconcileMergedChapters.currentStitch(contentType, groupId) }.getOrDefault(emptyList())
             for (cu in stitch) {
                 unitLookup[cu.chapterId] = groupId to cu
@@ -236,6 +234,16 @@ class UpdatesViewModel(
                     }
                 }
             }
+        }
+    }
+
+    private fun contentTypeOf(sourceId: Long): tachiyomi.domain.merge.model.ContentType {
+        val source = sourceManager.get(sourceId)
+        return when {
+            source is eu.kanade.tachiyomi.animesource.AnimeSource -> tachiyomi.domain.merge.model.ContentType.ANIME
+            source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                source is eu.kanade.tachiyomi.source.INovelSource -> tachiyomi.domain.merge.model.ContentType.NOVEL
+            else -> tachiyomi.domain.merge.model.ContentType.MANGA
         }
     }
 

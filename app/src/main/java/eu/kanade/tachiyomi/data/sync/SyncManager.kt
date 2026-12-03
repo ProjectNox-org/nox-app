@@ -11,7 +11,10 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.sync.service.SyncService
+import eu.kanade.tachiyomi.data.sync.service.WebDavSettingsException
 import eu.kanade.tachiyomi.data.sync.service.WebDavSyncService
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import okio.buffer
@@ -22,6 +25,7 @@ import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.util.UUID
 
 /**
  * Runs one library sync: build the local backup, hand it to the configured backend (which merges it
@@ -38,19 +42,30 @@ class SyncManager(
 ) {
 
     suspend fun syncData(): Result<Unit> = withIOContext {
-        runCatching {
-            val service = createService() ?: error("Sync is disabled")
-            val local = createLocalBackup()
-            val merged = service.doSync(local)
+        // App-start, read-triggered and manual syncs all go through here: serialize them so they
+        // cannot share temp files or race with the same WebDAV If-Match validator.
+        syncMutex.withLock {
+            runCatching {
+                val service = createService() ?: throw WebDavSettingsException("Sync is disabled")
+                val local = createLocalBackup()
+                val merged = service.doSync(local)
+                    ?: throw WebDavSettingsException("Sync backend is not configured")
 
-            if (merged != null && merged !== local && merged.backupManga.isNotEmpty()) {
-                val uri = writeToCache(merged)
-                BackupRestorer(context, BackupNotifier(context), true).restore(uri, RESTORE_OPTIONS)
+                if (merged !== local && merged.backupManga.isNotEmpty()) {
+                    val file = writeToCache(merged)
+                    try {
+                        BackupRestorer(context, BackupNotifier(context), true)
+                            .restore(Uri.fromFile(file), RESTORE_OPTIONS)
+                    } finally {
+                        file.delete()
+                    }
+                }
+
+                // Only advance the marker after the merged state is both pulled and pushed.
+                syncPreferences.lastSyncTimestamp().set(System.currentTimeMillis())
+            }.onFailure {
+                logcat(LogPriority.ERROR, it) { "Library sync failed" }
             }
-
-            syncPreferences.lastSyncTimestamp().set(System.currentTimeMillis())
-        }.onFailure {
-            logcat(LogPriority.ERROR, it) { "Library sync failed" }
         }
     }
 
@@ -60,20 +75,26 @@ class SyncManager(
     }
 
     private suspend fun createLocalBackup(): Backup {
-        val file = File(context.cacheDir, "nox_sync_local.proto.gz")
-        val uri = Uri.fromFile(file)
-        val written = BackupCreator(context, false).backup(uri, BACKUP_OPTIONS)
-        return BackupDecoder(context).decode(Uri.parse(written))
+        // Per-run file name: a concurrent run must never clobber the backup being decoded.
+        val file = File(context.cacheDir, "nox_sync_local_${UUID.randomUUID()}.proto.gz")
+        try {
+            val written = BackupCreator(context, false).backup(Uri.fromFile(file), BACKUP_OPTIONS)
+            return BackupDecoder(context).decode(Uri.parse(written))
+        } finally {
+            file.delete()
+        }
     }
 
-    private fun writeToCache(backup: Backup): Uri {
-        val file = File(context.cacheDir, "nox_sync_merged.proto.gz")
+    private fun writeToCache(backup: Backup): File {
+        val file = File(context.cacheDir, "nox_sync_merged_${UUID.randomUUID()}.proto.gz")
         val bytes = protoBuf.encodeToByteArray(Backup.serializer(), backup)
         file.outputStream().sink().gzip().buffer().use { it.write(bytes) }
-        return Uri.fromFile(file)
+        return file
     }
 
     private companion object {
+        val syncMutex = Mutex()
+
         val BACKUP_OPTIONS = BackupOptions(
             libraryEntries = true,
             categories = true,

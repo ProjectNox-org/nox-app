@@ -54,6 +54,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.library.model.LibraryDisplayMode
+import tachiyomi.domain.library.model.LibraryGrouping
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.sort
@@ -66,10 +67,15 @@ import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.merge.MergedChapterUnitRepository
 import tachiyomi.domain.merge.MergedGroupCounts
 import tachiyomi.domain.merge.model.ContentType
+import tachiyomi.domain.manga.repository.EntryMediaTypeRepository
+import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracksPerManga
 import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
+import kotlinx.coroutines.flow.first
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -101,8 +107,16 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
     private val mergedChapterProvider: eu.kanade.domain.manga.MergedChapterProvider by injectLazy()
     private val mangaGroupCategories: eu.kanade.domain.manga.MangaGroupCategories by injectLazy()
     private val mergedChapterUnitRepository: MergedChapterUnitRepository by injectLazy()
+    private val mergeGroupRepository: tachiyomi.domain.merge.MergeGroupRepository by injectLazy()
+    private val entryMediaTypeRepository: EntryMediaTypeRepository by injectLazy()
     private val getManga: GetManga by injectLazy()
     private val uiPreferences: eu.kanade.domain.ui.UiPreferences by injectLazy()
+
+    // Declared before the init blocks on purpose: the favourites flow starts collecting right away
+    // and its first emission can run on another thread while the constructor is still executing.
+    private val sourceMetaCache = HashMap<Long, CachedSourceMeta>(32)
+    @Volatile
+    private var sourceMetaSnapshot: List<Long> = emptyList()
 
     init {
         viewModelScope.launchIO {
@@ -117,6 +131,16 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         }
         @OptIn(FlowPreview::class)
         viewModelScope.launchIO {
+            // Wait on IO for SourceManager extension discovery so media-type filtering never misclassifies entries on cold start
+            sourceManager.isInitialized.first { it }
+
+            // Self-heal merge groups whose members vanished (e.g. library cleanup) before the
+            // library snapshot is computed, so merged titles never render in a broken state.
+            runCatching { mergeGroupRepository.repairGroups() }
+                .onFailure { logcat(LogPriority.ERROR, it) { "Failed to repair merge groups" } }
+
+            runCatching { backfillMediaTypes() }
+                .onFailure { logcat(LogPriority.ERROR, it) { "Failed to backfill entry media types" } }
             combine(
                 state.map { it.searchQuery }.distinctUntilChanged().debounce { query ->
                     if (query.isNullOrEmpty()) 0L else 250L
@@ -140,9 +164,25 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                     mangaMergeManager.membershipChanges(),
                     libraryPreferences.seriesMergingEnabled.changes(),
                     mergedChapterUnitRepository.getGroupCountsAsFlow(ContentType.MANGA),
-                ) { prefs, memberships, enabled, groupCounts -> MergeFlowInputs(prefs, memberships, enabled, groupCounts) },
+                    combine(
+                        libraryPreferences.libraryGrouping.changes(),
+                        libraryPreferences.hiddenCategories.changes(),
+                        libraryPreferences.singleListLibrary.changes(),
+                    ) { grouping, hidden, singleList -> Triple(grouping, hidden, singleList) },
+                ) { prefs, memberships, enabled, groupCounts, viewPrefs ->
+                    MergeFlowInputs(
+                        prefs,
+                        memberships,
+                        enabled,
+                        groupCounts,
+                        viewPrefs.first,
+                        viewPrefs.second,
+                        viewPrefs.third,
+                    )
+                },
             ) { searchQuery, categories, favorites, (tracksMap, trackingFilters), mergeInputs ->
-                val (itemPreferences, memberships, mergingEnabled, groupCounts) = mergeInputs
+                val (itemPreferences, memberships, mergingEnabled, groupCounts, grouping, hiddenCategories, singleList) = mergeInputs
+                val visibleCategories = categories.filterNot { it.id.toString() in hiddenCategories }
                 val showSystemCategory = favorites.isEmpty() || favorites.any { it.libraryManga.categories.contains(0) }
                 val mergedAwareFavorites = if (mergingEnabled && memberships.isNotEmpty()) {
                     val itemsByGroup = favorites.filter { it.id in memberships }.groupBy { memberships[it.id]!! }
@@ -196,37 +236,66 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                 } else {
                     tracksMap
                 }
+                val groupMemberCounts = if (mergingEnabled) {
+                    favorites.filter { it.id in memberships }
+                        .groupingBy { memberships[it.id]!! }
+                        .eachCount()
+                } else {
+                    emptyMap()
+                }
+                val mergedItemIds = if (mergingEnabled) {
+                    favorites.filter { memberships[it.id]?.let { group -> (groupMemberCounts[group] ?: 0) > 1 } == true }
+                        .mapTo(HashSet()) { it.id }
+                } else {
+                    emptySet()
+                }
+
                 val filteredFavorites = mergedAwareFavorites
-                    .applyFilters(mergedTracksMap, trackingFilters, itemPreferences)
+                    .applyFilters(mergedTracksMap, trackingFilters, itemPreferences, mergedItemIds)
                     .let { libraryItems ->
-                        if (searchQuery.isNullOrEmpty()) {
-                            libraryItems
-                        } else {
-                            val queryNode = QueryNode.from(searchQuery)
-                            libraryItems.filter { queryNode.matches(it) }
+                        val queryNode = searchQuery?.takeIf { it.isNotBlank() }?.let(QueryNode::from)
+                            ?: return@let libraryItems
+                        // A group matches when any of its members matches, so a filter or search
+                        // cannot hide the merged title just because the representative copy does
+                        // not match.
+                        val matchingGroups = mergedAwareFavorites
+                            .filter { queryNode.matches(it) }
+                            .mapNotNullTo(HashSet()) { memberships[it.id] }
+                        libraryItems.filter { item ->
+                            queryNode.matches(item) || memberships[item.id]?.let { it in matchingGroups } == true
                         }
                     }
                     .let { items ->
                         if (mergingEnabled) {
-                            items.dedupeByMergeGroup(memberships) { it.id }
+                            items.sortedWith(compareBy({ it.libraryManga.manga.title.lowercase() }, { it.id }))
+                                .dedupeByMergeGroup(memberships) { it.id }
                         } else {
                             items
                         }
                     }
 
-                LibraryData(
-                    isInitialized = true,
-                    showSystemCategory = showSystemCategory,
-                    categories = categories,
-                    favorites = filteredFavorites,
-                    tracksMap = mergedTracksMap,
-                    loggedInTrackerIds = trackingFilters.keys,
-                ) to memberships
+                Triple(
+                    LibraryData(
+                        isInitialized = true,
+                        showSystemCategory = showSystemCategory,
+                        categories = visibleCategories,
+                        favorites = filteredFavorites,
+                        tracksMap = mergedTracksMap,
+                        loggedInTrackerIds = trackingFilters.keys,
+                    ),
+                    memberships,
+                    grouping to singleList,
+                )
             }
                 .distinctUntilChanged()
-                .collectLatest { (libraryData, memberships) ->
+                .collectLatest { (libraryData, memberships, groupingOpts) ->
                     val grouped = libraryData.favorites
-                        .applyGrouping(libraryData.categories, libraryData.showSystemCategory)
+                        .applyGrouping(
+                            categories = libraryData.categories,
+                            showSystemCategory = libraryData.showSystemCategory,
+                            grouping = groupingOpts.first,
+                            singleList = groupingOpts.second,
+                        )
                         .applySort(libraryData.favoritesById, libraryData.tracksMap, libraryData.loggedInTrackerIds)
                     mutableState.update { state ->
                         state.copy(
@@ -284,6 +353,7 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         trackMap: Map<Long, List<Track>>,
         trackingFilter: Map<Long, TriState>,
         preferences: ItemPreferences,
+        mergedItemIds: Set<Long> = emptySet(),
     ): List<LibraryItem> {
         val downloadedOnly = preferences.globalFilterDownloaded
         val skipOutsideReleasePeriod = preferences.skipOutsideReleasePeriod
@@ -330,6 +400,9 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
 
         val filterFnTracking: (LibraryItem) -> Boolean = tracking@{ item ->
             if (isNotLoggedInAnyTrack || trackFiltersIsIgnored) return@tracking true
+            // Tracker filters are decided at group level; cloning every member's tracks onto all
+            // copies used to hide the whole merged title when one source was excluded.
+            if (item.id in mergedItemIds) return@tracking true
 
             val mangaTracks = trackMap[item.id].orEmpty().map { it.trackerId }
 
@@ -353,7 +426,17 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
     private fun List<LibraryItem>.applyGrouping(
         categories: List<Category>,
         showSystemCategory: Boolean,
+        grouping: LibraryGrouping = LibraryGrouping.NONE,
+        singleList: Boolean = false,
     ): Map<Category, List</* LibraryItem */ Long>> {
+        if (grouping != LibraryGrouping.NONE) {
+            return dynamicGrouping(grouping)
+        }
+        if (singleList) {
+            return mapOf(
+                Category(id = Category.UNCATEGORIZED_ID, name = "Todos", order = 0, flags = 0) to map { it.id },
+            )
+        }
         val groupCache = mutableMapOf</* Category */ Long, MutableList</* LibraryItem */ Long>>()
         forEach { item ->
             item.libraryManga.categories.forEach { categoryId ->
@@ -362,6 +445,49 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         }
         return categories.filter { showSystemCategory || !it.isSystemCategory }
             .associateWith { groupCache[it.id]?.toList().orEmpty() }
+    }
+
+    private fun List<LibraryItem>.dynamicGrouping(
+        grouping: LibraryGrouping,
+    ): Map<Category, List<Long>> {
+        val groups = LinkedHashMap<String, MutableList<Long>>()
+        forEach { item ->
+            val keys = when (grouping) {
+                LibraryGrouping.SOURCE -> listOf(item.sourceName.ifBlank { "Fonte local" })
+                LibraryGrouping.AUTHOR -> listOf(
+                    item.libraryManga.manga.author?.takeIf { it.isNotBlank() } ?: "Sem autor",
+                )
+                LibraryGrouping.STATUS -> listOf(statusLabel(item.libraryManga.manga.status))
+                LibraryGrouping.TAG -> item.libraryManga.manga.genre.orEmpty()
+                    .filter { it.isNotBlank() }
+                    .ifEmpty { listOf("Sem tags") }
+                LibraryGrouping.NONE -> emptyList()
+            }
+            keys.distinct().forEach { key ->
+                groups.getOrPut(key) { mutableListOf() }.add(item.id)
+            }
+        }
+        return groups.entries
+            .sortedBy { it.key.lowercase() }
+            .mapIndexed { index, (name, ids) ->
+                Category(
+                    id = -(index + 1).toLong(),
+                    name = name,
+                    order = index.toLong(),
+                    flags = 0L,
+                ) to ids.toList()
+            }
+            .toMap(LinkedHashMap())
+    }
+
+    private fun statusLabel(status: Long): String = when (status.toInt()) {
+        1 -> "Em andamento"
+        2 -> "Concluído"
+        3 -> "Licenciado"
+        4 -> "Publicação finalizada"
+        5 -> "Cancelado"
+        6 -> "Em hiato"
+        else -> "Desconhecido"
     }
 
     private fun Map<Category, List</* LibraryItem */ Long>>.applySort(
@@ -491,16 +617,51 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         manga: Manga,
         source: eu.kanade.tachiyomi.source.Source = sourceManager.getOrStub(manga.source),
         mediaBucket: String? = null,
+        storedType: ContentType? = null,
     ): Int {
         return when {
-            source is eu.kanade.tachiyomi.source.INovelSource || mediaBucket == "Novel" ->
+            storedType == ContentType.NOVEL || source is eu.kanade.tachiyomi.source.INovelSource || mediaBucket == "Novel" ->
                 eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.getDownloadCount(manga.id)
-            source is eu.kanade.tachiyomi.animesource.AnimeSource || mediaBucket == "Anime" ->
+            storedType == ContentType.ANIME || source is eu.kanade.tachiyomi.animesource.AnimeSource || mediaBucket == "Anime" ->
                 animeDownloadManager.getDownloadCount(manga)
             else ->
                 downloadManager.getDownloadCount(manga)
         }
     }
+
+    private fun ContentType.toBucket(): String = when (this) {
+        ContentType.ANIME -> "Anime"
+        ContentType.NOVEL -> "Novel"
+        else -> "Manga"
+    }
+
+    private suspend fun backfillMediaTypes() {
+        val favorites = getLibraryManga.await()
+        var groupTypes: Map<Long, ContentType>? = null
+        val typed = favorites.mapNotNull { item ->
+            val source = sourceManager.get(item.manga.source)
+            val type = if (source == null || source is StubSource) {
+                // An uninstalled source cannot type the entry; the stored merge group can.
+                val stored = groupTypes ?: storedGroupTypes().also { groupTypes = it }
+                stored[item.id] ?: return@mapNotNull null
+            } else {
+                when {
+                    source is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
+                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                        source is eu.kanade.tachiyomi.source.INovelSource -> ContentType.NOVEL
+                    else -> ContentType.MANGA
+                }
+            }
+            item.manga.id to type
+        }.toMap()
+        if (typed.isNotEmpty()) entryMediaTypeRepository.setAll(typed)
+    }
+
+    /** Media type of every entry that is still stored in a merge group, across all content types. */
+    private suspend fun storedGroupTypes(): Map<Long, ContentType> =
+        listOf(ContentType.MANGA, ContentType.NOVEL, ContentType.ANIME).flatMap { type ->
+            mergeGroupRepository.getAllMemberships(type).keys.map { it to type }
+        }.toMap()
 
     private fun getFavoritesFlow(mediaFlow: Flow<String>): Flow<List<LibraryItem>> {
         val downloadChanges = combine(
@@ -532,6 +693,8 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             @Suppress("UNCHECKED_CAST")
             val allCategories = array[1] as List<Category>
             val media = array[2] as String
+            @Suppress("UNCHECKED_CAST")
+            val sources = array[3] as List<eu.kanade.tachiyomi.source.Source>
             val preferences = array[4] as ItemPreferences
 
             val categoryBucketById = HashMap<Long, String>(allCategories.size)
@@ -544,7 +707,6 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                     }
                 }
             }
-
             val targetBucket = when (media) {
                 "Anime" -> "Anime"
                 "Novel" -> "Novel"
@@ -553,7 +715,33 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             val needsDownloadCount = preferences.downloadBadge ||
                 preferences.filterDownloaded != TriState.DISABLED ||
                 preferences.globalFilterDownloaded
-            val sourceMetaCache = HashMap<Long, CachedSourceMeta>(32)
+            val storedTypes = entryMediaTypeRepository.all().toMutableMap()
+            var groupTypes: Map<Long, ContentType>? = null
+            val missingTypes = libraryManga.mapNotNull { item ->
+                if (item.id in storedTypes) return@mapNotNull null
+                val source = sourceManager.get(item.manga.source)
+                if (source == null || source is StubSource) {
+                    // An uninstalled source cannot type the entry; the stored merge group can.
+                    val stored = groupTypes ?: storedGroupTypes().also { groupTypes = it }
+                    return@mapNotNull stored[item.id]?.let { item.id to it }
+                }
+                val type = when {
+                    source is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
+                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                        source is eu.kanade.tachiyomi.source.INovelSource -> ContentType.NOVEL
+                    else -> ContentType.MANGA
+                }
+                item.id to type
+            }.toMap()
+            if (missingTypes.isNotEmpty()) {
+                entryMediaTypeRepository.setAll(missingTypes)
+                storedTypes.putAll(missingTypes)
+            }
+            val currentSourceIds = sources.map { it.id }
+            if (currentSourceIds != sourceMetaSnapshot) {
+                sourceMetaSnapshot = currentSourceIds
+                sourceMetaCache.clear()
+            }
 
             libraryManga.mapNotNull { manga ->
                 val meta = sourceMetaCache.getOrPut(manga.manga.source) {
@@ -583,9 +771,19 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                         )
                     }
                 }
-                if (meta.mediaBucket != targetBucket) return@mapNotNull null
+                val storedType = storedTypes[manga.id]
+                val bucket = if (meta.source is StubSource && storedType != null) {
+                    storedType.toBucket()
+                } else {
+                    meta.mediaBucket
+                }
+                if (bucket != targetBucket) return@mapNotNull null
 
-                val dlCount = if (needsDownloadCount) getMediaDownloadCount(manga.manga, meta.source, meta.mediaBucket) else 0
+                val dlCount = if (needsDownloadCount) {
+                    getMediaDownloadCount(manga.manga, meta.source, meta.mediaBucket, storedType)
+                } else {
+                    0
+                }
                 val isLocalManga = manga.manga.isLocal()
                 LibraryItem(
                     libraryManga = manga,
@@ -938,14 +1136,8 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         if (ids.size < 2) return
         val selected = state.value.selectedManga
         val first = selected.firstOrNull() ?: return
-        val src = sourceManager.get(first.source)
-        val contentType = when {
-            src is eu.kanade.tachiyomi.animesource.AnimeSource -> tachiyomi.domain.merge.model.ContentType.ANIME
-            src is eu.kanade.tachiyomi.novelsource.NovelSource || src is eu.kanade.tachiyomi.source.INovelSource -> tachiyomi.domain.merge.model.ContentType.NOVEL
-            else -> tachiyomi.domain.merge.model.ContentType.MANGA
-        }
         viewModelScope.launchIO {
-            mangaMergeManager.merge(contentType, ids)
+            mangaMergeManager.merge(mergeContentTypeOf(first), ids)
             clearSelection()
         }
     }
@@ -955,17 +1147,26 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         if (ids.isEmpty()) return
         val selected = state.value.selectedManga
         val first = selected.firstOrNull() ?: return
-        val src = sourceManager.get(first.source)
-        val contentType = when {
-            src is eu.kanade.tachiyomi.animesource.AnimeSource -> tachiyomi.domain.merge.model.ContentType.ANIME
-            src is eu.kanade.tachiyomi.novelsource.NovelSource || src is eu.kanade.tachiyomi.source.INovelSource -> tachiyomi.domain.merge.model.ContentType.NOVEL
-            else -> tachiyomi.domain.merge.model.ContentType.MANGA
-        }
         viewModelScope.launchIO {
-            mangaMergeManager.unmerge(contentType, ids)
+            mangaMergeManager.unmerge(mergeContentTypeOf(first), ids)
             clearSelection()
         }
     }
+
+    /**
+     * The persisted media type or the stored group type is authoritative; the live source is only
+     * a fallback, because it resolves to null once its extension was uninstalled.
+     */
+    private suspend fun mergeContentTypeOf(manga: Manga): ContentType =
+        entryMediaTypeRepository.get(manga.id)
+            ?: mangaMergeManager.groupContentType(manga.id)
+            ?: when (val source = sourceManager.get(manga.source)) {
+                is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
+                is eu.kanade.tachiyomi.novelsource.NovelSource,
+                is eu.kanade.tachiyomi.source.INovelSource,
+                -> ContentType.NOVEL
+                else -> ContentType.MANGA
+            }
 
     fun toggleSelection(category: Category, manga: LibraryManga) {
         mutableState.update { state ->
@@ -1095,6 +1296,9 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
         val memberships: Map<Long, Long>,
         val mergingEnabled: Boolean,
         val groupCounts: Map<Long, MergedGroupCounts>,
+        val grouping: LibraryGrouping,
+        val hiddenCategories: Set<String>,
+        val singleList: Boolean,
     )
 
     @Immutable

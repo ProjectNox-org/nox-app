@@ -73,7 +73,9 @@ open class MangaGroupStitcher(
     )
 
     private suspend fun load(groupId: Long): Inputs? {
-        val members = mergeGroupRepository.getFavoriteMembers(contentType, groupId)
+        // Same member set as MergedChapterProvider pools: every member of the group, not only the
+        // favorited ones, or unfavoriting an entry breaks the merged chapter order.
+        val members = mergeGroupRepository.getMembers(contentType, groupId)
         if (members.isEmpty()) return null
         return Inputs(
             chaptersBySource = members.associateWith { getMangaWithChapters.awaitChapters(it) },

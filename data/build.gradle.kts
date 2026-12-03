@@ -15,6 +15,9 @@ android {
                 packageName.set("tachiyomi.data")
                 dialect(libs.sqldelight.sqliteDialect338)
                 schemaOutputDirectory.set(project.file("./src/main/sqldelight"))
+                // verifyMigrations stays off: the inherited 1-14 migrations predate the
+                // snapshot workflow and cannot be replayed from an empty database. CI instead
+                // regenerates the schema and fails if the committed .db snapshot drifts.
                 generateAsync.set(true)
             }
         }

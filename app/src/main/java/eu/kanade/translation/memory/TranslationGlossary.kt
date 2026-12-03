@@ -238,7 +238,7 @@ object TranslationGlossary {
     }
 
     private fun protectedToken(index: Int): String =
-        "YOMOTSUTERM${index.toString().padStart(4, '0')}ZXQ"
+        "NOXTERM${index.toString().padStart(4, '0')}ZXQ"
 
     private fun tolerantTokenRegex(token: String): Regex {
         val exactPattern = token.map { character ->

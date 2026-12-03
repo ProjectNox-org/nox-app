@@ -167,7 +167,7 @@ object AboutScreen : Screen() {
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.report_issue),
                         onPreferenceClick = {
-                            uriHandler.openUri("https://github.com/ProjectNox-org/nox-app/issues/new?template=01_bug_report.yml")
+                            uriHandler.openUri("https://github.com/ProjectNox-org/project-nox-app/issues/new?template=01_bug_report.yml")
                         },
                     )
                 }
@@ -176,7 +176,7 @@ object AboutScreen : Screen() {
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.suggest_improvement),
                         onPreferenceClick = {
-                            uriHandler.openUri("https://github.com/ProjectNox-org/nox-app/issues/new?template=02_improvement.yml")
+                            uriHandler.openUri("https://github.com/ProjectNox-org/project-nox-app/issues/new?template=02_improvement.yml")
                         },
                     )
                 }
@@ -185,7 +185,7 @@ object AboutScreen : Screen() {
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.privacy_policy),
                         onPreferenceClick = {
-                            uriHandler.openUri("https://github.com/ProjectNox-org/nox-app/blob/main/PRIVACY.md")
+                            uriHandler.openUri("https://github.com/ProjectNox-org/project-nox-app/blob/main/PRIVACY.md")
                         },
                     )
                 }
@@ -245,7 +245,15 @@ object AboutScreen : Screen() {
                 }
             }
             else -> {
-                "Stable ${BuildConfig.VERSION_NAME}".let {
+                val releaseChannel = if (
+                    BuildConfig.VERSION_NAME.startsWith("0.3.") ||
+                    BuildConfig.VERSION_NAME.contains("beta", ignoreCase = true)
+                ) {
+                    "Beta"
+                } else {
+                    "Stable"
+                }
+                "$releaseChannel ${BuildConfig.VERSION_NAME}".let {
                     if (withBuildDate) {
                         "$it (${getFormattedBuildTime()})"
                     } else {

@@ -35,7 +35,7 @@ class BangumiInterceptor(private val bangumi: Bangumi) : Interceptor {
         return originalRequest.newBuilder()
             .header(
                 "User-Agent",
-                "ProjectNox/v${BuildConfig.VERSION_NAME} (Android) (https://github.com/ProjectNox-org/nox-app)",
+                "ProjectNox/v${BuildConfig.VERSION_NAME} (Android) (https://github.com/ProjectNox-org/project-nox-app)",
             )
             .apply {
                 addHeader("Authorization", "Bearer ${currAuth.accessToken}")

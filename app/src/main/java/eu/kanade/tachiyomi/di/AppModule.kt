@@ -158,10 +158,17 @@ class AppModule(
         addSingletonFactory { LocalAnimeSourceFileSystem(get()) }
         addSingletonFactory { LocalAnimeCoverManager(app, get()) }
         addSingletonFactory { LocalEpisodeThumbnailManager(app, get()) }
-        addSingletonFactory { StorageManager(app, get()) }
+        addSingletonFactory { StorageManager(app, get(), get<AndroidStorageFolderProvider>()) }
         addSingletonFactory { eu.kanade.tachiyomi.data.telegram.TelegramCloudManager(app) }
         addSingletonFactory { eu.kanade.tachiyomi.data.telegram.TelegramExtensionManager(app, get()) }
         addSingletonFactory { eu.kanade.domain.gamification.NoxGamificationManager(app, get(), get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory {
+            eu.kanade.tachiyomi.data.telegram.drive.TelegramDriveManager(
+                app,
+                get(),
+                eu.kanade.tachiyomi.data.telegram.drive.TelegramDriveRepository(get()),
+            )
+        }
 
         addSingletonFactory { MpvConfig(app, get(), get()) }
         addSingletonFactory { AudioManager(app) }

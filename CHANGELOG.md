@@ -1,7 +1,261 @@
-# Novidades do Yomotsu
+# Novidades do Project Nox App
 
-Este arquivo contém somente as mudanças importantes para quem usa o aplicativo.
-O workflow de lançamento lê automaticamente a seção correspondente à versão publicada.
+Este arquivo documenta as mudanças relevantes de cada versão do **Project Nox App**.
+O workflow oficial de lançamento utiliza automaticamente a seção da versão publicada.
+
+## 0.3.0
+
+# Project Nox 0.3.0 — BETA
+
+---
+
+## 🇧🇷 Português (Brasil)
+
+> **Fase BETA (`Pre-release`):** marca o encerramento oficial da fase alfa (`0.2.x`) e consolida todo o ciclo local **Rodada 03.0–03.4** integrado com as melhorias estruturais de **`v0.2.8`–`v0.2.12`** em **`ProjectNox-org/project-nox-app`**.
+
+### 📥 Download
+
+**Recomendado para todos os dispositivos compatíveis:** [**`Project-Nox-0.3.0-universal.apk`**](https://github.com/ProjectNox-org/project-nox-app/releases/download/v0.3.0/Project-Nox-0.3.0-universal.apk) *(inclui todas as ABIs suportadas em um único pacote)*
+
+Arquiteturas individuais também disponíveis na release junto ao arquivo de verificação `SHA256SUMS.txt`:
+
+<!-- DOWNLOAD_ASSETS_TABLE -->
+
+> **Nota sobre assinatura e atualização:** todas as compilações oficiais são assinadas no CI com a mesma chave pública de produção da série `0.2.x`. Faça um backup local antes de atualizar para uma versão BETA.
+
+### 🚀 Destaques da Versão
+- **Rebranding & Novo Repositório Oficial:** migração para **Project Nox App** (`ProjectNox-org/project-nox-app`), atualização completa das referências internas (`AppUpdateChecker`, `AboutScreen`, URLs de documentação/issues, templates do GitHub e `PRIVACY.md`) e canal de atualizações preparado para detectar releases **BETA (`Pre-release`)**.
+- **Suíte Unificada de OCR e Tradução (Mangás e Novels):**
+  - Integração dos módulos nativos `:dbnet-native` (`libyomotsu_dbnet.so` em `arm64-v8a`) e `:ppocr-sdk` com fallback inteligente (`AUTO_SMART`, `ML_KIT`, `PADDLE_OCR`, `DBNET_HYBRID`) garantindo compatibilidade em dispositivos `arm64-v8a`, `armeabi-v7a`, `x86_64` e `x86`.
+  - Refatoração do motor gratuito **Google Tradutor** e inclusão do **MyMemory** (com suporte opcional a e-mail para ampliar cota diária), além de **Google ML Kit (Offline)**, **Google Gemini**, **Groq Cloud**, **DeepL**, **Azure AI Translator**, **DeepSeek**, **LibreTranslate** e **API Customizada (OpenAI / Ollama / OpenRouter)**.
+  - **Configuração Zero-Fricção:** autorização transparente para tradutores online no primeiro uso mantendo preferência explícita do usuário, além de configuração automática dos melhores motores e preferências de tradução para Light Novels.
+  - **Pós-edição PT-BR, Checkpoint & Paralelismo Adaptativo:** retomada automática de capítulos com OCR salvo em caso de throttling temporário, controle de paralelismo configurável (`TranslationConcurrencyController`) com proteção de RAM/temperatura e última auditoria de centralização/encaixe em balões e caixas de narração (`SmartTranslationBlock`, `BalloonTextShaper`).
+- **Discord Rich Presence:**
+  - Nova hierarquia visual inspirada no Komikku destacando o título da obra em primeiro plano seguida de capítulo/episódio/página/% para **Mangás**, **Animes** (com pausa congelada do cronômetro), **Novels** e **Navegação**.
+  - Enquadramento 1:1 de capas com proteção de privacidade (NSFW +18, Modo Incógnito, URLs locais/Telegram), logon autorizado via **OAuth2 PKCE** (sem captura de senha/WebView e sem secret fixo) e bridge RPC opcional configurável pelo usuário. *(Observação transparente: sem bridge RPC externo ou presença nativa do cliente Discord móvel para essa plataforma, a exibição ao vivo depende do endpoint configurado pelo usuário.)*
+- **Interface, Layouts, Temas e Planos de Fundo:**
+  - 5 layouts independentes de navegação (**Nox**, **Yōkai**, **Tadami**, **Komikku**, **Mihon**), com barra inferior compatível com `GlobalProgressBanner`.
+  - Catálogo expandido de paletas (`AppTheme`), incluindo **Nox Obsidian Purple**, paletas Tadami e comunidade Linux (Catppuccin, Dracula, Gruvbox, Rose Pine, Everforest, Kanagawa, Solarized).
+  - **19 estilos de plano de fundo** (`NoxAppBackground`), incluindo fundos cósmicos/shaders animados, fundos estáticos e importação de **PNG/GIF customizados**.
+- **Descoberta, Biblioteca e Consolidação (`v0.2.8`–`v0.2.12`):**
+  - **Feed / Descobrir Unificado:** feed paginado com controle de concorrência para centenas de fontes (Mangá, Anime e Novel) combinado com seções personalizadas fixáveis (Recentes, Populares e Buscas Salvas).
+  - **Biblioteca e Atualizações v2:** modo Yōkai (grid denso), lista única opcional, agrupamento dinâmico, filtros por mídia (`MediaFilterChips`) em Histórico/Atualizações, resumo de atualizações, filtro por fonte e badge `NOVO`.
+  - **Nuvem Telegram & Telegram Drive:** proteção de cliente único TDLib, deduplicação SHA-256 em uploads, cache isolado por digest seguro e **Telegram Drive** para backups/exportações.
+  - **Armazenamento Android 11+ & Privacidade:** permissão de acesso a arquivos corrigida com teste real de escrita e fallback seguro; **nenhum repositório de extensões vem pré-configurado** (`RemoveDefaultNoxExtensionStoresMigration`).
+
+### 🔄 Correções de Compatibilidade e Migração
+- Versionamento atualizado para `versionCode = 20` e `versionName = "0.3.0"`.
+- Preservação integral das migrações SQLDelight (`15.sqm`–`17.sqm`) e validação do schema snapshot em CI.
+- Filtro estrito de `.apk` no `ReleaseServiceImpl` evitando selecionar arquivos de checksum (`SHA256SUMS.txt`) como link de download no atualizador interno.
+
+---
+
+## 🇺🇸 English
+
+> **BETA Phase (`Pre-release`):** marks the official end of the alpha cycle (`0.2.x`) and consolidates the full local **Rodada 03.0–03.4** engineering track together with all **`v0.2.8`–`v0.2.12`** structural improvements under **`ProjectNox-org/project-nox-app`**.
+
+### 📥 Download
+
+**Recommended for all supported devices:** [**`Project-Nox-0.3.0-universal.apk`**](https://github.com/ProjectNox-org/project-nox-app/releases/download/v0.3.0/Project-Nox-0.3.0-universal.apk) *(bundles all supported ABIs in a single installer)*
+
+Per-architecture APKs are also attached alongside `SHA256SUMS.txt`:
+
+<!-- DOWNLOAD_ASSETS_TABLE -->
+
+> **Signing & Upgrade Note:** all official release APKs are signed in CI with the same production release key used by the `0.2.x` series. Always back up your library before upgrading to a BETA build.
+
+### 🚀 Version Highlights
+- **Rebranding & Official Repository Rename:** rebranded as **Project Nox App** (`ProjectNox-org/project-nox-app`), updated internal URLs (`AppUpdateChecker`, `AboutScreen`, documentation/issue links, GitHub templates, and `PRIVACY.md`), and updated the in-app release checker to support **BETA (`Pre-release`)** channels.
+- **Unified OCR & Translation Suite (Manga & Novels):**
+  - Integrated `:dbnet-native` (`libyomotsu_dbnet.so` on `arm64-v8a`) and `:ppocr-sdk` with smart offline fallbacks (`AUTO_SMART`, `ML_KIT`, `PADDLE_OCR`, `DBNET_HYBRID`) across `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86`.
+  - Overhauled the free **Google Translate** pipeline and added **MyMemory** (with optional email quota expansion), **Google ML Kit (Offline)**, **Google Gemini**, **Groq Cloud**, **DeepL**, **Azure AI Translator**, **DeepSeek**, **LibreTranslate**, and **Custom API (OpenAI / Ollama / OpenRouter)**.
+  - **Zero-Friction Defaults:** transparent opt-in consent prompt for online manga translation matching the active engine and automatic best-engine defaults for Light Novels.
+  - **PT-BR Post-Editing, Checkpointing & Adaptive Concurrency:** checkpointed resume after transient throttling, user-tunable concurrency (`TranslationConcurrencyController`) with memory/thermal guards, and refined speech-bubble / narration box centering and fitting (`SmartTranslationBlock`, `BalloonTextShaper`).
+- **Discord Rich Presence:**
+  - Komikku-inspired hierarchy putting the series title first followed by chapter/episode/page/% across **Manga**, **Anime** (with frozen pause elapsed timer), **Novels**, and **Navigation**.
+  - Non-cropped 1:1 cover framing, automatic NSFW (+18) & Incognito privacy suppression, authorized **OAuth2 PKCE** flow (no WebView token scraping or embedded Client Secret), and optional user-configured RPC companion bridge.
+- **UI Layouts, Themes & Custom Backgrounds:**
+  - 5 independent navigation styles (**Nox**, **Yōkai**, **Tadami**, **Komikku**, **Mihon**) with `GlobalProgressBanner`-aware bottom bars.
+  - Expanded theme catalog (`AppTheme`) including **Nox Obsidian Purple**, Tadami palettes, and Linux community palettes (Catppuccin, Dracula, Gruvbox, Rose Pine, Everforest, Kanagawa, Solarized).
+  - **19 background options** including animated shaders, high-resolution static art, and **custom PNG/GIF backgrounds**.
+- **Discovery Feed, Library & Consolidation (`v0.2.8`–`v0.2.12`):**
+  - **Unified Discovery Feed:** bounded-concurrency paginated feed alongside optional pinned custom sections (Latest, Popular, Saved Searches).
+  - **Library & Updates v2:** Yōkai dense grid, optional single-list view, dynamic grouping, media filter chips (`MediaFilterChips`) in History & Updates, Updates summary card, source filter, and `NOVO` badge.
+  - **Telegram Cloud & Telegram Drive:** single-client TDLib safety, SHA-256 upload deduplication, digest-scoped page cache, and **Telegram Drive** for backups/exports.
+  - **Android 11+ Storage & Privacy:** verified all-files write probe with safe fallback; **no extension repositories ship enabled by default** (`RemoveDefaultNoxExtensionStoresMigration`).
+
+### 🔄 Compatibility & Migration Fixes
+- Bumped `versionCode = 20` and `versionName = "0.3.0"`.
+- Preserved all SQLDelight migrations (`15.sqm`–`17.sqm`) and schema snapshot checks in CI.
+- Hardened `ReleaseServiceImpl` asset selection to strictly filter `.apk` files so checksum files (`SHA256SUMS.txt`) are never mistaken for an installer.
+
+## 0.2.12
+
+🇧🇷 **Português (Brasil)**
+
+### 🛠️ Correções
+- **Downloads voltaram a funcionar no Android 11+.** O app tinha perdido a permissão de acesso a todos os arquivos, então o sistema deixava criar a pasta do Nox mas recusava qualquer arquivo dentro dela. A permissão voltou (com atalho em Configurações > Dados), a verificação da pasta agora grava um arquivo de teste de verdade e, se a pasta escolhida não puder ser escrita, o app passa a usar o próprio diretório automaticamente.
+- Trocar a pasta de armazenamento no meio do uso não deixa mais o app sem raiz até reiniciar.
+- Corrigido travamento ao abrir a biblioteca quando ela carregava com muitas obras.
+- Falha de download agora registra a causa real no log em vez de só "erro inesperado".
+
+### 🔒 Privacidade
+- Os repositórios de extensões não vêm mais ativados por padrão. Extensões já instaladas continuam funcionando; qualquer índice pode ser adicionado manualmente em Navegar > Extensões.
+
+---
+
+🇺🇸 **English**
+
+### 🛠️ Fixes
+- **Downloads work again on Android 11+.** The app had lost all-files access, so the system allowed creating the Nox folder but refused every file inside it. The permission is back (with a shortcut in Settings > Data), the folder check now writes a real test file, and an unusable folder falls back to the app directory automatically.
+- Changing the storage folder while the app runs no longer leaves it without a root until restart.
+- Fixed a crash when opening the library with a large collection.
+- Download failures now log the real cause instead of only "unexpected error".
+
+### 🔒 Privacy
+- Extension repositories are no longer enabled by default. Installed extensions keep working; any index can still be added manually under Browse > Extensions.
+
+## 0.2.11
+
+🇧🇷 **Português (Brasil)**
+
+### 🛠️ Correções
+- Obras mescladas param de desaparecer: o tipo do grupo vem do registro persistido (não da fonte viva), o dedupe das Atualizações cobre mangá, anime e novel, e o refresh não sobrescreve mais o grupo com leitura antiga.
+- Backups: o tipo de mídia por obra agora é salvo e restaurado, notas locais não são mais apagadas por valores vazios, categorias são reescritas por completo, tracks usam os dados do backup e o restore não dispara ping-pong de sincronização.
+- Sync WebDAV: ETag só é gravado após um envio bem-sucedido, 404 republica o backup, 412 refaz o merge com retry, execuções simultâneas ficam serializadas e HTTP sem TLS é recusado.
+- Downloads: anime não usa mais o mesmo ID de notificação do mangá, pausar uma fila pausa todas, capítulos de novel são enfileirados de forma única e cancelados de verdade, e a publicação do arquivo é atômica (sem `.tmp` órfão).
+- Novel: plugin travado estoura timeout em vez de congelar a leitura, respostas grandes são limitadas, HTML passa por sanitização com allowlist de imagens, EPUB malformado não crasha e arquivos grandes deixam de estourar memória.
+- Telegram: páginas só são lidas dentro da própria pasta do capítulo, downloads concorrentes são cancelados corretamente e o restore da nuvem pagina com cancelamento.
+- Índices novos em `chapters(date_fetch)`, `read`, `bookmarks` e `merge_group(content_type)` para Atualizações e busca mais rápidas.
+
+### ✨ Novidades
+- Light novels agora podem ser buscadas e vinculadas em AniList, MAL, Kitsu, Shikimori e Bangumi; o tipo (mangá/novel/anime) fica gravado no track.
+- **Telegram Drive**: use o chat já configurado como armazenamento de arquivos — envie backup, liste, baixe e apague em Configurações > Telegram Drive.
+- Busca direta na aba Fontes do Browse.
+- Layout de biblioteca no estilo Yōkai (grid denso, capa 2:3, badges compactos), selecionável nas configurações.
+- Banner de progresso deixa de cobrir o fim das listas e o seletor Mangá/Anime/Novel recolhe com o scroll.
+
+---
+
+🇺🇸 **English**
+
+### 🛠️ Fixes
+- Merged entries stop disappearing: the group type comes from the persisted record (not the live source), Updates dedupe covers manga, anime and novel, and a refresh can no longer overwrite the group with a stale read.
+- Backups: the per-entry media type is now saved and restored, local notes are no longer wiped by empty values, categories are rewritten completely, tracks use the backup data, and restore no longer causes sync ping-pong.
+- WebDAV sync: the ETag is only stored after a successful upload, a 404 republishes the backup, a 412 re-merges with retry, concurrent runs are serialized, and plain HTTP is rejected.
+- Downloads: anime no longer reuses the manga notification id, pausing one queue pauses all of them, novel chapters are enqueued uniquely and cancelled for real, and file publication is atomic (no orphan `.tmp`).
+- Novels: a wedged plugin times out instead of freezing the reader, large responses are capped, HTML is sanitized with an image allowlist, malformed EPUBs no longer crash, and large archives stop exhausting memory.
+- Telegram: pages are only read inside their own chapter folder, concurrent downloads are cancelled correctly, and cloud restore pages with cancellation.
+- New indices on `chapters(date_fetch)`, `read`, `bookmarks` and `merge_group(content_type)` speed up Updates and search.
+
+### ✨ Features
+- Light novels can be searched and linked on AniList, MAL, Kitsu, Shikimori and Bangumi; the media type (manga/novel/anime) is stored on the track.
+- **Telegram Drive**: use the configured chat as file storage — upload backups, list, download and delete under Settings > Telegram Drive.
+- Direct search in the Browse Sources tab.
+- Yōkai-style library layout (dense grid, 2:3 covers, compact badges), selectable in settings.
+- The progress banner no longer covers the end of lists, and the Manga/Anime/Novel switcher collapses with the scroll.
+
+## 0.2.10
+
+🇧🇷 **Português (Brasil)**
+
+### 🛠️ Correções
+- Obras mescladas não somem mais: reparo de grupos não apaga grupo válido de 1 membro, capítulos fora do stitch são mantidos e o tipo do grupo vem do banco.
+- Busca e dedupe de obras mescladas acontecem por grupo; filtro de tracker não esconde mais o grupo inteiro.
+- Backups: restore de categorias antes das obras, poda de backups antigos só após validar e aviso de tracker desconhecido.
+- AniList usa o tipo ANIME/MANGA correto no bind/refresh.
+- Novels: download atômico em `.tmp` e fila persistente no WorkManager.
+- Downloads de mangá limpam diretórios `_tmp` órfãos.
+- Migração 15 com índices e queries SQL fora da thread de UI.
+- Importação de backup JSON além de ProtoBuf.
+
+### ✨ Novidades
+- Tipo de mídia persistido por obra (migração 16): biblioteca e downloads continuam corretos após remover uma extensão.
+- Atualizações v2: filtro por fonte, badge NOVO, marcar tudo lido, ação rápida, resumo com botão atualizar, skeleton e estado vazio com ação.
+- Solverr: teste de conexão e opt-out por fonte.
+- Biblioteca em lista única e agrupamento dinâmico.
+- APK arm64 ~61 MB (módulos PaddleOCR/DBNet removidos).
+
+---
+
+🇺🇸 **English**
+
+### 🛠️ Fixes
+- Merged series no longer disappear: repair keeps valid one-member groups, chapters outside the stitch are kept, and the group type comes from the database.
+- Search/dedupe now run per group; tracker filters no longer hide the whole group.
+- Backups: categories restore before entries, old backups are pruned only after validation, unknown trackers are reported.
+- AniList uses the correct ANIME/MANGA type on bind/refresh.
+- Novels: atomic `.tmp` downloads and a persistent WorkManager queue.
+- Manga downloads clean orphan `_tmp` directories.
+- Migration 15 adds hot-path indices and SQL flows leave the UI thread.
+- JSON backup import in addition to ProtoBuf.
+
+### ✨ Features
+- Per-entry media type persistence (migration 16): library and downloads stay correct after an extension is removed.
+- Updates v2: source filter, NEW badge, mark all read, quick action, summary with refresh, skeleton and empty-state action.
+- Solverr: connection test and per-source opt-out.
+- Single-list library and dynamic grouping.
+- arm64 APK ~61 MB (PaddleOCR/DBNet modules removed).
+
+## 0.2.9
+
+🇧🇷 **Português (Brasil)**
+
+### ✨ Novidades
+- Bypass Cloudflare via Solverr/Byparr/FlareSolverr (configurável em Avançado → Rede).
+- Tela de erros de atualização com repetição individual.
+- Abertura automática de webtoons/manhwas no leitor vertical.
+- Categorias ocultas, biblioteca em lista única e agrupamento dinâmico por fonte, autor, status ou tag.
+- Banner de progresso para atualização, sincronização e backup.
+- Sugestões de outras fontes e perfil de gosto nas recomendações.
+- Buscas salvas como chips na tela da fonte.
+- Edição de informações da obra e preenchimento do título pelo tracker.
+
+---
+
+🇺🇸 **English**
+
+### ✨ Features
+- Cloudflare bypass through Solverr/Byparr/FlareSolverr (Advanced → Network).
+- Update errors screen with per-entry retry.
+- Automatic webtoon/manhwa vertical reader.
+- Hidden library categories, single-list library and dynamic grouping by source, author, status or tag.
+- Progress banner for updates, sync and backup.
+- Cross-source suggestions and a taste profile for recommendations.
+- Saved searches as chips on the source screen.
+- Edit entry information and fill the title from a tracker.
+
+## 0.2.8
+
+🇧🇷 **Português (Brasil)**
+
+### 🛠️ Correções
+- Corrigida a falha do Telegram/TDLib que interrompia a descoberta de fontes e deixava a biblioteca vazia; a nuvem Telegram voltou a ser empacotada.
+- Corrigido o crash de chave duplicada no Feed quando duas fontes tinham o mesmo nome.
+- Grupos de obras mescladas agora são reparados automaticamente antes de montar a biblioteca.
+- Notas de versão passam a ser lidas de `CHANGELOG.md` pelo workflow de release.
+
+### ✨ Novidades
+- Feed configurável: escolha fontes, Populares, Recentes e buscas salvas, com reordenação.
+- Hub de visão geral ao abrir uma fonte, com busca, carrosséis e "Ver mais".
+- Sugestões de obras semelhantes na tela de detalhes.
+- Identidade Nox aplicada a textos, links e tags da nuvem (com leitura dos dados antigos).
+
+---
+
+🇺🇸 **English**
+
+### 🛠️ Fixes
+- Fixed the Telegram/TDLib failure that aborted source discovery and left the library empty; the Telegram cloud is bundled again.
+- Fixed the duplicate-key crash in Feed when two sources shared a display name.
+- Merged series groups are now repaired before the library snapshot is built.
+- Release notes are now read from `CHANGELOG.md` by the release workflow.
+
+### ✨ Features
+- Configurable feed: pick sources, Popular, Latest and saved searches, with reordering.
+- Source overview hub with search, carousels and "See more".
+- Related-series suggestions on the details screen.
+- Nox identity applied to copy, links and cloud tags (old cloud data stays readable).
 
 ## 0.22.4
 

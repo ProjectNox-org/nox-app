@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.novel.runtime
 import android.app.Application
 import android.content.Context
 import android.util.Base64
+import android.util.Log
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -23,6 +24,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.URI
 import java.nio.charset.Charset
 import java.util.concurrent.ConcurrentHashMap
@@ -121,7 +124,7 @@ class NovelNativeApi(
         return try {
             val parsed = buildRequest(url, optionsJson)
             client.newCall(parsed.request).execute().use { response ->
-                val bytes = response.body?.bytes() ?: ByteArray(0)
+                val bytes = readBodyCapped(response, url)
                 val charset = parsed.textEncoding?.let {
                     runCatching { Charset.forName(it) }.getOrNull()
                 } ?: response.body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
@@ -144,6 +147,7 @@ class NovelNativeApi(
                 }.toString()
             }
         } catch (e: Exception) {
+            Log.e(LOG_TAG, "fetch failed for plugin=$pluginId url=$url", e)
             buildJsonObject {
                 put("status", 0)
                 put("statusText", e.message ?: "Network error")
@@ -158,12 +162,49 @@ class NovelNativeApi(
         return try {
             val parsed = buildRequest(url, optionsJson)
             client.newCall(parsed.request).execute().use { response ->
-                val bytes = response.body?.bytes() ?: ByteArray(0)
+                val bytes = readBodyCapped(response, url)
                 Base64.encodeToString(bytes, Base64.NO_WRAP)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(LOG_TAG, "fetchBinary failed for plugin=$pluginId url=$url", e)
             ""
         }
+    }
+
+    /**
+     * Reads the response body with a hard size cap so a hostile or misconfigured
+     * endpoint cannot OOM the app by streaming an unbounded payload.
+     */
+    private fun readBodyCapped(response: okhttp3.Response, url: String): ByteArray {
+        val body = response.body ?: return ByteArray(0)
+        val declaredLength = body.contentLength()
+        if (declaredLength > MAX_RESPONSE_BYTES) {
+            throw IOException(
+                "Response body too large ($declaredLength bytes, limit=$MAX_RESPONSE_BYTES) for $url",
+            )
+        }
+        val initialSize = if (declaredLength in 1..MAX_RESPONSE_BYTES) {
+            declaredLength.toInt()
+        } else {
+            DEFAULT_BUFFER_BYTES
+        }
+        val output = ByteArrayOutputStream(initialSize)
+        body.byteStream().use { input ->
+            val chunk = ByteArray(DEFAULT_BUFFER_BYTES)
+            var total = 0L
+            while (true) {
+                val read = input.read(chunk)
+                if (read == -1) break
+                total += read
+                if (total > MAX_RESPONSE_BYTES) {
+                    throw IOException(
+                        "Response body exceeds the ${MAX_RESPONSE_BYTES / (1024 * 1024)} MiB limit for $url",
+                    )
+                }
+                output.write(chunk, 0, read)
+            }
+        }
+        return output.toByteArray()
     }
 
     override fun fetchProto(url: String, configJson: String, optionsJson: String?): String = fetch(url, optionsJson)
@@ -326,6 +367,10 @@ class NovelNativeApi(
     override fun consoleWarn(message: String) { System.err.println(message) }
 
     companion object {
+        private const val LOG_TAG = "NovelNativeApi"
+        private const val MAX_RESPONSE_BYTES = 8L * 1024L * 1024L
+        private const val DEFAULT_BUFFER_BYTES = 16 * 1024
+
         private val pluginStores = ConcurrentHashMap<String, ConcurrentHashMap<String, String>>()
         private val localStores = ConcurrentHashMap<String, ConcurrentHashMap<String, String>>()
         private val sessionStores = ConcurrentHashMap<String, ConcurrentHashMap<String, String>>()

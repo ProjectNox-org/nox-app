@@ -131,6 +131,7 @@
     <string name="action_display_mode">Display mode</string>
     <string name="action_display">Display</string>
     <string name="action_display_grid">Compact grid</string>
+    <string name="action_display_yokai_grid">Yōkai grid</string>
     <string name="action_display_comfortable_grid">Comfortable grid</string>
     <string name="action_display_list">List</string>
     <string name="action_display_cover_only_grid">Cover-only grid</string>
@@ -236,7 +237,10 @@
     <string name="pref_telegram_cloud_manager">Cloud Manga Manager</string>
     <string name="telegram_cloud_toolbar_title">Telegram Cloud</string>
     <string name="pref_telegram_cloud_manager_summary">View all manga saved in Telegram and batch download to Local Source</string>
-    <string name="label_yomotsu_profile">Nox Profile</string>
+    <string name="pref_telegram_drive">Telegram Drive</string>
+    <string name="pref_telegram_drive_summary">Guardar backups e exportações no seu chat do Telegram</string>
+    <string name="telegram_drive_upload">Enviar arquivo</string>
+    <string name="telegram_drive_empty">Nenhum arquivo no Telegram Drive. Envie um backup para começar.</string>
     <string name="telegram_cloud_syncing">Syncing with Telegram Cloud…</string>
     <string name="telegram_cloud_sync_completed">Sync completed! %1$d manga synced.</string>
     <string name="telegram_cloud_sync_error">Error syncing: %1$s</string>
@@ -427,7 +431,7 @@
 
     <string name="telegram_cloud_no_results_for">No results for \"%1$s\"</string>
     <string name="backup_saving_custom_location">Save to custom location</string>
-    <string name="backup_creating_yomotsu_folder">Creating backup in Nox folder…</string>
+    <string name="backup_creating_nox_folder">Creating backup in Nox folder…</string>
 
     <string name="label_update_available">Update available!</string>
     <string name="pref_category_tracking">Tracking</string>
@@ -795,6 +799,8 @@
       <!-- Data and storage section -->
     <string name="pref_storage_location">Storage location</string>
     <string name="pref_storage_location_info">Used for automatic backups, chapter downloads, and local source.</string>
+    <string name="pref_all_files_access">Allow access to all files</string>
+    <string name="pref_all_files_access_summary">Required to write downloads and backups into shared folders outside the app storage</string>
     <string name="pref_create_backup">Create backup</string>
     <string name="pref_create_backup_summ">Can be used to restore current library</string>
     <string name="pref_restore_backup">Restore backup</string>
@@ -2083,4 +2089,62 @@
     <string name="pref_discord_oauth_connect">Connect with OAuth2 PKCE</string>
     <string name="pref_discord_companion_url">Authorized RPC bridge endpoint (optional)</string>
     <string name="pref_discord_tutorial_title">Tutorial (?): Discord Developer Portal setup</string>
+
+    <!-- Komikku Discovery / Updates v2 / Grouping / Solverr -->
+    <string name="feed_configure">Configure feed</string>
+    <string name="feed_use_sources">Use my sources</string>
+    <string name="feed_customize_hint">Build your feed by choosing sources, popular, and saved searches.</string>
+    <string name="feed_manage_title">Manage feed</string>
+    <string name="feed_add_section">Add section</string>
+    <string name="feed_saved_search">Saved search</string>
+    <string name="feed_saved_search_hint">Search query</string>
+    <string name="feed_empty_sections">No sections configured yet.</string>
+    <string name="manga_recommendations">Sugestões para você</string>
+    <string name="manga_recommendations_empty">Nenhuma sugestão encontrada ainda.</string>
+    <string name="pref_solverr_enabled">Bypass Cloudflare externo</string>
+    <string name="pref_solverr_enabled_summary">Usa Solverr, Byparr ou FlareSolverr quando o WebView não resolve o desafio</string>
+    <string name="pref_solverr_url">URL do Solverr</string>
+    <string name="pref_solverr_url_summary">Ex.: http://192.168.1.10:8191</string>
+    <string name="pref_solverr_url_invalid">Informe uma URL http:// ou https://</string>
+    <string name="pref_solverr_timeout">Tempo máximo do solver</string>
+    <string name="pref_solverr_test">Testar conexão</string>
+    <string name="pref_solverr_test_summary">Faz uma requisição de teste ao Solverr configurado</string>
+    <string name="pref_solverr_test_ok">Solverr respondeu com sucesso</string>
+    <string name="pref_solverr_test_fail">Solverr indisponível ou URL inválida</string>
+    <string name="pref_update_errors">Erros de atualização</string>
+    <string name="pref_update_errors_summary">Obras que falharam na última atualização da biblioteca</string>
+    <string name="pref_update_errors_empty">Nenhuma falha registrada.</string>
+    <string name="pref_auto_webtoon">Abrir webtoons automaticamente</string>
+    <string name="pref_auto_webtoon_summary">Detecta manhwa/manhua/webtoon pelas tags e pelo nome da fonte</string>
+    <string name="saved_search_save">Salvar busca</string>
+    <string name="saved_search_name">Nome da busca</string>
+    <string name="pref_taste_profile">Perfil de gosto nas sugestões</string>
+    <string name="pref_taste_profile_summary">Prioriza gêneros que você lê, favorita ou marca</string>
+    <string name="pref_suggestions_from_sources">Buscar sugestões em outras fontes</string>
+    <string name="pref_suggestions_from_sources_summary">Consulta até 3 fontes habilitadas pelo título da obra</string>
+    <string name="pref_library_grouping">Agrupar biblioteca por</string>
+    <string name="pref_library_grouping_summary">Categorias dinâmicas no lugar das categorias fixas</string>
+    <string name="library_grouping_none">Categorias</string>
+    <string name="library_grouping_source">Fonte</string>
+    <string name="library_grouping_author">Autor</string>
+    <string name="library_grouping_status">Status</string>
+    <string name="library_grouping_tag">Tag</string>
+    <string name="pref_hidden_categories">Categorias ocultas</string>
+    <string name="pref_hidden_categories_summary">Abas que não aparecem na biblioteca</string>
+    <string name="pref_single_list_library">Biblioteca em lista única</string>
+    <string name="pref_single_list_library_summary">Mostra todas as obras em uma só lista (o agrupamento dinâmico tem prioridade)</string>
+    <string name="pref_group_discovery">Descoberta</string>
+    <string name="updates_summary_chapters">%1$d new chapters</string>
+    <string name="updates_summary_series">%1$d entries · %2$s</string>
+    <string name="action_edit_info">Editar informações</string>
+    <string name="action_fill_from_tracker">Preencher do tracker</string>
+    <string name="manga_title">Título</string>
+    <string name="manga_author">Autor</string>
+    <string name="manga_artist">Artista</string>
+    <string name="manga_genre">Gêneros (separados por vírgula)</string>
+    <string name="manga_description">Descrição</string>
+    <string name="manga_status">Status</string>
+    <string name="action_see_more">See more</string>
+    <string name="action_move_up">Mover para cima</string>
+    <string name="action_move_down">Mover para baixo</string>
 </resources>

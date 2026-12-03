@@ -267,7 +267,7 @@ class NoxRodada034DiscordTest {
             val responseJson = """
                 [
                   {"url":"https://cdn.example.org/cover.jpg","external_asset_path":"external/hash1/https/cdn.example.org/cover.jpg"},
-                  {"url":"https://raw.githubusercontent.com/ProjectNox-org/nox-app/main/app/src/main/res/drawable-nodpi/ic_nox_large.png","external_asset_path":"external/hash2/https/nox_logo.png"}
+                  {"url":"https://raw.githubusercontent.com/ProjectNox-org/project-nox-app/main/app/src/main/res/drawable-nodpi/ic_nox_large.png","external_asset_path":"external/hash2/https/nox_logo.png"}
                 ]
             """.trimIndent()
             val bytes = responseJson.toByteArray()

@@ -50,6 +50,11 @@ open class EntryMergeManager(
 
     suspend fun relatedIdsList(targetId: Long): List<Long> = computeRelatedIds(targetId).toList()
 
+    suspend fun groupContentType(targetId: Long): ContentType? {
+        val groupId = repository.getGroupId(contentType, targetId) ?: return null
+        return repository.getGroup(groupId)?.contentType
+    }
+
     suspend fun groupIdOf(targetId: Long): Long? =
         if (preferences.seriesMergingEnabled.get()) repository.getGroupId(contentType, targetId) else null
 

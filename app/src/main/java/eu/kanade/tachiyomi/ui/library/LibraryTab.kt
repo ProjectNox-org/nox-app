@@ -339,15 +339,14 @@ data object LibraryTab : Tab {
             }
         }
 
-        LaunchedEffect(state.selectionMode, state.dialog, isMediaSelectorVisible) {
-            HomeScreen.showBottomNav(!state.selectionMode && isMediaSelectorVisible)
+        LaunchedEffect(state.selectionMode) {
+            // Bottom nav visibility is independent from the media selector / scroll state.
+            HomeScreen.showBottomNav(!state.selectionMode)
         }
 
         DisposableEffect(Unit) {
             onDispose {
-                scope.launch {
-                    HomeScreen.showBottomNav(true)
-                }
+                HomeScreen.showBottomNav(true)
             }
         }
 
@@ -364,10 +363,14 @@ data object LibraryTab : Tab {
     }
 
     // For invoking search from other screen
-    private val queryEvent = Channel<String>()
-    suspend fun search(query: String) = queryEvent.send(query)
+    private val queryEvent = Channel<String>(Channel.UNLIMITED)
+    fun search(query: String) {
+        queryEvent.trySend(query)
+    }
 
     // For opening settings sheet in LibraryController
-    private val requestSettingsSheetEvent = Channel<Unit>()
-    private suspend fun requestOpenSettingsSheet() = requestSettingsSheetEvent.send(Unit)
+    private val requestSettingsSheetEvent = Channel<Unit>(Channel.UNLIMITED)
+    private fun requestOpenSettingsSheet() {
+        requestSettingsSheetEvent.trySend(Unit)
+    }
 }

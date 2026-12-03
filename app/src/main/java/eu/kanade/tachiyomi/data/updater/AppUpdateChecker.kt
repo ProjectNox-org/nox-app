@@ -29,7 +29,7 @@ class AppUpdateChecker {
 
 // Stable and preview builds must never query upstream release channels; updates
 // are fetched strictly from the official Project Nox repository.
-const val GITHUB_REPO = "ProjectNox-org/nox-app"
+const val GITHUB_REPO = "ProjectNox-org/project-nox-app"
 
 val RELEASE_TAG: String by lazy {
     "v${BuildConfig.VERSION_NAME}"

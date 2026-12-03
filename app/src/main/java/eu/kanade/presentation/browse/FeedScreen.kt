@@ -1,5 +1,6 @@
 package eu.kanade.presentation.browse
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,8 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,8 +34,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.domain.feed.FeedSection
+import eu.kanade.domain.feed.FeedSectionKind
 import eu.kanade.presentation.browse.components.SourceIcon
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.tachiyomi.ui.browse.feed.FeedViewModel
@@ -41,7 +48,6 @@ import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
-import tachiyomi.presentation.core.screens.LoadingScreen
 
 @Composable
 fun FeedScreen(
@@ -51,9 +57,12 @@ fun FeedScreen(
     onLoadMore: () -> Unit,
     onOpenSource: (Long) -> Unit,
     onOpenManga: (Manga) -> Unit,
+    onOpenSection: (FeedSection) -> Unit,
+    onConfigure: () -> Unit,
+    onUseEnabledSources: () -> Unit,
 ) {
     when (state) {
-        FeedViewModel.State.Loading -> LoadingScreen(Modifier.padding(contentPadding))
+        FeedViewModel.State.Loading -> FeedSkeleton(contentPadding)
         is FeedViewModel.State.Success -> {
             val duplicateNames = remember(state.rows) {
                 state.rows.groupingBy { it.sourceName }.eachCount().filterValues { it > 1 }.keys
@@ -65,28 +74,37 @@ fun FeedScreen(
                 indicatorPadding = contentPadding,
             ) {
                 if (state.rows.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(contentPadding),
-                    ) {
-                        if (state.failedSources > 0) {
-                            FeedFailureBanner(
-                                failedSources = state.failedSources,
-                                onRetry = onRefresh,
-                            )
-                        }
-                        Box(modifier = Modifier.weight(1f)) {
-                            EmptyScreen(
-                                stringRes = MR.strings.feed_empty,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        if (state.hasMore) {
-                            FeedLoadMoreFooter(
-                                state = state,
-                                onLoadMore = onLoadMore,
-                            )
+                    if (state.isConfigured && state.searchQuery.isNullOrBlank()) {
+                        FeedEmptyState(
+                            contentPadding = contentPadding,
+                            onConfigure = onConfigure,
+                            onUseEnabledSources = onUseEnabledSources,
+                            message = stringResource(MR.strings.feed_empty),
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(contentPadding),
+                        ) {
+                            if (state.failedSources > 0) {
+                                FeedFailureBanner(
+                                    failedSources = state.failedSources,
+                                    onRetry = onRefresh,
+                                )
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                EmptyScreen(
+                                    stringRes = MR.strings.feed_empty,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            if (state.hasMore) {
+                                FeedLoadMoreFooter(
+                                    state = state,
+                                    onLoadMore = onLoadMore,
+                                )
+                            }
                         }
                     }
                 } else {
@@ -109,11 +127,14 @@ fun FeedScreen(
                             } else {
                                 row.sourceName
                             }
+                            val section = row.section
                             Column {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { onOpenSource(row.sourceId) }
+                                        .clickable {
+                                            if (section != null) onOpenSection(section) else onOpenSource(row.sourceId)
+                                        }
                                         .padding(horizontal = MaterialTheme.padding.medium, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -122,22 +143,42 @@ fun FeedScreen(
                                         source = row.source,
                                         modifier = Modifier.size(28.dp),
                                     )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = headerTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (section != null) {
+                                            Text(
+                                                text = section.label(),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = headerTitle,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = stringResource(MR.strings.feed_entries, row.entries.size),
+                                        text = if (section != null) {
+                                            stringResource(MR.strings.action_see_more)
+                                        } else {
+                                            stringResource(MR.strings.feed_entries, row.entries.size)
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (section != null) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                     )
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (section != null) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -254,5 +295,82 @@ private fun FeedCard(manga: Manga, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp),
         )
+    }
+}
+
+private fun FeedSection.label(): String = when (kind) {
+    FeedSectionKind.POPULAR -> "Populares"
+    FeedSectionKind.LATEST -> "Recentes"
+    FeedSectionKind.SEARCH -> "Busca: $query"
+}
+
+@Composable
+private fun FeedEmptyState(
+    contentPadding: PaddingValues,
+    onConfigure: () -> Unit,
+    onUseEnabledSources: () -> Unit,
+    message: String? = null,
+) {
+    val resolvedMessage = message ?: stringResource(MR.strings.feed_customize_hint)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(contentPadding)
+            .padding(horizontal = 32.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Tune,
+            contentDescription = null,
+            modifier = Modifier.height(48.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = resolvedMessage,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        FilledTonalButton(onClick = onConfigure) {
+            Text(text = stringResource(MR.strings.feed_configure))
+        }
+        OutlinedButton(onClick = onUseEnabledSources) {
+            Text(text = stringResource(MR.strings.feed_use_sources))
+        }
+    }
+}
+
+@Composable
+private fun FeedSkeleton(contentPadding: PaddingValues) {
+    LazyColumn(
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium),
+    ) {
+        items(3) {
+            Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = MaterialTheme.padding.medium)
+                        .height(20.dp)
+                        .fillMaxWidth(0.4f)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = MaterialTheme.padding.medium),
+                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                ) {
+                    items(4) {
+                        Box(
+                            modifier = Modifier
+                                .width(112.dp)
+                                .height(160.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        )
+                    }
+                }
+            }
+        }
     }
 }

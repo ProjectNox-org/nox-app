@@ -8,6 +8,9 @@ class TelegramPreferences(
 ) {
     val enableTelegramCloud: Preference<Boolean> = preferenceStore.getBoolean("pref_enable_telegram_cloud", false)
     
+    // TODO(security): the bot token is stored in plain SharedPreferences. Move it to
+    // EncryptedSharedPreferences once `androidx.security:security-crypto` is available
+    // (it is not a dependency of this project yet, so no change is possible here).
     val botToken: Preference<String> = preferenceStore.getString("pref_telegram_bot_token", "")
     
     val chatId: Preference<String> = preferenceStore.getString("pref_telegram_chat_id", "")

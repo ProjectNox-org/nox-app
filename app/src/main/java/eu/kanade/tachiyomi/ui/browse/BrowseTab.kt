@@ -22,7 +22,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -61,7 +60,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -150,7 +148,6 @@ data object BrowseTab : Tab {
             feedTab(selectedMedia, isActive = state.currentPage == 3, feedViewModel = feedViewModel),
         )
 
-        val scope = rememberCoroutineScope()
         var isTopContentVisible by rememberSaveable { mutableStateOf(true) }
 
         LaunchedEffect(state.currentPage, selectedMedia) {
@@ -190,15 +187,9 @@ data object BrowseTab : Tab {
             }
         }
 
-        LaunchedEffect(isTopContentVisible) {
-            HomeScreen.showBottomNav(isTopContentVisible)
-        }
-
         DisposableEffect(Unit) {
             onDispose {
-                scope.launch {
-                    HomeScreen.showBottomNav(true)
-                }
+                HomeScreen.showBottomNav(true)
             }
         }
 

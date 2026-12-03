@@ -1,5 +1,6 @@
 package eu.kanade.domain.track.model
 
+import tachiyomi.domain.merge.model.ContentType
 import tachiyomi.domain.track.model.Track
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
@@ -28,6 +29,7 @@ fun Track.toDbTrack(): DbTrack = DbTrack.create(trackerId).also {
     it.started_reading_date = startDate
     it.finished_reading_date = finishDate
     it.private = private
+    it.media_type = mediaType.id.toInt()
 }
 
 fun DbTrack.toDomainTrack(idRequired: Boolean = true): Track? {
@@ -47,5 +49,6 @@ fun DbTrack.toDomainTrack(idRequired: Boolean = true): Track? {
         startDate = started_reading_date,
         finishDate = finished_reading_date,
         private = private,
+        mediaType = ContentType.fromId(media_type.toLong()),
     )
 }

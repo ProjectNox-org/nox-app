@@ -18,6 +18,9 @@ import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import eu.kanade.domain.library.UpdateErrorEntry
+import eu.kanade.domain.library.UpdateErrorPreferences
+import eu.kanade.tachiyomi.data.GlobalProgressBus
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.source.model.SManga
@@ -79,6 +82,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     CoroutineWorker(context, workerParams) {
 
     private val sourceManager: SourceManager = Injekt.get()
+    private val updateErrorPreferences: UpdateErrorPreferences = Injekt.get()
+    private val entryMediaTypeRepository: tachiyomi.domain.manga.repository.EntryMediaTypeRepository = Injekt.get()
     private val libraryPreferences: LibraryPreferences = Injekt.get()
     private val downloadManager: DownloadManager = Injekt.get()
     private val animeDownloadManager: eu.kanade.tachiyomi.data.animedownload.AnimeDownloadManager = Injekt.get()
@@ -119,10 +124,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
         val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
         val mediaType = inputData.getString(KEY_MEDIA_TYPE)
-        addMangaToQueue(categoryId, mediaType)
+        val mangaIds = inputData.getLongArray(KEY_MANGA_IDS)?.takeIf { it.isNotEmpty() }?.toList()
+        addMangaToQueue(categoryId, mediaType, mangaIds)
 
         return withIOContext {
             try {
+                GlobalProgressBus.start("Atualizando biblioteca")
                 updateChapterList()
                 Result.success()
             } catch (e: Exception) {
@@ -135,6 +142,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 }
             } finally {
                 notifier.cancelProgressNotification()
+                GlobalProgressBus.finish()
             }
         }
     }
@@ -157,7 +165,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      *
      * @param categoryId the ID of the category to update, or -1 if no category specified.
      */
-    private suspend fun addMangaToQueue(categoryId: Long, mediaType: String?) {
+    private suspend fun addMangaToQueue(
+        categoryId: Long,
+        mediaType: String?,
+        mangaIds: List<Long>? = null,
+    ) {
         val libraryManga = getLibraryManga.await()
 
         val listToUpdate = if (categoryId != -1L) {
@@ -172,6 +184,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 included && !excluded
             }
         }.filter { item ->
+            if (mangaIds != null) return@filter item.manga.id in mangaIds
             if (mediaType == null) return@filter true
             val source = sourceManager.get(item.manga.source)
             when (mediaType) {
@@ -244,6 +257,30 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         }
     }
 
+    private fun persistUpdateErrors(
+        successfulMangaIds: List<Long>,
+        failedUpdates: List<Pair<Manga, String?>>,
+    ) {
+        runCatching {
+            val errors = updateErrorPreferences.all()
+                .filterNot { it.mangaId in successfulMangaIds }
+                .toMutableList()
+            failedUpdates.forEach { (manga, message) ->
+                errors.removeAll { it.mangaId == manga.id }
+                errors.add(
+                    UpdateErrorEntry(
+                        mangaId = manga.id,
+                        title = manga.title,
+                        sourceName = sourceManager.getOrStub(manga.source).name,
+                        message = message.orEmpty().ifBlank { "Erro desconhecido" },
+                        timestamp = Clock.System.now().toEpochMilliseconds(),
+                    ),
+                )
+            }
+            updateErrorPreferences.replace(errors)
+        }.onFailure { logcat(LogPriority.ERROR, it) { "Failed to persist update errors" } }
+    }
+
     /**
      * Method that updates manga in [mangaToUpdate]. It's called in a background thread, so it's safe
      * to do heavy operations or network calls here.
@@ -259,6 +296,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val fetchedUpdates = CopyOnWriteArrayList<Pair<Manga, List<Chapter>>>()
         val newUpdates = mutableListOf<Pair<Manga, Array<Chapter>>>()
         val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String?>>()
+        val successfulMangaIds = CopyOnWriteArrayList<Long>()
         var hasMangaDownloads = false
         var hasAnimeDownloads = false
         val timeZone = TimeZone.currentSystemDefault()
@@ -288,6 +326,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                         val newChapters = updateManga(manga, fetchWindow)
                                             .sortedByDescending { it.sourceOrder }
 
+                                        successfulMangaIds.add(manga.id)
                                         if (newChapters.isNotEmpty()) {
                                             fetchedUpdates.add(manga to newChapters)
                                         }
@@ -311,6 +350,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 }
                 .awaitAll()
         }
+
+        persistUpdateErrors(successfulMangaIds, failedUpdates)
 
         val mergingEnabled = libraryPreferences.seriesMergingEnabled.get()
         if (mergingEnabled && fetchedUpdates.isNotEmpty()) {
@@ -399,14 +440,21 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         }
     }
 
-    private fun downloadChapters(manga: Manga, chapters: List<Chapter>) {
+    private suspend fun downloadChapters(manga: Manga, chapters: List<Chapter>) {
         // We don't want to start downloading while the library is updating, because websites
         // may don't like it and they could ban the user.
         val source = sourceManager.getOrStub(manga.source)
+        val storedType = entryMediaTypeRepository.get(manga.id)
         when {
-            source is eu.kanade.tachiyomi.source.INovelSource ->
-                eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.downloadChapters(manga, chapters)
-            source is eu.kanade.tachiyomi.animesource.AnimeSource ->
+            storedType == tachiyomi.domain.merge.model.ContentType.NOVEL ||
+                source is eu.kanade.tachiyomi.source.INovelSource ->
+                eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.downloadChapters(
+                    manga,
+                    chapters,
+                    autoStart = false,
+                )
+            storedType == tachiyomi.domain.merge.model.ContentType.ANIME ||
+                source is eu.kanade.tachiyomi.animesource.AnimeSource ->
                 animeDownloadManager.downloadChapters(manga, chapters, false)
             else ->
                 downloadManager.downloadChapters(manga, chapters, false)
@@ -448,6 +496,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             completed.load(),
             mangaToUpdate.size,
         )
+        GlobalProgressBus.progress("Atualizando biblioteca", completed.load(), mangaToUpdate.size)
 
         block()
 
@@ -460,6 +509,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             completed.load(),
             mangaToUpdate.size,
         )
+        GlobalProgressBus.progress("Atualizando biblioteca", completed.load(), mangaToUpdate.size)
     }
 
     /**
@@ -498,7 +548,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
 
         private const val ERROR_LOG_HELP_URL =
-            "https://github.com/ProjectNox-org/nox-app#readme"
+            "https://github.com/ProjectNox-org/project-nox-app#readme"
 
         private const val MANGA_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 60
 
@@ -507,6 +557,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
          */
         private const val KEY_CATEGORY = "category"
         private const val KEY_MEDIA_TYPE = "media_type"
+        private const val KEY_MANGA_IDS = "manga_ids"
 
         fun setupTask(
             context: Context,
@@ -564,6 +615,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             context: Context,
             category: Category? = null,
             mediaType: String? = null,
+            mangaIds: List<Long>? = null,
         ): Boolean {
             val wm = context.workManager
             if (wm.isRunning(TAG)) {
@@ -574,6 +626,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             val inputData = workDataOf(
                 KEY_CATEGORY to category?.id,
                 KEY_MEDIA_TYPE to mediaType,
+                KEY_MANGA_IDS to (mangaIds?.toLongArray() ?: LongArray(0)),
             )
             val request = OneTimeWorkRequestBuilder<LibraryUpdateJob>()
                 .addTag(TAG)

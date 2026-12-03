@@ -29,10 +29,6 @@
 -keep class com.google.android.gms.internal.mlkit_vision_text_common.** { *; }
 -keep class com.google.android.gms.internal.mlkit_vision_text_bundled_common.** { *; }
 
-# PaddleOCR uses ONNX Runtime and SDK classes through its inference pipeline.
--keep class com.paddle.ocr.** { *; }
--keep class ai.onnxruntime.** { *; }
-
 # From extensions-lib
 -keep,allowoptimization class eu.kanade.tachiyomi.network.interceptor.RateLimitInterceptorKt { public protected *; }
 -keep,allowoptimization class eu.kanade.tachiyomi.network.interceptor.SpecificHostRateLimitInterceptorKt { public protected *; }
@@ -115,9 +111,6 @@
     public <init>();
     public void destroy();
 }
-
-# Detector JNI symbols are called only from the disposable :dbnet process.
--keep class eu.kanade.translation.detection.DbnetNativeBackend { *; }
 
 # TDLib JNI callbacks
 -keep class org.drinkless.tdlib.** { *; }

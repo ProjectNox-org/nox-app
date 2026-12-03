@@ -134,7 +134,7 @@ fun BrowseSourceContent(
                 onMangaLongClick = onMangaLongClick,
             )
         }
-        LibraryDisplayMode.CompactGrid, LibraryDisplayMode.CoverOnlyGrid -> {
+        LibraryDisplayMode.CompactGrid, LibraryDisplayMode.CoverOnlyGrid, LibraryDisplayMode.YokaiGrid -> {
             BrowseSourceCompactGrid(
                 mangaList = mangaList,
                 columns = columns,

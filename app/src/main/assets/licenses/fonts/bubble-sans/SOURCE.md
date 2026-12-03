@@ -14,4 +14,4 @@
 - `fc-query --format '%{copyright}'` returned an empty field. The embedded name table copyright is `Copyright 2025 The Bubble Sans Project Authors (https://github.com/abayemes/bubblesans)`.
 - License: SIL Open Font License 1.1, copied unchanged from the official archive.
 
-The implementation plan originally anticipated a TTF. The official creator archive contains only the Regular OTF, so Yomotsu preserves that OTF rather than converting it or giving it a misleading `.ttf` extension.
+The implementation plan originally anticipated a TTF. The official creator archive contains only the Regular OTF, so Nox preserves that OTF rather than converting it or giving it a misleading `.ttf` extension.

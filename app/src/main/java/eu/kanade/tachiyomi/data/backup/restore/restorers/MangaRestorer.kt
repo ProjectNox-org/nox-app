@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.data.Database
@@ -95,16 +96,28 @@ class MangaRestorer(
     }
 
     private fun Manga.copyFrom(newer: Manga): Manga {
+        // Only take a backup value when it actually carries information: empty/null defaults are
+        // missing data, not a request to erase what is stored locally (notes/memo especially).
         return this.copy(
             favorite = this.favorite || newer.favorite,
-            author = newer.author,
-            artist = newer.artist,
-            description = newer.description,
-            genre = newer.genre,
-            thumbnailUrl = newer.thumbnailUrl,
-            status = newer.status,
+            author = if (!newer.author.isNullOrBlank()) newer.author else this.author,
+            artist = if (!newer.artist.isNullOrBlank()) newer.artist else this.artist,
+            description = if (!newer.description.isNullOrBlank()) newer.description else this.description,
+            genre = if (!newer.genre.isNullOrEmpty()) newer.genre else this.genre,
+            thumbnailUrl = if (!newer.thumbnailUrl.isNullOrBlank()) newer.thumbnailUrl else this.thumbnailUrl,
+            status = if (newer.status != 0L) newer.status else this.status,
             initialized = this.initialized || newer.initialized,
-            version = newer.version,
+            version = maxOf(this.version, newer.version),
+            notes = if (newer.notes.isNotBlank()) newer.notes else this.notes,
+            memo = if (newer.memo.isNotEmpty()) newer.memo else this.memo,
+            viewerFlags = if (newer.viewerFlags != 0L) newer.viewerFlags else this.viewerFlags,
+            chapterFlags = if (newer.chapterFlags != 0L) newer.chapterFlags else this.chapterFlags,
+            dateAdded = if (newer.dateAdded != 0L) newer.dateAdded else this.dateAdded,
+            updateStrategy = if (newer.updateStrategy != UpdateStrategy.ALWAYS_UPDATE) {
+                newer.updateStrategy
+            } else {
+                this.updateStrategy
+            },
         )
     }
 
@@ -230,7 +243,9 @@ class MangaRestorer(
                     dateUpload = null,
                     chapterId = chapter.id,
                     version = chapter.version,
-                    isSyncing = 0,
+                    // Keep the sync flag set while restoring; the caller resets it afterwards so the
+                    // version/last-modified triggers do not fire for restored state.
+                    isSyncing = 1,
                     memo = chapter.memo.let(MemoColumnAdapter::encode),
                 )
             }
@@ -312,12 +327,12 @@ class MangaRestorer(
             }
         }
 
-        if (mangaCategoriesToUpdate.isNotEmpty()) {
-            database.transaction {
-                database.mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
-                mangaCategoriesToUpdate.forEach { (mangaId, categoryId) ->
-                    database.mangas_categoriesQueries.insert(mangaId, categoryId)
-                }
+        // Always reset the local links first: a backup with only unresolvable categories must not
+        // keep stale memberships, and the resolved set is the source of truth.
+        database.transaction {
+            database.mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
+            mangaCategoriesToUpdate.forEach { (mangaId, categoryId) ->
+                database.mangas_categoriesQueries.insert(mangaId, categoryId)
             }
         }
     }
@@ -383,11 +398,19 @@ class MangaRestorer(
                     return@mapNotNull null
                 }
 
-                // Update to an existing track
+                // Update to an existing track. Track has no per-field timestamps, so a backup value
+                // only wins when it is set (non-default) and never regresses local progress.
                 dbTrack.copy(
                     remoteId = track.remoteId,
                     libraryId = track.libraryId,
                     lastChapterRead = max(dbTrack.lastChapterRead, track.lastChapterRead),
+                    totalChapters = if (track.totalChapters != 0L) track.totalChapters else dbTrack.totalChapters,
+                    status = if (track.status != 0L) track.status else dbTrack.status,
+                    score = if (track.score != 0.0) track.score else dbTrack.score,
+                    startDate = if (track.startDate != 0L) track.startDate else dbTrack.startDate,
+                    finishDate = if (track.finishDate != 0L) track.finishDate else dbTrack.finishDate,
+                    title = track.title.ifBlank { dbTrack.title },
+                    remoteUrl = track.remoteUrl.ifBlank { dbTrack.remoteUrl },
                 )
             }
             .partition { it.id > 0 }
@@ -413,6 +436,7 @@ class MangaRestorer(
                     track.startDate,
                     track.finishDate,
                     track.private,
+                    track.mediaType.id,
                     track.id,
                 )
             }

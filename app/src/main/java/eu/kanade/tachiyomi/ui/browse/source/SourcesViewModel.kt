@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import logcat.LogPriority
@@ -22,6 +23,7 @@ import tachiyomi.domain.source.model.Source
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.TreeMap
+import kotlin.time.Duration.Companion.seconds
 
 class SourcesViewModel(
     private val getEnabledSources: GetEnabledSources = Injekt.get(),
@@ -37,7 +39,7 @@ class SourcesViewModel(
     },
 ) {
 
-    private val _events = Channel<Event>(Int.MAX_VALUE)
+    private val _events = Channel<Event>(Channel.UNLIMITED)
     val events = _events.receiveAsFlow()
     private val searchQueryFlow = MutableStateFlow<String?>(null)
 
@@ -49,7 +51,7 @@ class SourcesViewModel(
                         logcat(LogPriority.ERROR, it)
                         _events.send(Event.FailedFetchingSources)
                     },
-                searchQueryFlow,
+                searchQueryFlow.debounce(0.2.seconds),
             ) { sources, query -> sources to query }
                 .collectLatest { (sources, query) ->
                     collectLatestSources(sources, query)

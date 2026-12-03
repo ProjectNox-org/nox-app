@@ -9,6 +9,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -59,6 +61,7 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.AppBackgroundStyle
 import eu.kanade.domain.ui.model.AppLayoutStyle
+import eu.kanade.presentation.components.GlobalProgressBanner
 import eu.kanade.presentation.layout.LocalAppLayoutStyle
 import eu.kanade.presentation.layout.LocalOpenYokaiOverflow
 import eu.kanade.presentation.more.YokaiOverflowDialog
@@ -74,6 +77,7 @@ import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
+import eu.kanade.tachiyomi.data.GlobalProgressBus
 import eu.kanade.tachiyomi.ui.more.MoreTab
 import eu.kanade.tachiyomi.ui.recents.RecentsTab
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
@@ -98,9 +102,9 @@ import uy.kohesive.injekt.api.get
 
 object HomeScreen : Screen() {
 
-    private val librarySearchEvent = Channel<String>()
-    private val openTabEvent = Channel<Tab>()
-    private val showBottomNavEvent = Channel<Boolean>()
+    private val librarySearchEvent = Channel<String>(Channel.UNLIMITED)
+    private val openTabEvent = Channel<Tab>(Channel.UNLIMITED)
+    private val showBottomNavEvent = Channel<Boolean>(Channel.UNLIMITED)
 
     @Suppress("ConstPropertyName")
     private const val TabFadeDuration = 200
@@ -192,6 +196,19 @@ object HomeScreen : Screen() {
                             }
                         },
                         bottomBar = {
+                            val globalProgress by GlobalProgressBus.state.collectAsState()
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                globalProgress?.let { progress ->
+                                    Box(
+                                        modifier = if (isTabletUi()) {
+                                            Modifier.windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ) {
+                                        GlobalProgressBanner(state = progress)
+                                    }
+                                }
                             if (!isTabletUi()) {
                                 val bottomNavVisible by produceState(initialValue = true) {
                                     showBottomNavEvent.receiveAsFlow().collectLatest { value = it }
@@ -201,10 +218,11 @@ object HomeScreen : Screen() {
                                     enter = expandVertically(),
                                     exit = shrinkVertically(),
                                 ) {
-                                    HomeBottomBar(
-                                        layoutStyle = layoutStyle,
-                                        tabs = activeTabs,
-                                    )
+                                        HomeBottomBar(
+                                            layoutStyle = layoutStyle,
+                                            tabs = activeTabs,
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -550,16 +568,16 @@ object HomeScreen : Screen() {
         }
     }
 
-    suspend fun search(query: String) {
-        librarySearchEvent.send(query)
+    fun search(query: String) {
+        librarySearchEvent.trySend(query)
     }
 
-    suspend fun openTab(tab: Tab) {
-        openTabEvent.send(tab)
+    fun openTab(tab: Tab) {
+        openTabEvent.trySend(tab)
     }
 
-    suspend fun showBottomNav(show: Boolean) {
-        showBottomNavEvent.send(show)
+    fun showBottomNav(show: Boolean) {
+        showBottomNavEvent.trySend(show)
     }
 
     sealed interface Tab {

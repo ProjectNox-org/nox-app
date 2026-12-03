@@ -128,7 +128,7 @@ class NovelTranslationJob(
                     )
                     if (translated.isNotBlank()) {
                         if (novelSource != null) {
-                            NovelDownloadManager.saveToYomotsuFolder(
+                            NovelDownloadManager.saveToNoxFolder(
                                 source = novelSource,
                                 manga = manga,
                                 chapter = chapter,

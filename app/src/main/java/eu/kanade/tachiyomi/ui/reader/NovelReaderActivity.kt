@@ -104,6 +104,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -134,6 +136,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.safety.Safelist
 import java.net.URI
 import java.util.Date
 import kotlin.math.roundToInt
@@ -187,6 +191,57 @@ class NovelReaderActivity : ComponentActivity() {
                 "small|big|dl|dt|dd)\\b[^>]*>",
         )
 
+        /** Markup kept when converting untrusted chapter HTML to reader text. */
+        private val NOVEL_ALLOWED_MARKUP: Safelist = Safelist.none().apply {
+            addTags(
+                "p", "div", "br", "hr", "span", "b", "strong", "i", "em", "u", "s", "strike", "del",
+                "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "code",
+                "table", "thead", "tbody", "tr", "td", "th", "section", "article", "figure",
+                "figcaption", "ruby", "rt", "rp", "sup", "sub", "small", "big", "center", "dl", "dt", "dd",
+            )
+        }
+
+        private val NOVEL_BLOCK_TAGS = setOf(
+            "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "tr", "section",
+            "article", "pre", "figure", "figcaption", "table", "ul", "ol",
+        )
+
+        /** Well-known image CDNs that chapter content legitimately references. */
+        private val NOVEL_ALLOWED_IMAGE_HOSTS = setOf(
+            "i.imgur.com",
+            "imgur.com",
+            "pbs.twimg.com",
+            "cdn.discordapp.com",
+            "media.discordapp.net",
+            "images-na.ssl-images-amazon.com",
+            "m.media-amazon.com",
+            "i.pinimg.com",
+            "cdn.myanimelist.net",
+            "s4.anilist.co",
+        )
+
+        private val NOVEL_ALLOWED_IMAGE_HOST_SUFFIXES = listOf(
+            ".imgur.com",
+            ".googleusercontent.com",
+            ".cloudflare.com",
+            ".cloudfront.net",
+            ".akamaized.net",
+            ".wp.com",
+            ".discordapp.com",
+            ".discordapp.net",
+        )
+
+        private val ALLOWED_INLINE_IMAGE_MIME_TYPES = setOf(
+            "image/png",
+            "image/jpeg",
+            "image/jpg",
+            "image/gif",
+            "image/webp",
+            "image/avif",
+        )
+
+        private const val MAX_INLINE_IMAGE_BYTES = 512L * 1024L
+
         fun newIntent(context: Context, mangaId: Long, chapterId: Long): Intent {
             return Intent(context, NovelReaderActivity::class.java).apply {
                 putExtra("manga_id", mangaId)
@@ -206,6 +261,27 @@ class NovelReaderActivity : ComponentActivity() {
         }
     }
 
+    /** Snapshot of a chapter's persisted progress so failed DB writes can be rolled back. */
+    private data class ChapterRollback(
+        val chapterId: Long,
+        val chapter: Chapter,
+        val savedPosition: String?,
+    )
+
+    private fun restoreSavedPosition(
+        prefs: android.content.SharedPreferences,
+        rollback: ChapterRollback,
+    ) {
+        val editor = prefs.edit()
+        val key = "pos_${rollback.chapterId}"
+        if (rollback.savedPosition != null) {
+            editor.putString(key, rollback.savedPosition)
+        } else {
+            editor.remove(key)
+        }
+        editor.apply()
+    }
+
     class ChapterItemState(
         chapter: Chapter,
         originalText: String? = null,
@@ -213,8 +289,7 @@ class NovelReaderActivity : ComponentActivity() {
         isLoading: Boolean = true,
         isTranslating: Boolean = false,
         error: String? = null,
-    ) {
-        var chapter by mutableStateOf(chapter)
+    ) {        var chapter by mutableStateOf(chapter)
         var originalText by mutableStateOf(originalText)
         var translatedText by mutableStateOf(translatedText)
         var originalBlocks by mutableStateOf<List<String>>(emptyList())
@@ -280,60 +355,31 @@ class NovelReaderActivity : ComponentActivity() {
 
     private fun formatNovelText(raw: String, baseUrl: String? = null): String {
         if (raw.isBlank()) return ""
-        val withoutBreaks = if (NOVEL_HTML_TAG_REGEX.containsMatchIn(raw)) {
-            val withImageTokens = runCatching {
-                val doc = if (baseUrl != null) Jsoup.parse(raw, baseUrl) else Jsoup.parse(raw)
-                doc.outputSettings().prettyPrint(false)
-                doc.select(
-                    "script, style, noscript, iframe, nav, header, footer, svg, canvas, " +
-                        "form, button, input, select, textarea, aside, .ads, .ad, .advertisement, " +
-                        "[style*='display:none'], [style*='display: none'], [hidden]",
-                ).remove()
-                doc.select("img").forEach { img ->
-                    val rawSrc = img.attr("abs:src").ifBlank {
-                        img.attr("src").ifBlank {
-                            img.attr("data-src").ifBlank { img.attr("data-original") }
-                        }
-                    }.trim()
-                    if (rawSrc.isNotBlank()) {
-                        val resolved = if (baseUrl != null && !rawSrc.startsWith("http", ignoreCase = true) && !rawSrc.startsWith("data:image/", ignoreCase = true)) {
-                            runCatching { URI(baseUrl).resolve(rawSrc).toString() }.getOrDefault(rawSrc)
-                        } else {
-                            rawSrc
-                        }
-                        val isAllowedScheme = resolved.startsWith("http://", ignoreCase = true) ||
-                            resolved.startsWith("https://", ignoreCase = true) ||
-                            resolved.startsWith("data:image/", ignoreCase = true)
-                        if (isAllowedScheme) {
-                            img.before("\n\n[[IMG:$resolved]]\n\n")
-                        }
-                    }
-                    img.remove()
-                }
-                doc.body().html()
-            }.getOrDefault(raw)
-
-            withImageTokens
-                .replace(Regex("(?i)<br\\s*/?>"), "\n")
-                .replace(Regex("(?i)</(p|div|h[1-6]|li|blockquote|tr|section|article|pre|figure|figcaption)>"), "\n\n")
-                .replace(Regex("(?i)<hr\\s*/?>"), "\n\n* * *\n\n")
-                .replace(Regex("(?i)<(p|div)[^>]*>"), "")
-                .replace(Regex("<[^>]+>"), "")
+        val isHtml = NOVEL_HTML_TAG_REGEX.containsMatchIn(raw)
+        val withoutBreaks = if (isHtml) {
+            runCatching { htmlToPlainText(raw, baseUrl) }.getOrElse { error ->
+                logcat(LogPriority.WARN, error) { "Failed to sanitize chapter HTML; falling back to plain text" }
+                Parser.unescapeEntities(raw, false)
+            }
         } else {
             raw
         }
 
-        val unescaped = runCatching {
-            Parser.unescapeEntities(withoutBreaks, false)
-        }.getOrElse {
+        val unescaped = if (isHtml) {
             withoutBreaks
-                .replace("&quot;", "\"")
-                .replace("&#39;", "'")
-                .replace("&apos;", "'")
-                .replace("&nbsp;", " ")
-                .replace("&amp;", "&")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
+        } else {
+            runCatching {
+                Parser.unescapeEntities(withoutBreaks, false)
+            }.getOrElse {
+                withoutBreaks
+                    .replace("&quot;", "\"")
+                    .replace("&#39;", "'")
+                    .replace("&apos;", "'")
+                    .replace("&nbsp;", " ")
+                    .replace("&amp;", "&")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+            }
         }
 
         return unescaped
@@ -346,6 +392,120 @@ class NovelReaderActivity : ComponentActivity() {
             .joinToString("\n\n")
             .trim()
     }
+
+    /**
+     * Converts untrusted chapter HTML into plain text plus `[[IMG:...]]` tokens.
+     *
+     * Text is extracted from the parsed tree (never by regex-stripping tags) so literal
+     * `<...>` in prose survives, and only surviving inline/block markup is walked. Image
+     * URLs are restricted to an allowlist of hosts/schemes so untrusted markup cannot
+     * turn arbitrary URLs into page fetches.
+     */
+    private fun htmlToPlainText(raw: String, baseUrl: String?): String {
+        val doc = if (baseUrl != null) Jsoup.parse(raw, baseUrl) else Jsoup.parse(raw)
+        doc.outputSettings().prettyPrint(false)
+        doc.select(
+            "script, style, noscript, iframe, nav, header, footer, svg, canvas, " +
+                "form, button, input, select, textarea, aside, .ads, .ad, .advertisement, " +
+                "[style*='display:none'], [style*='display: none'], [hidden]",
+        ).remove()
+
+        doc.select("img").forEach { img ->
+            val rawSrc = img.attr("abs:src").ifBlank {
+                img.attr("src").ifBlank {
+                    img.attr("data-src").ifBlank { img.attr("data-original") }
+                }
+            }.trim()
+            val safeSrc = resolveAllowedImageUrl(rawSrc, baseUrl, img.baseUri())
+            if (safeSrc != null) {
+                img.before(org.jsoup.nodes.TextNode("\n\n[[IMG:$safeSrc]]\n\n"))
+            }
+            img.remove()
+        }
+
+        val cleaned = Jsoup.clean(
+            doc.body().html(),
+            doc.baseUri(),
+            NOVEL_ALLOWED_MARKUP,
+            doc.outputSettings().clone().prettyPrint(false),
+        )
+        return extractTextFromSanitizedHtml(Jsoup.parse(cleaned))
+    }
+
+    /**
+     * Walks a sanitized document and emits block-aware plain text. Inline markup keeps
+     * its text; block boundaries become blank lines so the reader can split paragraphs.
+     */
+    private fun extractTextFromSanitizedHtml(document: Document): String {
+        val builder = StringBuilder()
+        fun visit(node: org.jsoup.nodes.Node) {
+            when (node) {
+                is org.jsoup.nodes.TextNode -> builder.append(node.wholeText)
+                is org.jsoup.nodes.Element -> {
+                    val tag = node.normalName()
+                    when {
+                        tag == "br" -> builder.append('\n')
+                        tag == "hr" -> builder.append("\n\n* * *\n\n")
+                        tag in NOVEL_BLOCK_TAGS -> {
+                            if (builder.isNotEmpty()) builder.append("\n\n")
+                            node.childNodes().forEach(::visit)
+                            if (builder.isNotEmpty()) builder.append("\n\n")
+                        }
+                        else -> node.childNodes().forEach(::visit)
+                    }
+                }
+                else -> node.childNodes().forEach(::visit)
+            }
+        }
+        document.body()?.let(::visit)
+        return builder.toString()
+    }
+
+    /**
+     * Returns the image URL only when it is safe to hand to the image loader, otherwise null.
+     */
+    private fun resolveAllowedImageUrl(rawSrc: String, baseUrl: String?, documentBase: String?): String? {
+        if (rawSrc.isBlank()) return null
+        val absolute = when {
+            rawSrc.startsWith("data:", ignoreCase = true) -> rawSrc
+            rawSrc.startsWith("http://", ignoreCase = true) ||
+                rawSrc.startsWith("https://", ignoreCase = true) -> rawSrc
+            else -> {
+                val base = documentBase?.takeIf { it.isNotBlank() } ?: baseUrl ?: return null
+                runCatching { URI(base).resolve(rawSrc).toString() }.getOrNull() ?: return null
+            }
+        }
+        if (absolute.startsWith("data:", ignoreCase = true)) {
+            return absolute.takeIf(::isAllowedInlineImage)
+        }
+        val uri = runCatching { URI(absolute) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = uri.host?.lowercase() ?: return null
+        if (host.isBlank()) return null
+        return absolute.takeIf { isAllowedImageHost(host, baseUrl) }
+    }
+
+    private fun isAllowedInlineImage(url: String): Boolean {
+        val header = url.substringAfter("data:", "").substringBefore(',')
+        val mime = header.substringBefore(';').lowercase()
+        if (mime !in ALLOWED_INLINE_IMAGE_MIME_TYPES) return false
+        if (!header.contains("base64", ignoreCase = true)) return false
+        val payloadLength = url.length - url.indexOf(',') - 1
+        // 4 base64 chars encode 3 bytes; cap the decoded size to keep memory bounded.
+        val decodedBytes = payloadLength.toLong() * 3L / 4L
+        return decodedBytes in 1..MAX_INLINE_IMAGE_BYTES
+    }
+
+    private fun isAllowedImageHost(host: String, baseUrl: String?): Boolean {
+        if (host in NOVEL_ALLOWED_IMAGE_HOSTS) return true
+        if (NOVEL_ALLOWED_IMAGE_HOST_SUFFIXES.any { host.endsWith(it) }) return true
+        // Same-site images (and subdomains) are always allowed.
+        val baseHost = baseUrl?.let { runCatching { URI(it).host }.getOrNull() }?.lowercase() ?: return false
+        if (baseHost.isBlank()) return false
+        return host == baseHost || host.endsWith(".$baseHost") || baseHost.endsWith(".$host")
+    }
+
 
     private fun stripImageTokensForTts(text: String): String {
         return text
@@ -1210,7 +1370,15 @@ class NovelReaderActivity : ComponentActivity() {
                         }
                     }.distinctBy { it.chapter.id }
 
-                    // Optimistically flip in-memory read flag before IO suspension so rapid scroll ticks never double-fire trackers
+                    // Optimistically flip in-memory read flag before IO suspension so rapid scroll ticks never double-fire trackers.
+                    // Keep the previous state so a failed DB write can roll back flag and saved position together.
+                    val finishedRollbacks = newlyFinishedItems.map { finished ->
+                        ChapterRollback(
+                            chapterId = finished.chapter.id,
+                            chapter = finished.chapter,
+                            savedPosition = prefs.getString("pos_${finished.chapter.id}", null),
+                        )
+                    }
                     newlyFinishedItems.forEach { finished ->
                         finished.chapter = finished.chapter.copy(read = true, lastPageRead = 0L)
                         prefs.edit().remove("pos_${finished.chapter.id}").apply()
@@ -1263,6 +1431,12 @@ class NovelReaderActivity : ComponentActivity() {
                         else -> 0f to 0L
                     }
 
+                    val currentRollback = ChapterRollback(
+                        chapterId = currentItem.chapter.id,
+                        chapter = currentItem.chapter,
+                        savedPosition = prefs.getString("pos_${currentItem.chapter.id}", null),
+                    )
+
                     if (!currentItem.chapter.read && newlyFinishedItems.none { it.chapter.id == currentItem.chapter.id }) {
                         currentItem.chapter = currentItem.chapter.copy(lastPageRead = progressPercent)
                         val prefKey = if (externalEpubUri != null) {
@@ -1284,6 +1458,7 @@ class NovelReaderActivity : ComponentActivity() {
 
                     withContext(Dispatchers.IO) {
                         newlyFinishedItems.forEach { finished ->
+                            runCatching {
                             val finishedChapter = finished.chapter
                             if (finishedChapter.id <= 0L) return@forEach
                             updateChapter.await(
@@ -1311,7 +1486,11 @@ class NovelReaderActivity : ComponentActivity() {
                                 listOf(mangaId)
                             }
                             targetTrackIds.forEach { targetId ->
-                                trackChapter.await(appContext, targetId, finishedChapter.chapterNumber.toDouble())
+                                runCatching {
+                                    trackChapter.await(appContext, targetId, finishedChapter.chapterNumber.toDouble())
+                                }.onFailure { error ->
+                                    logcat(LogPriority.WARN, error) { "Failed to sync novel progress" }
+                                }
                             }
 
                             val removeSlots = downloadPreferences.removeAfterReadSlots.get()
@@ -1325,6 +1504,16 @@ class NovelReaderActivity : ComponentActivity() {
                                     NovelDownloadManager.deleteChapter(chapterToDelete.mangaId, chapterToDelete.id)
                                 }
                             }
+                            }.onFailure { error ->
+                                logcat(LogPriority.ERROR, error) { "Failed to persist novel progress" }
+                                val rollback = finishedRollbacks.firstOrNull { it.chapterId == finished.chapter.id }
+                                if (rollback != null) {
+                                    finished.chapter = rollback.chapter
+                                    restoreSavedPosition(prefs, rollback)
+                                } else {
+                                    finished.chapter = finished.chapter.copy(read = false)
+                                }
+                            }
                         }
 
                         if (newlyFinishedItems.isNotEmpty()) {
@@ -1332,16 +1521,27 @@ class NovelReaderActivity : ComponentActivity() {
 
                         if (currentItem.chapter.id > 0L) {
                             if (newlyFinishedItems.none { it.chapter.id == currentItem.chapter.id }) {
-                                updateChapter.await(
-                                    ChapterUpdate(
-                                        id = currentItem.chapter.id,
-                                        read = currentItem.chapter.read,
-                                        lastPageRead = progressPercent,
-                                    ),
-                                )
+                                runCatching {
+                                    updateChapter.await(
+                                        ChapterUpdate(
+                                            id = currentItem.chapter.id,
+                                            read = currentItem.chapter.read,
+                                            lastPageRead = progressPercent,
+                                        ),
+                                    )
+                                }.onFailure { error ->
+                                    logcat(LogPriority.ERROR, error) { "Failed to persist chapter position" }
+                                    currentItem.chapter = currentRollback.chapter
+                                    restoreSavedPosition(prefs, currentRollback)
+                                }
                             }
 
-                            upsertHistory.await(HistoryUpdate(currentItem.chapter.id, Date(), elapsedDeltaMs))
+                            // Never let a history write failure cancel the scroll-tracking effect.
+                            runCatching {
+                                upsertHistory.await(HistoryUpdate(currentItem.chapter.id, Date(), elapsedDeltaMs))
+                            }.onFailure { error ->
+                                logcat(LogPriority.ERROR, error) { "Failed to persist reading history" }
+                            }
                         }
 
                         val downloadAheadAmount = downloadPreferences.autoDownloadWhileReading.get()

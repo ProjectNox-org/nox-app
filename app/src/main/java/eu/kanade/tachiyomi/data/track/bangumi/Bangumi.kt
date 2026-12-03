@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.bangumi.dto.BGMOAuth
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import kotlinx.serialization.json.Json
+import tachiyomi.domain.merge.model.ContentType
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.injectLazy
@@ -70,11 +71,11 @@ class Bangumi(id: Long) : BaseTracker(id, "Bangumi") {
     }
 
     override suspend fun search(query: String): List<TrackSearch> {
-        return search(query, isAnime = false)
+        return search(query, ContentType.MANGA)
     }
 
-    override suspend fun search(query: String, isAnime: Boolean): List<TrackSearch> {
-        return api.search(query, isAnime)
+    override suspend fun search(query: String, mediaType: ContentType): List<TrackSearch> {
+        return api.search(query, mediaType)
     }
 
     override suspend fun refresh(track: Track): Track {

@@ -1,5 +1,6 @@
 package tachiyomi.domain.track.model
 
+import tachiyomi.domain.merge.model.ContentType
 import java.io.Serializable
 
 data class Track(
@@ -17,4 +18,6 @@ data class Track(
     val startDate: Long,
     val finishDate: Long,
     val private: Boolean,
+    /** Media type of the tracked entry: manga, novel or anime. */
+    val mediaType: ContentType = ContentType.MANGA,
 ) : Serializable

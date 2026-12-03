@@ -68,7 +68,7 @@ fun LibraryPager(
         }
 
         val displayMode by getDisplayMode(page)
-        val columns by if (displayMode != LibraryDisplayMode.List) {
+        val columns by if (displayMode != LibraryDisplayMode.List && displayMode != LibraryDisplayMode.YokaiGrid) {
             val configuration = LocalConfiguration.current
             val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -115,6 +115,18 @@ fun LibraryPager(
                 LibraryComfortableGrid(
                     items = items,
                     columns = columns,
+                    contentPadding = contentPadding,
+                    selection = selection,
+                    onClick = onClickManga,
+                    onLongClick = onLongClickManga,
+                    onClickContinueReading = onClickContinueReading,
+                    searchQuery = searchQuery,
+                    onGlobalSearchClicked = onGlobalSearchClicked,
+                )
+            }
+            LibraryDisplayMode.YokaiGrid -> {
+                LibraryYokaiGrid(
+                    items = items,
                     contentPadding = contentPadding,
                     selection = selection,
                     onClick = onClickManga,

@@ -12,6 +12,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.download.DownloadPauseState
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.NetworkState
 import eu.kanade.tachiyomi.util.system.activeNetworkState
@@ -43,7 +44,7 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
             setSmallIcon(android.R.drawable.stat_sys_download)
         }.build()
         return ForegroundInfo(
-            Notifications.ID_DOWNLOAD_CHAPTER_PROGRESS,
+            Notifications.ID_DOWNLOAD_EPISODE_PROGRESS,
             notification,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -79,7 +80,13 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
             try {
                 while (active) {
                     kotlinx.coroutines.delay(1_000L)
-                    active = !isStopped && downloadManager.isRunning && networkCheck
+                    if (DownloadPauseState.isPaused(applicationContext)) {
+                        // The pause state is shared by every queue: stop this one cleanly as well.
+                        if (downloadManager.isRunning) downloadManager.pauseDownloads()
+                        active = false
+                    } else {
+                        active = !isStopped && downloadManager.isRunning && networkCheck
+                    }
                 }
             } finally {
                 networkJob.cancel()

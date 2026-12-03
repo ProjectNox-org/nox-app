@@ -77,7 +77,7 @@ object SettingsTrackingScreen : SearchableSettings {
     override fun RowScope.AppBarAction() {
         val uriHandler = LocalUriHandler.current
         IconButton(onClick = {
-            uriHandler.openUri("https://github.com/ProjectNox-org/nox-app#readme")
+            uriHandler.openUri("https://github.com/ProjectNox-org/project-nox-app#readme")
         }) {
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.HelpOutline,

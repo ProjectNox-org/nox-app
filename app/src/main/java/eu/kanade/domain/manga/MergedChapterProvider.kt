@@ -56,14 +56,20 @@ class MergedChapterProvider(
     }
 
     suspend fun stitchOf(anchorId: Long): List<ChapterUnit> {
-        val manga = getMangaWithChapters.awaitManga(anchorId)
-        val source = sourceManager.get(manga.source)
-        val contentType = when {
-            source is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
-            source is eu.kanade.tachiyomi.novelsource.NovelSource || source is eu.kanade.tachiyomi.source.INovelSource -> ContentType.NOVEL
-            else -> ContentType.MANGA
+        val groupId = mergeManager.groupIdOf(anchorId) ?: return emptyList()
+        // The group's persisted content type is authoritative; inferring it from the live source
+        // breaks when the extension is uninstalled or offline.
+        val contentType = mergeManager.groupContentType(anchorId) ?: run {
+            val manga = getMangaWithChapters.awaitManga(anchorId)
+            when (val source = sourceManager.get(manga.source)) {
+                is eu.kanade.tachiyomi.animesource.AnimeSource -> ContentType.ANIME
+                is eu.kanade.tachiyomi.novelsource.NovelSource,
+                is eu.kanade.tachiyomi.source.INovelSource,
+                -> ContentType.NOVEL
+                else -> ContentType.MANGA
+            }
         }
-        return mergeManager.groupIdOf(anchorId)?.let { reconcile.currentStitch(contentType, it) }.orEmpty()
+        return reconcile.currentStitch(contentType, groupId)
     }
 
     fun merged(chapters: List<Chapter>, stitch: List<ChapterUnit>): List<Chapter> =

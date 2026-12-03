@@ -17,10 +17,19 @@ class ReleaseServiceImpl(
 
     override suspend fun latest(arguments: GetApplicationRelease.Arguments): Release? {
         val release = with(json) {
-            networkService.client
-                .newCall(GET("https://api.github.com/repos/${arguments.repository}/releases/latest"))
-                .awaitSuccess()
-                .parseAs<GithubRelease>()
+            if (arguments.isPreview || isBetaChannel(arguments.versionName)) {
+                networkService.client
+                    .newCall(GET("https://api.github.com/repos/${arguments.repository}/releases?per_page=10"))
+                    .awaitSuccess()
+                    .parseAs<List<GithubRelease>>()
+                    .firstOrNull { !it.draft }
+                    ?: return null
+            } else {
+                networkService.client
+                    .newCall(GET("https://api.github.com/repos/${arguments.repository}/releases/latest"))
+                    .awaitSuccess()
+                    .parseAs<GithubRelease>()
+            }
         }
 
         val downloadLink = getDownloadLink(release = release, isFoss = arguments.isFoss) ?: return null
@@ -35,24 +44,39 @@ class ReleaseServiceImpl(
         )
     }
 
-    private fun getDownloadLink(release: GithubRelease, isFoss: Boolean): String? {
-        val map = release.assets.associate { asset ->
+    fun getDownloadLink(
+        release: GithubRelease,
+        isFoss: Boolean,
+        supportedAbis: Array<String> = Build.SUPPORTED_ABIS ?: emptyArray(),
+    ): String? {
+        val apkAssets = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        val map = apkAssets.associate { asset ->
             BUILD_TYPES.find { "-$it" in asset.name } to asset.downloadLink
         }
 
         return if (!isFoss) {
-            map[Build.SUPPORTED_ABIS[0]]
-                ?: (if (Build.SUPPORTED_ABIS.contains("arm64-v8a")) map["arm64-v8a"] else null)
+            supportedAbis.firstOrNull { map[it] != null }?.let { map[it] }
+                ?: (if ("arm64-v8a" in supportedAbis) map["arm64-v8a"] else null)
+                ?: map["universal"]
                 ?: map[null]
-                ?: release.assets.firstOrNull { it.name.endsWith(".apk") }?.downloadLink
+                ?: apkAssets.firstOrNull()?.downloadLink
         } else {
-            map[FOSS] ?: release.assets.firstOrNull { it.name.endsWith(".apk") }?.downloadLink
+            map[FOSS] ?: map["universal"] ?: apkAssets.firstOrNull()?.downloadLink
         }
     }
 
     companion object {
         private const val FOSS = "foss"
-        private val BUILD_TYPES = listOf(FOSS, "arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        private const val UNIVERSAL = "universal"
+        private val BUILD_TYPES = listOf(FOSS, UNIVERSAL, "arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+
+        fun isBetaChannel(versionName: String): Boolean {
+            val clean = versionName.trim().lowercase()
+            return clean.startsWith("0.3.") ||
+                clean.contains("beta") ||
+                clean.contains("alpha") ||
+                clean.contains("-rc")
+        }
 
         /**
          * Regular expression that matches a mention to a valid GitHub username, like it's

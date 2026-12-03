@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +30,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import me.saket.swipe.SwipeAction
 import me.saket.swipe.SwipeableActionsBox
 import androidx.compose.runtime.Composable
@@ -66,19 +68,44 @@ import tachiyomi.presentation.core.util.selectedBackground
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
-internal fun LazyListScope.updatesLastUpdatedItem(
+private const val NEW_BADGE_WINDOW_MS = 24L * 60L * 60L * 1000L
+
+internal fun LazyListScope.updatesSummaryItem(
     lastUpdated: Long,
+    chapterCount: Int,
+    seriesCount: Int,
+    onUpdate: (() -> Unit)? = null,
 ) {
-    item(key = "updates-lastUpdated") {
-        Box(
+    item(key = "updates-summary") {
+        Surface(
             modifier = Modifier
                 .animateItem(fadeInSpec = null, fadeOutSpec = null)
+                .fillMaxWidth()
                 .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Text(
-                text = stringResource(MR.strings.updates_last_update_info, relativeTimeSpanString(lastUpdated)),
-                fontStyle = FontStyle.Italic,
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(MR.strings.updates_summary_chapters, chapterCount),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = stringResource(MR.strings.updates_summary_series, seriesCount, relativeTimeSpanString(lastUpdated)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (onUpdate != null) {
+                    TextButton(onClick = onUpdate) {
+                        Text(text = stringResource(MR.strings.action_update_library))
+                    }
+                }
+            }
         }
     }
 }
@@ -184,10 +211,15 @@ internal fun LazyListScope.updatesUiItems(
                         false
                     }
                 }
+                val sourceName = remember(updatesItem.update.sourceId) {
+                    runCatching {
+                        Injekt.get<SourceManager>().getOrStub(updatesItem.update.sourceId).name
+                    }.getOrDefault("")
+                }
                 UpdatesUiItem(
                     modifier = Modifier.animateItem(),
                     update = updatesItem.update,
-                    sourceName = updatesItem.sourceName,
+                    sourceName = updatesItem.sourceName.ifBlank { sourceName },
                     selected = updatesItem.selected,
                     isAnime = isAnime,
                     isGroupedChild = item.isGroupedChild,
@@ -355,7 +387,7 @@ private fun UpdatesGroupHeaderItem(
 @Composable
 private fun UpdatesUiItem(
     update: UpdatesWithRelations,
-    sourceName: String,
+    sourceName: String = "",
     selected: Boolean,
     readProgress: String?,
     onClick: () -> Unit,
@@ -472,13 +504,31 @@ private fun UpdatesUiItem(
                 .weight(1f),
         ) {
             if (!isGroupedChild) {
-                Text(
-                    text = update.mangaTitle,
-                    maxLines = 1,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LocalContentColor.current.copy(alpha = textAlpha),
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = update.mangaTitle,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalContentColor.current.copy(alpha = textAlpha),
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    val isNew = !update.read && (System.currentTimeMillis() - update.dateFetch) < NEW_BADGE_WINDOW_MS
+                    if (isNew) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = "NOVO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -528,7 +578,7 @@ private fun UpdatesUiItem(
                     Text(
                         text = sourceName,
                         maxLines = 1,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = textAlpha),
                         overflow = TextOverflow.Ellipsis,
                     )

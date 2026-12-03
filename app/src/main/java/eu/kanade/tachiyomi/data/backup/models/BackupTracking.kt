@@ -69,6 +69,7 @@ val backupTrackMapper = {
         startDate: Long,
         finishDate: Long,
         private: Boolean,
+        _: Long,
     ->
     BackupTracking(
         syncId = syncId.toInt(),

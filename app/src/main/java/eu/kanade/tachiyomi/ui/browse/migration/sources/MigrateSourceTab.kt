@@ -40,7 +40,7 @@ fun Screen.migrateSourceTab(selectedMedia: String): TabContent {
                 title = stringResource(MR.strings.migration_help_guide),
                 icon = Icons.AutoMirrored.Outlined.HelpOutline,
                 onClick = {
-                    uriHandler.openUri("https://github.com/ProjectNox-org/nox-app#readme")
+                    uriHandler.openUri("https://github.com/ProjectNox-org/project-nox-app#readme")
                 },
             ),
         ),

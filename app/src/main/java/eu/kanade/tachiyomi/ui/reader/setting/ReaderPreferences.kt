@@ -70,6 +70,11 @@ class ReaderPreferences(
         ReadingMode.RIGHT_TO_LEFT.flagValue,
     )
 
+    val autoWebtoon: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_auto_webtoon",
+        true,
+    )
+
     val defaultOrientationType: Preference<Int> = preferenceStore.getInt(
         "pref_default_orientation_type_key",
         ReaderOrientation.FREE.flagValue,

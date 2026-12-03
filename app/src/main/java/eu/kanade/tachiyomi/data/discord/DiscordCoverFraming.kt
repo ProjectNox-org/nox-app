@@ -47,7 +47,7 @@ object DiscordCoverFraming {
 
     const val NOX_LOGO_ASSET_KEY = "nox_logo"
     const val NOX_OFFICIAL_LOGO_URL =
-        "https://raw.githubusercontent.com/ProjectNox-org/nox-app/main/app/src/main/res/drawable-nodpi/ic_nox_large.png"
+        "https://raw.githubusercontent.com/ProjectNox-org/project-nox-app/main/app/src/main/res/drawable-nodpi/ic_nox_large.png"
     const val TARGET_SIZE = 1024
 
     fun isTelegramPrivateUrl(url: String?): Boolean {

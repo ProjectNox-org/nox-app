@@ -53,23 +53,39 @@ class CompatibilityLogger(
     }
 }
 
+/** Thrown when a plugin script exceeds its execution budget. */
+class NovelJsTimeoutException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+/** Thrown when a call targets a runtime that is closed or was abandoned after a timeout. */
+class NovelJsRuntimeClosedException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
 // Runtime boundary: keep QuickJS-specific details inside this class so callers only see the plugin API.
 class NovelJsRuntime(
     private val pluginId: String,
     private val nativeApi: NativeApi,
     private val moduleRegistry: NovelJsModuleRegistry = NovelJsModuleRegistry(),
+    private val defaultEvaluateTimeoutMs: Long = DEFAULT_EVALUATE_TIMEOUT_MS,
 ) : Closeable {
 
     private val compatibilityLogger = CompatibilityLogger(pluginId)
 
     @Volatile
     var released = false
+        private set
+
+    /**
+     * Set when the runtime thread blew past a deadline. QuickJS cannot be safely
+     * interrupted inside native code, so the handle is abandoned instead of being
+     * closed from another thread while the worker may still be executing.
+     */
+    @Volatile
+    private var wedged = false
 
     private val runtimeExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "NovelJsRuntime-$pluginId").apply { isDaemon = true }
     }
 
-    private val quickJs: QuickJs = try {
+    private var quickJsHandle: QuickJs? = try {
         runOnRuntimeThread(timeoutMs = 15_000L) {
             val created = QuickJs.create()
             try {
@@ -95,9 +111,11 @@ class NovelJsRuntime(
         fileName: String = "novel-plugin.js",
         timeoutMs: Long? = null,
     ): Any? {
-        return runOnRuntimeThread(timeoutMs) {
+        // Never wait forever on a plugin loop: always enforce a bounded deadline.
+        return runOnRuntimeThread(timeoutMs ?: defaultEvaluateTimeoutMs) {
+            val runtime = requireHandle()
             val value = try {
-                quickJs.evaluate(script, fileName)
+                runtime.evaluate(script, fileName)
             } catch (e: Exception) {
                 // J2V8 surfaced non-primitive completion values as V8Value handles and
                 // normalizeValue collapsed them to null. QuickJS instead throws when the
@@ -114,7 +132,7 @@ class NovelJsRuntime(
         val method = executePendingJobMethod ?: return 0
         var count = 0
         while (count < 10_000) {
-            val res = runCatching { method.invoke(quickJs) }.getOrNull() ?: break
+            val res = runCatching { method.invoke(quickJsHandle) }.getOrNull() ?: break
             val ran = when (res) {
                 is Boolean -> res
                 is Number -> res.toInt() > 0
@@ -129,18 +147,38 @@ class NovelJsRuntime(
     @Synchronized
     override fun close() {
         if (released) return
-        released = true
+        if (wedged) {
+            // The worker is still stuck in native JS code: never close the handle from
+            // this thread (that can crash), just abandon it and reject later calls.
+            Log.w(LOG_TAG, "Abandoning wedged QuickJS runtime for plugin id=$pluginId")
+            quickJsHandle = null
+            released = true
+            runtimeExecutor.shutdownNow()
+            return
+        }
         try {
-            runOnRuntimeThread(timeoutMs = 2_000L) {
+            runOnRuntimeThread(timeoutMs = CLOSE_TIMEOUT_MS) {
                 runCatching { nativeApi.domReleaseAll() }
-                quickJs.close()
+                    .onFailure { Log.w(LOG_TAG, "domReleaseAll failed while closing plugin id=$pluginId", it) }
+                requireHandle().close()
+                quickJsHandle = null
                 Unit
             }
+            // Only report the runtime as released once the native context is gone.
+            released = true
         } catch (e: Exception) {
             Log.w(LOG_TAG, "Timed out or failed closing QuickJS runtime for plugin id=$pluginId", e)
+            quickJsHandle = null
+            released = true
         } finally {
             runtimeExecutor.shutdownNow()
         }
+    }
+
+    private fun requireHandle(): QuickJs {
+        if (released) throw NovelJsRuntimeClosedException("JS runtime already closed for plugin id=$pluginId")
+        if (wedged) throw NovelJsRuntimeClosedException("JS runtime unusable after a timeout for plugin id=$pluginId")
+        return quickJsHandle ?: throw NovelJsRuntimeClosedException("JS runtime handle unavailable for plugin id=$pluginId")
     }
 
     @Keep
@@ -230,6 +268,9 @@ class NovelJsRuntime(
     }
 
     private fun <T> runOnRuntimeThread(timeoutMs: Long? = null, block: () -> T): T {
+        if (runtimeExecutor.isShutdown) {
+            throw NovelJsRuntimeClosedException("JS runtime is shut down for plugin id=$pluginId")
+        }
         val future = runtimeExecutor.submit<T> { block() }
         return try {
             if (timeoutMs != null) {
@@ -245,19 +286,29 @@ class NovelJsRuntime(
                 else -> throw RuntimeException(cause)
             }
         } catch (e: TimeoutException) {
+            // Interrupt the worker and abandon the runtime: QuickJS cannot be
+            // interrupted safely, so reusing the handle after this point is unsafe.
             future.cancel(true)
-            throw RuntimeException(
+            wedged = true
+            runtimeExecutor.shutdownNow()
+            throw NovelJsTimeoutException(
                 "JS runtime call timed out after ${timeoutMs ?: 0L}ms for plugin id=$pluginId",
                 e,
             )
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw RuntimeException("JS runtime call interrupted for plugin id=$pluginId", e)
+            wedged = true
+            runtimeExecutor.shutdownNow()
+            throw NovelJsRuntimeClosedException("JS runtime call interrupted for plugin id=$pluginId", e)
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            throw NovelJsRuntimeClosedException("JS runtime rejected the call for plugin id=$pluginId", e)
         }
     }
 
     companion object {
         private const val LOG_TAG = "NovelJsRuntime"
+        private const val DEFAULT_EVALUATE_TIMEOUT_MS = 10_000L
+        private const val CLOSE_TIMEOUT_MS = 2_000L
 
         private val executePendingJobMethod = runCatching {
             QuickJs::class.java.methods.firstOrNull {

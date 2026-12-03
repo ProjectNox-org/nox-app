@@ -2,13 +2,18 @@ package eu.kanade.tachiyomi.ui.browse.feed
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import eu.kanade.domain.feed.FeedPreferences
+import eu.kanade.domain.feed.FeedSection
+import eu.kanade.domain.feed.FeedSectionKind
 import eu.kanade.domain.source.interactor.GetEnabledAnimeSources
+import eu.kanade.domain.source.interactor.GetEnabledNovelSources
 import eu.kanade.domain.source.interactor.GetEnabledSources
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
+import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.extension.novel.NovelExtensionManager
 import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.browse.source.SourceSearchMatcher
-import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -29,24 +34,27 @@ import tachiyomi.domain.source.model.Source
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.UUID
 
 /**
- * Paginated, source-scalable Komikku-style feed.
- * Removes the hard 12-source cutoff while protecting against fan-out overload across 500–1000+ sources
- * via bounded batching (`BATCH_SIZE = 16`), bounded concurrency (`MAX_CONCURRENCY = 4`),
- * per-source timeouts, and incremental "Load more sources" pagination.
+ * Paginated, source-scalable Komikku-style discovery feed with optional pinned custom sections.
+ * Uses bounded batching (`BATCH_SIZE = 16`) & concurrency (`MAX_CONCURRENCY = 4`) by default,
+ * and allows the user to pin custom Popular / Latest / Search rows via [FeedPreferences].
  */
 class FeedViewModel(
     private val getEnabledSources: GetEnabledSources = Injekt.get(),
     private val getEnabledAnimeSources: GetEnabledAnimeSources = Injekt.get(),
+    private val getEnabledNovelSources: GetEnabledNovelSources = Injekt.get(),
     private val novelExtensionManager: NovelExtensionManager = Injekt.get(),
     private val sourceManager: SourceManager = Injekt.get(),
     private val networkToLocalManga: NetworkToLocalManga = Injekt.get(),
+    private val feedPreferences: FeedPreferences = Injekt.get(),
 ) : ViewModel() {
 
     data class Row(
         val source: Source,
         val entries: List<Manga>,
+        val section: FeedSection? = null,
     ) {
         constructor(
             sourceId: Long,
@@ -62,18 +70,43 @@ class FeedViewModel(
                 isStub = false,
             ),
             entries = entries,
+            section = null,
         )
 
-        val sourceId: Long get() = source.id
-        val sourceName: String get() = source.name
+        constructor(
+            section: FeedSection,
+            entries: List<Manga>,
+        ) : this(
+            source = Source(
+                id = section.sourceId,
+                lang = "",
+                name = section.sourceName,
+                supportsLatest = section.kind != FeedSectionKind.POPULAR,
+                isStub = false,
+                isNovel = section.media == "Novel",
+            ),
+            entries = entries,
+            section = section,
+        )
+
+        val sourceId: Long get() = section?.sourceId ?: source.id
+        val sourceName: String get() = section?.sourceName ?: source.name
         val sourceLang: String get() = source.lang
-        val rowKey: String get() = "${source.id}_${source.lang}"
+        val rowKey: String get() = section?.id ?: "${source.id}_${source.lang}"
     }
+
+    data class AvailableSource(
+        val id: Long,
+        val name: String,
+        val media: String,
+        val supportsLatest: Boolean,
+    )
 
     sealed interface State {
         data object Loading : State
         data class Success(
             val rows: List<Row>,
+            val isConfigured: Boolean = false,
             val isRefreshing: Boolean = false,
             val isLoadingMore: Boolean = false,
             val hasMore: Boolean = false,
@@ -89,6 +122,7 @@ class FeedViewModel(
         val rows: List<Row>,
         val nextOffset: Int,
         val failedSources: Int,
+        val isConfigured: Boolean = false,
     )
 
     private sealed interface SourceCandidate {
@@ -101,6 +135,9 @@ class FeedViewModel(
 
     private val _searchQuery = MutableStateFlow<String?>(null)
     val searchQuery: StateFlow<String?> = _searchQuery.asStateFlow()
+
+    private val _availableSources = MutableStateFlow<List<AvailableSource>>(emptyList())
+    val availableSources: StateFlow<List<AvailableSource>> = _availableSources.asStateFlow()
 
     private var job: Job? = null
     private var lastKey: Pair<String, Boolean>? = null
@@ -115,12 +152,16 @@ class FeedViewModel(
 
     fun load(media: String, popular: Boolean = false, forceRefresh: Boolean = false) {
         val key = media to popular
-        if (!forceRefresh && lastKey == key && _state.value is State.Success) return
-        if (!forceRefresh) {
+        val configured = feedPreferences.sections().filter { it.media == media }
+        if (!forceRefresh && configured.isEmpty() && lastKey == key && _state.value is State.Success) return
+        if (!forceRefresh && configured.isEmpty()) {
             cache[key]?.let { cached ->
-                lastKey = key
-                emitSuccess(cached, isRefreshing = false, isLoadingMore = false)
-                return
+                if (!cached.isConfigured) {
+                    lastKey = key
+                    emitSuccess(cached, isRefreshing = false, isLoadingMore = false)
+                    viewModelScope.launchIO { refreshAvailableSources(media) }
+                    return
+                }
             }
         }
 
@@ -132,6 +173,33 @@ class FeedViewModel(
                 emitSuccess(previous, isRefreshing = true, isLoadingMore = false)
             } else {
                 _state.value = State.Loading
+            }
+
+            if (configured.isNotEmpty()) {
+                var failed = 0
+                val rows = supervisorScope {
+                    configured
+                        .map { section ->
+                            async {
+                                withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
+                                    runCatching { loadSection(section) }.getOrNull()
+                                }.also { if (it == null) failed++ }
+                            }
+                        }
+                        .awaitAll()
+                        .filterNotNull()
+                }
+                val customFeed = CachedFeed(
+                    allSources = emptyList(),
+                    rows = rows,
+                    nextOffset = rows.size,
+                    failedSources = failed,
+                    isConfigured = true,
+                )
+                cache[key] = customFeed
+                emitSuccess(customFeed, isRefreshing = false, isLoadingMore = false)
+                refreshAvailableSources(media)
+                return@launchIO
             }
 
             val allCandidates: List<SourceCandidate> = if (media == "Novel") {
@@ -162,9 +230,11 @@ class FeedViewModel(
                 rows = firstRows.distinctBy { it.rowKey },
                 nextOffset = firstSlice.size,
                 failedSources = failed,
+                isConfigured = false,
             )
             cache[key] = initialFeed
             emitSuccess(initialFeed, isRefreshing = false, isLoadingMore = false)
+            refreshAvailableSources(media)
         }
     }
 
@@ -232,14 +302,45 @@ class FeedViewModel(
         }
         _state.value = State.Success(
             rows = filteredRows,
+            isConfigured = cached.isConfigured,
             isRefreshing = isRefreshing,
             isLoadingMore = isLoadingMore,
-            hasMore = cached.nextOffset < cached.allSources.size,
+            hasMore = !cached.isConfigured && cached.nextOffset < cached.allSources.size,
             loadedSourcesCount = cached.nextOffset,
             totalSourcesCount = cached.allSources.size,
             failedSources = cached.failedSources,
             searchQuery = query,
         )
+    }
+
+    private suspend fun refreshAvailableSources(media: String) {
+        if (media == "Novel") {
+            val novelSources = novelExtensionManager.installedExtensions.value
+                .flatMap { it.sources }
+                .distinctBy { it.id }
+                .map { source ->
+                    AvailableSource(
+                        id = source.id,
+                        name = source.name,
+                        media = media,
+                        supportsLatest = source.supportsLatest,
+                    )
+                }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            _availableSources.value = novelSources
+            return
+        }
+        val sources = runCatching {
+            when (media) {
+                "Anime" -> getEnabledAnimeSources.subscribe().first()
+                else -> getEnabledSources.subscribe().first()
+            }
+        }.getOrDefault(emptyList())
+
+        _availableSources.value = sources
+            .distinctBy { it.id }
+            .mapNotNull { source -> source.toAvailable(media) }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
 
     private suspend fun loadRow(source: Source, popular: Boolean): Row? {
@@ -291,7 +392,110 @@ class FeedViewModel(
         )
     }
 
-    fun openManga(manga: Manga): MangaScreen = MangaScreen(manga.id, true)
+    private fun Source.toAvailable(media: String): AvailableSource? {
+        val extension = sourceManager.get(id) ?: return null
+        val supportsLatest = when (extension) {
+            is AnimeCatalogueSource -> extension.supportsLatest
+            is CatalogueSource -> extension.supportsLatest
+            else -> false
+        }
+        return AvailableSource(id = id, name = name, media = media, supportsLatest = supportsLatest)
+    }
+
+    private suspend fun loadSection(section: FeedSection): Row? {
+        val extension = if (section.media == "Novel") {
+            novelExtensionManager.installedExtensions.value
+                .flatMap { it.sources }
+                .firstOrNull { it.id == section.sourceId }
+                ?: sourceManager.get(section.sourceId)
+        } else {
+            sourceManager.get(section.sourceId)
+        } ?: return null
+        val entries = when (extension) {
+            is AnimeCatalogueSource -> loadAnime(extension, section)
+            is CatalogueSource -> loadManga(extension, section)
+            else -> return null
+        }.take(ENTRIES_PER_ROW)
+
+        if (entries.isEmpty()) return null
+        val local = networkToLocalManga(entries.map { it.toDomainManga(section.sourceId) })
+            .distinctBy { it.id }
+        return Row(section, local)
+    }
+
+    private suspend fun loadAnime(source: AnimeCatalogueSource, section: FeedSection): List<SAnime> =
+        when (section.kind) {
+            FeedSectionKind.POPULAR -> source.getPopularAnime(1).animes
+            FeedSectionKind.LATEST -> source.getLatestUpdates(1).animes
+            FeedSectionKind.SEARCH -> source.getSearchAnime(1, section.query, source.getFilterList()).animes
+        }
+
+    private suspend fun loadManga(source: CatalogueSource, section: FeedSection): List<SManga> =
+        when (section.kind) {
+            FeedSectionKind.POPULAR -> source.getPopularManga(1).mangas
+            FeedSectionKind.LATEST -> source.getLatestUpdates(1).mangas
+            FeedSectionKind.SEARCH -> source.getSearchManga(1, section.query, source.getFilterList()).mangas
+        }
+
+    fun addSection(source: AvailableSource, kind: FeedSectionKind, query: String = "") {
+        feedPreferences.add(
+            FeedSection(
+                id = UUID.randomUUID().toString(),
+                sourceId = source.id,
+                sourceName = source.name,
+                media = source.media,
+                kind = kind,
+                query = query,
+            ),
+        )
+        invalidateMediaCache(source.media)
+        load(source.media, forceRefresh = true)
+    }
+
+    fun removeSection(sectionId: String, media: String) {
+        feedPreferences.remove(sectionId)
+        invalidateMediaCache(media)
+        load(media, forceRefresh = true)
+    }
+
+    fun moveSection(sectionId: String, delta: Int, media: String) {
+        feedPreferences.move(sectionId, delta)
+        invalidateMediaCache(media)
+        load(media, forceRefresh = true)
+    }
+
+    /** Seeds one "Latest" row per enabled source, capped so the first setup stays fast. */
+    fun useEnabledSources(media: String) {
+        viewModelScope.launchIO {
+            if (_availableSources.value.isEmpty()) {
+                refreshAvailableSources(media)
+            }
+            val existing = feedPreferences.sections()
+            val additions = _availableSources.value.map { source ->
+                FeedSection(
+                    id = UUID.randomUUID().toString(),
+                    sourceId = source.id,
+                    sourceName = source.name,
+                    media = media,
+                    kind = if (source.supportsLatest) FeedSectionKind.LATEST else FeedSectionKind.POPULAR,
+                    query = "",
+                )
+            }
+            if (additions.isNotEmpty()) {
+                feedPreferences.save(existing + additions)
+            }
+            invalidateMediaCache(media)
+            load(media, forceRefresh = true)
+        }
+    }
+
+    private fun invalidateMediaCache(media: String) {
+        cache.remove(media to false)
+        cache.remove(media to true)
+        if (lastKey?.first == media) lastKey = null
+    }
+
+    fun sectionsFor(media: String): List<FeedSection> = feedPreferences.sections().filter { it.media == media }
 
     private companion object {
         const val BATCH_SIZE = 16

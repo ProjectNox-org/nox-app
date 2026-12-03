@@ -1,0 +1,51 @@
+CREATE TABLE telegram_drive_file(
+    _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL DEFAULT 0,
+    file_id INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    mime_type TEXT,
+    remote_unique_id TEXT,
+    total_parts INTEGER NOT NULL DEFAULT 1,
+    state INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX idx_telegram_drive_chat ON telegram_drive_file(chat_id, state);
+CREATE INDEX idx_telegram_drive_name ON telegram_drive_file(chat_id, name);
+
+upsert:
+INSERT OR REPLACE INTO telegram_drive_file(_id, chat_id, message_id, file_id, name, size, mime_type, remote_unique_id, total_parts, state, created_at, updated_at)
+VALUES (:id, :chatId, :messageId, :fileId, :name, :size, :mimeType, :remoteUniqueId, :totalParts, :state, :createdAt, :updatedAt);
+
+getById:
+SELECT *
+FROM telegram_drive_file
+WHERE _id = :id;
+
+getByChatAndName:
+SELECT *
+FROM telegram_drive_file
+WHERE chat_id = :chatId AND name = :name
+LIMIT 1;
+
+getByChatId:
+SELECT *
+FROM telegram_drive_file
+WHERE chat_id = :chatId
+ORDER BY name COLLATE NOCASE;
+
+getAll:
+SELECT *
+FROM telegram_drive_file
+ORDER BY chat_id, name COLLATE NOCASE;
+
+deleteById:
+DELETE FROM telegram_drive_file
+WHERE _id = :id;
+
+deleteByChatAndName:
+DELETE FROM telegram_drive_file
+WHERE chat_id = :chatId AND name = :name;

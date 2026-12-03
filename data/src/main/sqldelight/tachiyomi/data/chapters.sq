@@ -25,6 +25,11 @@ CREATE TABLE chapters(
 CREATE INDEX chapters_manga_id_index ON chapters(manga_id);
 CREATE INDEX chapters_unread_by_manga_index ON chapters(manga_id, read) WHERE read = 0;
 CREATE INDEX idx_chapters_url ON chapters(url);
+CREATE INDEX idx_chapters_date_upload ON chapters(date_upload);
+CREATE INDEX idx_chapters_date_fetch ON chapters(date_fetch);
+CREATE INDEX chapters_fetch_by_manga_index ON chapters(manga_id, date_fetch);
+CREATE INDEX chapters_read_by_manga_index ON chapters(manga_id) WHERE read = 1;
+CREATE INDEX chapters_bookmarked_by_manga_index ON chapters(manga_id) WHERE bookmark = 1;
 
 CREATE TRIGGER update_last_modified_at_chapters
 AFTER UPDATE ON chapters

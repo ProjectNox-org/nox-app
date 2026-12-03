@@ -36,7 +36,7 @@ dependencyResolutionManagement {
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
-rootProject.name = "Mihon"
+rootProject.name = "Nox"
 include(":app")
 include(":baseline-profile")
 include(":core-metadata")
@@ -50,10 +50,10 @@ include(":i18n-aniyomi")
 include(":i18n-at")
 include(":presentation-core")
 include(":presentation-widget")
-include(":ppocr-sdk")
 include(":source-api")
 include(":source-local")
 include(":telemetry")
 include(":flagkit")
-
 include(":dbnet-native")
+include(":ppocr-sdk")
+

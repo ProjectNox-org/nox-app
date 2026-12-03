@@ -1,0 +1,26 @@
+ALTER TABLE manga_sync ADD COLUMN media_type INTEGER NOT NULL DEFAULT 0;
+
+CREATE INDEX idx_chapters_date_fetch ON chapters(date_fetch);
+CREATE INDEX chapters_fetch_by_manga_index ON chapters(manga_id, date_fetch);
+CREATE INDEX chapters_read_by_manga_index ON chapters(manga_id) WHERE read = 1;
+CREATE INDEX chapters_bookmarked_by_manga_index ON chapters(manga_id) WHERE bookmark = 1;
+
+CREATE INDEX idx_merge_group_content_type ON merge_group(content_type);
+
+CREATE TABLE telegram_drive_file(
+    _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL DEFAULT 0,
+    file_id INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    mime_type TEXT,
+    remote_unique_id TEXT,
+    total_parts INTEGER NOT NULL DEFAULT 1,
+    state INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX idx_telegram_drive_chat ON telegram_drive_file(chat_id, state);
+CREATE INDEX idx_telegram_drive_name ON telegram_drive_file(chat_id, name);

@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -63,6 +64,7 @@ import eu.kanade.presentation.manga.components.MangaActionRow
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
 import eu.kanade.presentation.manga.components.MangaChapterListItem
 import eu.kanade.presentation.manga.components.MangaInfoBox
+import eu.kanade.presentation.manga.components.MangaRecommendations
 import eu.kanade.presentation.manga.components.MangaToolbar
 import eu.kanade.presentation.manga.components.MissingChapterCountListItem
 import eu.kanade.presentation.util.formatChapterNumber
@@ -88,6 +90,7 @@ import tachiyomi.presentation.core.components.TwoPanelBox
 import tachiyomi.presentation.core.components.VerticalFastScroller
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.shouldExpandFAB
 import tachiyomi.source.local.isLocal
@@ -136,6 +139,8 @@ fun MangaScreen(
     onClickManageMergeSources: (() -> Unit)? = null,
     onSelectMergeSource: ((Long?) -> Unit)? = null,
     onSplitMergeSource: ((Long) -> Unit)? = null,
+    onRecommendationClick: (Manga) -> Unit = {},
+    onEditInfoClicked: (() -> Unit)? = null,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -286,6 +291,8 @@ fun MangaScreen(
             onClickManageMergeSources = onClickManageMergeSources,
             onSelectMergeSource = onSelectMergeSource,
             onSplitMergeSource = onSplitMergeSource,
+            onRecommendationClick = onRecommendationClick,
+            onEditInfoClicked = onEditInfoClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -330,6 +337,8 @@ fun MangaScreen(
             onClickManageMergeSources = onClickManageMergeSources,
             onSelectMergeSource = onSelectMergeSource,
             onSplitMergeSource = onSplitMergeSource,
+            onRecommendationClick = onRecommendationClick,
+            onEditInfoClicked = onEditInfoClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -384,6 +393,8 @@ private fun MangaScreenSmallImpl(
     onSelectMergeSource: ((Long?) -> Unit)? = null,
     onSplitMergeSource: ((Long) -> Unit)? = null,
     onEditNotesClicked: () -> Unit,
+    onRecommendationClick: (Manga) -> Unit = {},
+    onEditInfoClicked: (() -> Unit)? = null,
     onToggleAutomaticTranslation: (() -> Unit)? = null,
     onExportEpubClicked: (() -> Unit)? = null,
 
@@ -452,6 +463,7 @@ private fun MangaScreenSmallImpl(
                 onClickMigrate = onMigrateClicked,
                 onClickManageMergeSources = onClickManageMergeSources,
                 onClickEditNotes = onEditNotesClicked,
+                onClickEditInfo = onEditInfoClicked,
                 automaticTranslationEnabled = state.autoTranslateEnabled,
                 onClickToggleAutomaticTranslation = onToggleAutomaticTranslation,
                 onClickExportEpub = onExportEpubClicked,
@@ -596,6 +608,20 @@ private fun MangaScreenSmallImpl(
                         }
                     }
 
+                    if (state.manga.favorite || state.isMerged) {
+                        item(
+                            key = "recommendations",
+                            contentType = "recommendations",
+                        ) {
+                            MangaRecommendations(
+                                entries = state.recommendations,
+                                isLoading = state.isLoadingRecommendations,
+                                onMangaClick = onRecommendationClick,
+                                modifier = Modifier.padding(vertical = MaterialTheme.padding.small),
+                            )
+                        }
+                    }
+
                     item(
                         key = MangaScreenItem.CHAPTER_HEADER,
                         contentType = MangaScreenItem.CHAPTER_HEADER,
@@ -677,6 +703,8 @@ fun MangaScreenLargeImpl(
     onSelectMergeSource: ((Long?) -> Unit)? = null,
     onSplitMergeSource: ((Long) -> Unit)? = null,
     onEditNotesClicked: () -> Unit,
+    onRecommendationClick: (Manga) -> Unit = {},
+    onEditInfoClicked: (() -> Unit)? = null,
     onToggleAutomaticTranslation: (() -> Unit)? = null,
     onExportEpubClicked: (() -> Unit)? = null,
 
@@ -738,6 +766,7 @@ fun MangaScreenLargeImpl(
                 onClickMigrate = onMigrateClicked,
                 onClickManageMergeSources = onClickManageMergeSources,
                 onClickEditNotes = onEditNotesClicked,
+                onClickEditInfo = onEditInfoClicked,
                 automaticTranslationEnabled = state.autoTranslateEnabled,
                 onClickToggleAutomaticTranslation = onToggleAutomaticTranslation,
                 onClickExportEpub = onExportEpubClicked,
@@ -882,6 +911,20 @@ fun MangaScreenLargeImpl(
                                         selectedId = state.selectedMergeSource,
                                         onSelect = onSelectMergeSource,
                                         onSplitSource = onSplitMergeSource,
+                                    )
+                                }
+                            }
+
+                            if (state.manga.favorite || state.isMerged) {
+                                item(
+                                    key = "recommendations",
+                                    contentType = "recommendations",
+                                ) {
+                                    MangaRecommendations(
+                                        entries = state.recommendations,
+                                        isLoading = state.isLoadingRecommendations,
+                                        onMangaClick = onRecommendationClick,
+                                        modifier = Modifier.padding(vertical = MaterialTheme.padding.small),
                                     )
                                 }
                             }

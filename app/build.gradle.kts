@@ -44,8 +44,8 @@ android {
     defaultConfig {
         applicationId = "org.projectnox.nox"
 
-        versionCode = 19
-        versionName = "0.2.7"
+        versionCode = 20
+        versionName = "0.3.0"
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
         buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -112,7 +112,7 @@ android {
         getByName("preview").res.directories.add("src/debug/res")
         getByName("benchmark").res.directories.add("src/debug/res")
     }
-    splits { abi { isEnable = true; isUniversalApk = false; reset(); include("armeabi-v7a", "arm64-v8a", "x86", "x86_64") } }
+    splits { abi { isEnable = true; isUniversalApk = true; reset(); include("armeabi-v7a", "arm64-v8a", "x86", "x86_64") } }
     packaging {
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so")
@@ -161,15 +161,14 @@ dependencies {
     baselineProfile(projects.baselineProfile)
     implementation(projects.i18n); implementation(projects.i18nAniyomi); implementation(projects.i18nAt); implementation(projects.core.archive); implementation(projects.core.common); implementation(projects.core.viewmodel); implementation(projects.coreMetadata); implementation(projects.sourceApi); implementation(projects.sourceLocal); implementation(projects.data); implementation(projects.domain); implementation(projects.presentationCore); implementation(projects.presentationWidget); implementation(projects.telemetry); implementation(projects.flagkit)
     implementation(projects.dbnetNative)
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     implementation(projects.ppocrSdk)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
     // Telegram TDLib (MTProto)
-    implementation("com.github.tdlibx:td:1.8.6")
+    implementation(libs.tdlib)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.activity.compose); implementation(libs.androidx.compose.foundation); implementation(libs.androidx.compose.material3); implementation(libs.androidx.compose.materialIcons); implementation(libs.androidx.compose.animation); implementation(libs.androidx.compose.animationGraphics); debugImplementation(libs.androidx.compose.uiTooling); implementation(libs.androidx.compose.uiToolingPreview); implementation(libs.androidx.compose.uiUtil); implementation(libs.androidx.interpolator); implementation(libs.androidx.paging.runtime); implementation(libs.androidx.paging.compose); implementation(libs.androidx.sqlite.bundled); implementation(libs.kotlin.reflect); implementation(libs.bundles.kotlinx.coroutines); implementation(libs.sqldelight.async); implementation(libs.kotlinx.datetime); implementation(libs.androidx.annotation); implementation(libs.androidx.appCompat); implementation(libs.androidx.biometric); implementation(libs.androidx.constraintLayout); implementation(libs.androidx.core); implementation(libs.androidx.coreSplashScreen); implementation(libs.androidx.recyclerView); implementation(libs.androidx.viewPager); implementation(libs.androidx.profileInstaller); implementation(libs.bundles.androidx.lifecycle); implementation(libs.androidx.work); implementation(libs.rxJava); implementation(libs.bundles.okhttp); implementation(libs.okio); implementation(libs.conscrypt); implementation(libs.bundles.serialization); implementation(libs.jsoup); implementation(libs.diskLruCache); implementation(libs.unifile); implementation(libs.androidx.preference); implementation(libs.injekt); implementation(libs.bundles.coil)
     implementation(libs.subsamplingScaleImageView) { exclude(module = "image-decoder") }
-    implementation(libs.quickJs)
     implementation(libs.image.decoder); implementation(libs.material); implementation(libs.flexibleAdapter); implementation(libs.photoView)
     implementation(libs.directionalViewPager) { exclude(group = "androidx.viewpager", module = "viewpager") }
     implementation(libs.composeRichEditor); implementation(libs.aboutLibraries.compose); implementation(libs.bundles.voyager); implementation(libs.composeMaterialMotion); implementation(libs.swipe); implementation(libs.composeWebview); implementation(libs.composeGrid); implementation(libs.reorderable); implementation(libs.bundles.markdown); implementation(libs.materialKolor); implementation(libs.logcat); implementation(libs.bundles.shizuku); implementation(libs.stringSimilarity); testImplementation(libs.bundles.test); testImplementation("org.json:json:20240303"); testRuntimeOnly(libs.junit.platform.launcher); implementation(libs.leakCanary.plumber); testImplementation(libs.kotlinx.coroutines.test); implementation(libs.mlkit.text.recognition); implementation(libs.mlkit.text.recognition.japanese); implementation(libs.mlkit.text.recognition.korean); implementation(libs.mlkit.text.recognition.chinese); implementation(libs.mlkit.text.translate)

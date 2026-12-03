@@ -25,6 +25,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.merge.model.ContentType
 import uy.kohesive.injekt.injectLazy
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -72,11 +73,12 @@ class MyAnimeListApi(
     }
 
     suspend fun search(query: String): List<TrackSearch> {
-        return search(query, isAnime = false)
+        return search(query, mediaType = ContentType.MANGA)
     }
 
-    suspend fun search(query: String, isAnime: Boolean = false): List<TrackSearch> {
+    suspend fun search(query: String, mediaType: ContentType = ContentType.MANGA): List<TrackSearch> {
         return withIOContext {
+            val isAnime = mediaType == ContentType.ANIME
             val endpoint = if (isAnime) "anime" else "manga"
             val fields = if (isAnime) ANIME_SEARCH_FIELDS else SEARCH_FIELDS
             val url = "$BASE_API_URL/$endpoint".toUri().buildUpon()
@@ -90,7 +92,14 @@ class MyAnimeListApi(
                     .awaitSuccess()
                     .parseAs<MALSearchResult>()
                     .data
-                    .filter { if (isAnime) true else !(it.node.mediaType.contains("novel")) }
+                    .filter {
+                        when (mediaType) {
+                            // Novels are manga entries on MAL, so keep every manga type
+                            ContentType.NOVEL -> true
+                            ContentType.ANIME -> true
+                            else -> !(it.node.mediaType.contains("novel"))
+                        }
+                    }
                     .map { parseSearchItem(it.node, isAnime) }
             }
         }

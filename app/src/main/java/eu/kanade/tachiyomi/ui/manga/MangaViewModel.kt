@@ -58,12 +58,18 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import mihon.core.viewmodel.StateViewModel
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
+import mihon.domain.manga.model.toDomainManga
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
@@ -101,6 +107,9 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.math.floor
 
+private const val RECOMMENDATIONS_LIMIT = 12
+private const val SOURCE_TIMEOUT_MS = 7_000L
+
 class MangaViewModel(
     private val context: Context,
     private val mangaId: Long,
@@ -136,6 +145,10 @@ class MangaViewModel(
     private val mergeManager: eu.kanade.domain.manga.MangaMergeManager = Injekt.get(),
     private val mergedChapterProvider: eu.kanade.domain.manga.MergedChapterProvider = Injekt.get(),
     private val getManga: tachiyomi.domain.manga.interactor.GetManga = Injekt.get(),
+    private val getLibraryManga: tachiyomi.domain.manga.interactor.GetLibraryManga = Injekt.get(),
+    private val getEnabledSources: eu.kanade.domain.source.interactor.GetEnabledSources = Injekt.get(),
+    private val getEnabledAnimeSources: eu.kanade.domain.source.interactor.GetEnabledAnimeSources = Injekt.get(),
+    private val networkToLocalManga: tachiyomi.domain.manga.interactor.NetworkToLocalManga = Injekt.get(),
     private val mangaChapterSettings: eu.kanade.domain.manga.MangaChapterSettings = Injekt.get(),
     private val mangaGroupCategories: eu.kanade.domain.manga.MangaGroupCategories = Injekt.get(),
     val snackbarHostState: SnackbarHostState = SnackbarHostState(),
@@ -149,16 +162,26 @@ class MangaViewModel(
         resolveSources = { ids -> buildMergeSources(ids) },
     )
 
-    private var mergedMangasById: Map<Long, Manga> = emptyMap()
-    private var pooledMergedChapters: List<Chapter> = emptyList()
-    private var currentStitch: List<tachiyomi.domain.merge.ChapterUnit> = emptyList()
+    private val tasteProfile = eu.kanade.domain.manga.TasteProfile(getLibraryManga)
+
+    private data class MergeSnapshot(
+        val mangasById: Map<Long, Manga> = emptyMap(),
+        val pooledChapters: List<Chapter> = emptyList(),
+        val stitch: List<tachiyomi.domain.merge.ChapterUnit> = emptyList(),
+    )
+
+    // Written by the chapter flow collector and read from action coroutines on other threads:
+    // publish one immutable snapshot through a volatile reference instead of mutable fields.
+    @Volatile
+    private var mergeSnapshot = MergeSnapshot()
 
     private suspend fun expandChaptersForMergeGroup(chapters: List<Chapter>): List<Chapter> {
         if (!libraryPreferences.seriesMergingEnabled.get() || mergeGroup.relatedIds.size <= 1) return chapters
-        val stitch = currentStitch.ifEmpty { mergedChapterProvider.stitchOf(mangaId) }
+        val snapshot = mergeSnapshot
+        val stitch = snapshot.stitch.ifEmpty { mergedChapterProvider.stitchOf(mangaId) }
         val expandedIds = eu.kanade.domain.merge.expandToUnits(chapters.mapTo(HashSet()) { it.id }, stitch)
         if (expandedIds.size <= chapters.size) return chapters
-        val poolById = (pooledMergedChapters + chapters).associateBy { it.id }.toMutableMap()
+        val poolById = (snapshot.pooledChapters + chapters).associateBy { it.id }.toMutableMap()
         val missingIds = expandedIds - poolById.keys
         if (missingIds.isNotEmpty()) {
             mergeGroup.relatedIds.toList().forEach { memberId ->
@@ -171,7 +194,7 @@ class MangaViewModel(
     }
 
     private suspend fun resolveMangaFor(targetMangaId: Long): Manga? {
-        return mergedMangasById[targetMangaId]
+        return mergeSnapshot.mangasById[targetMangaId]
             ?: successState?.manga?.takeIf { it.id == targetMangaId }
             ?: getManga.await(targetMangaId)
     }
@@ -303,21 +326,18 @@ class MangaViewModel(
                 .flatMapLatest { (groupState, mangaAndChapters) ->
                     val (manga, ownChapters) = mangaAndChapters
                     if (!libraryPreferences.seriesMergingEnabled.get() || groupState.ids.size <= 1) {
-                        mergedMangasById = mapOf(manga.id to manga)
-                        pooledMergedChapters = emptyList()
-                        currentStitch = emptyList()
+                        mergeSnapshot = MergeSnapshot(mangasById = mapOf(manga.id to manga))
                         flowOf(manga to ownChapters)
                     } else if (groupState.selected != null) {
                         val selectedId = groupState.selected
-                        pooledMergedChapters = emptyList()
-                        currentStitch = emptyList()
+                        mergeSnapshot = MergeSnapshot()
                         if (selectedId == mangaId) {
-                            mergedMangasById = mapOf(manga.id to manga)
+                            mergeSnapshot = MergeSnapshot(mangasById = mapOf(manga.id to manga))
                             flowOf(manga to ownChapters)
                         } else {
                             getMangaAndChapters.subscribe(selectedId, applyScanlatorFilter = true)
                                 .map { pair ->
-                                    mergedMangasById = mapOf(pair.first.id to pair.first)
+                                    mergeSnapshot = MergeSnapshot(mangasById = mapOf(pair.first.id to pair.first))
                                     pair
                                 }
                         }
@@ -326,11 +346,13 @@ class MangaViewModel(
                             getMangaAndChapters.subscribe(id, applyScanlatorFilter = true)
                         }
                         combine(flows) { pairs ->
-                            mergedMangasById = pairs.associate { it.first.id to it.first }
                             val pooledChapters = pairs.flatMap { it.second }
                             val stitch = mergedChapterProvider.stitchOf(mangaId)
-                            pooledMergedChapters = pooledChapters
-                            currentStitch = stitch
+                            mergeSnapshot = MergeSnapshot(
+                                mangasById = pairs.associate { it.first.id to it.first },
+                                pooledChapters = pooledChapters,
+                                stitch = stitch,
+                            )
                             val mergedChapters = mergedChapterProvider.merged(pooledChapters, stitch)
                             val marks = eu.kanade.domain.merge.GroupMarks.of(
                                 pooled = pooledChapters,
@@ -405,7 +427,7 @@ class MangaViewModel(
 
         viewModelScope.launchIO {
             val manga = getMangaAndChapters.awaitManga(mangaId)
-            mergedMangasById = mapOf(manga.id to manga)
+            mergeSnapshot = mergeSnapshot.copy(mangasById = mapOf(manga.id to manga))
             val chapters = getMangaAndChapters.awaitChapters(mangaId, applyScanlatorFilter = true)
                 .toChapterListItems(manga)
 
@@ -436,6 +458,9 @@ class MangaViewModel(
             // Start observe tracking since it only needs mangaId
             observeTrackers()
 
+            // Local recommendations: merge-group siblings plus library entries sharing genres/author.
+            loadRecommendations(manga)
+
             // Fetch info-chapters when needed
             if ((needRefreshInfo || needRefreshChapter) && viewModelScope.isActive) {
                 fetchAllFromSource(
@@ -447,6 +472,122 @@ class MangaViewModel(
 
             // Initial loading finished
             updateSuccessState { it.copy(isRefreshingData = false) }
+        }
+    }
+
+    /**
+     * Komikku-style suggestions panel. Uses data already available locally: the other members of
+     * the merge group are always related, and library entries sharing genres/author are ranked by
+     * relevance. This keeps the screen instant and offline-friendly.
+     */
+    private fun loadRecommendations(manga: Manga) {
+        viewModelScope.launchIO {
+            updateSuccessState { it.copy(isLoadingRecommendations = true) }
+
+            val relatedIds = runCatching { mergeManager.computeRelatedIds(manga.id).toSet() }
+                .getOrDefault(emptySet())
+            val groupSuggestions = relatedIds
+                .filterNot { it == manga.id }
+                .mapNotNull { runCatching { getManga.await(it) }.getOrNull() }
+
+            val genres = manga.genre.orEmpty()
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            val author = manga.author.orEmpty().trim().lowercase()
+            val targetBucket = mediaBucketOf(manga.source)
+            val tasteWeights = if (libraryPreferences.tasteProfileEnabled.get()) {
+                runCatching { tasteProfile.tagWeights() }.getOrDefault(emptyMap())
+            } else {
+                emptyMap()
+            }
+
+            val librarySuggestions = runCatching {
+                getLibraryManga.await()
+                    .asSequence()
+                    .map { it.manga }
+                    .filter { it.id != manga.id && it.id !in relatedIds }
+                    .filter { mediaBucketOf(it.source) == targetBucket }
+                    .mapNotNull { candidate ->
+                        if (genres.isEmpty() && author.isEmpty()) return@mapNotNull null
+                        val sharedGenres = candidate.genre.orEmpty()
+                            .count { it.trim().lowercase() in genres }
+                        val sameAuthor = author.isNotEmpty() &&
+                            candidate.author.orEmpty().trim().lowercase() == author
+                        val sameSource = candidate.source == manga.source
+                        val tasteScore = tasteProfile.score(candidate.genre, tasteWeights).coerceAtMost(8)
+                        val score = sharedGenres * 2 + tasteScore + (if (sameAuthor) 3 else 0) + (if (sameSource) 1 else 0)
+                        if (score > 0) candidate to score else null
+                    }
+                    .sortedByDescending { it.second }
+                    .map { it.first }
+                    .toList()
+            }.getOrDefault(emptyList())
+
+            val networkSuggestions = runCatching {
+                fetchSourceSuggestions(manga, relatedIds + librarySuggestions.map { it.id }.toSet())
+            }.getOrDefault(emptyList())
+
+            val recommendations = (groupSuggestions + librarySuggestions + networkSuggestions)
+                .distinctBy { it.id }
+                .take(RECOMMENDATIONS_LIMIT)
+
+            updateSuccessState {
+                it.copy(recommendations = recommendations, isLoadingRecommendations = false)
+            }
+        }
+    }
+
+    /**
+     * Searches the title on a few other enabled sources. This mirrors Komikku's source-backed
+     * suggestions without loading every installed source: only three are queried, each with a
+     * short timeout, and results must match the title.
+     */
+    private suspend fun fetchSourceSuggestions(manga: Manga, exclude: Set<Long>): List<Manga> {
+        if (!libraryPreferences.suggestionsFromSources.get()) return emptyList()
+        val sources = runCatching {
+            when (mediaBucketOf(manga.source)) {
+                "Anime" -> getEnabledAnimeSources.subscribe().first()
+                "Novel" -> emptyList()
+                else -> getEnabledSources.subscribe().first()
+            }
+        }.getOrDefault(emptyList())
+
+        val targets = sources.asSequence()
+            .filterNot { it.id == manga.source }
+            .take(3)
+            .toList()
+
+        val remote = supervisorScope {
+            targets.map { target ->
+                async {
+                    runCatching {
+                        withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
+                            val extension = sourceManager.get(target.id) ?: return@withTimeoutOrNull emptyList()
+                            extension.getSearchManga(1, manga.title, extension.getFilterList()).mangas
+                                .asSequence()
+                                .filter { it.title.equals(manga.title, ignoreCase = true) }
+                                .take(4)
+                                .map { it.toDomainManga(target.id) }
+                                .toList()
+                        } ?: emptyList()
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+        }
+        if (remote.isEmpty()) return emptyList()
+        return runCatching { networkToLocalManga(remote) }
+            .getOrDefault(emptyList())
+            .filterNot { it.id in exclude || it.id == manga.id }
+    }
+
+    private fun mediaBucketOf(sourceId: Long): String {
+        val source = sourceManager.getOrStub(sourceId)
+        return when {
+            source is eu.kanade.tachiyomi.animesource.AnimeSource -> "Anime"
+            source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                source is eu.kanade.tachiyomi.source.INovelSource -> "Novel"
+            else -> "Manga"
         }
     }
 
@@ -557,7 +698,7 @@ class MangaViewModel(
 
             if (isFavorited) {
                 // Remove from library
-                if (mergeGroup.relatedIds.size > 1) {
+                if (libraryPreferences.seriesMergingEnabled.get() && mergeGroup.relatedIds.size > 1) {
                     mergeManager.removeFromGroup(mergeGroup.relatedIds, listOf(manga.id))
                 }
                 if (updateManga.awaitUpdateFavorite(manga.id, false)) {
@@ -912,6 +1053,7 @@ class MangaViewModel(
     }
 
     private fun List<Chapter>.toChapterListItems(manga: Manga): List<ChapterList.Item> {
+        val mangasById = mergeSnapshot.mangasById
         val isLocal = manga.isLocal()
         val isAnime =
             (source is eu.kanade.tachiyomi.animesource.AnimeSource) ||
@@ -924,11 +1066,11 @@ class MangaViewModel(
             emptyMap()
         } else {
             groupBy { it.mangaId }.mapValues { (mId, mChapters) ->
-                downloadManager.getDownloadedChapterIds(mChapters, mergedMangasById[mId] ?: manga)
+                downloadManager.getDownloadedChapterIds(mChapters, mangasById[mId] ?: manga)
             }
         }
         return map { chapter ->
-            val chapterManga = mergedMangasById[chapter.mangaId] ?: manga
+            val chapterManga = mangasById[chapter.mangaId] ?: manga
             val activeAnimeDownload = if (isAnime) animeDownloadManager.getQueuedDownloadOrNull(chapter.id) else null
             val activeDownload = if (!isAnime) queuedDownloads[chapter.id] else null
             val isNovelDownloaded = NovelDownloadManager.isChapterDownloaded(chapter.mangaId, chapter.id)
@@ -1122,7 +1264,7 @@ class MangaViewModel(
                 val chapter = items.singleOrNull()?.chapter ?: return
                 val state = successState ?: return
                 if (state.source is eu.kanade.tachiyomi.animesource.AnimeSource || isAnime) {
-                    val episodeManga = mergedMangasById[chapter.mangaId] ?: state.manga
+                    val episodeManga = mergeSnapshot.mangasById[chapter.mangaId] ?: state.manga
                     val episodeSource = if (episodeManga.id == state.manga.id) {
                         state.source
                     } else {
@@ -1864,6 +2006,8 @@ class MangaViewModel(
             val mergeSources: List<ManageMergeSourceRow> = emptyList(),
             val selectedMergeSource: Long? = null,
             val isMergeRankingOverridden: Boolean = false,
+            val recommendations: List<Manga> = emptyList(),
+            val isLoadingRecommendations: Boolean = false,
         ) : State {
             val isMerged: Boolean get() = mergeSources.size > 1
 

@@ -3,6 +3,9 @@ package eu.kanade.presentation.more.settings.screen
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import android.net.Uri
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -80,7 +83,7 @@ import uy.kohesive.injekt.api.get
 object SettingsDataScreen : SearchableSettings {
 
     val restorePreferenceKeyString = MR.strings.label_backup
-    const val HELP_URL = "https://github.com/ProjectNox-org/nox-app#readme"
+    const val HELP_URL = "https://github.com/ProjectNox-org/project-nox-app#readme"
 
     @ReadOnlyComposable
     @Composable
@@ -103,7 +106,8 @@ object SettingsDataScreen : SearchableSettings {
         val storagePreferences = Injekt.get<StoragePreferences>()
         val navigator = LocalNavigator.currentOrThrow
 
-        return listOf(
+        return listOfNotNull(
+            getAllFilesAccessPref(),
             getStorageLocationPref(storagePreferences = storagePreferences),
             Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
 
@@ -115,6 +119,32 @@ object SettingsDataScreen : SearchableSettings {
             ),
             getDataGroup(),
             getExportGroup(),
+        )
+    }
+
+    /**
+     * Only relevant on Android 11+ and while the permission is missing: without it the shared
+     * storage folder can be created but no file can be written inside, which breaks downloads.
+     */
+    @Composable
+    private fun getAllFilesAccessPref(): Preference? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val context = LocalContext.current
+        if (Environment.isExternalStorageManager()) return null
+
+        return Preference.PreferenceItem.TextPreference(
+            title = stringResource(MR.strings.pref_all_files_access),
+            subtitle = stringResource(MR.strings.pref_all_files_access_summary),
+            onClick = {
+                val direct = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                    .setData("package:${context.packageName}".toUri())
+                runCatching { context.startActivity(direct) }
+                    .onFailure {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        }
+                    }
+            },
         )
     }
 

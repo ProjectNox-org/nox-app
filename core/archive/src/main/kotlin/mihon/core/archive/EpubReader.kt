@@ -68,6 +68,8 @@ class EpubReader(private val reader: ArchiveReader) : Closeable by reader {
 
     /**
      * Returns the package document where all the files are listed.
+     *
+     * Missing/malformed OPF entries yield an empty document instead of crashing.
      */
     fun getPackageDocument(ref: String): Document {
         val stream = getInputStream(ref)
@@ -84,7 +86,10 @@ class EpubReader(private val reader: ArchiveReader) : Closeable by reader {
             .associateBy { it.attr("id") }
 
         val spine = document.select("spine > itemref").map { it.attr("idref") }
-        return spine.mapNotNull { pages[it] }.map { it.attr("href") }
+        return spine
+            .mapNotNull { pages[it] }
+            .map { it.attr("href") }
+            .filter { it.isNotBlank() && isSafeEntryPath(it) }
     }
 
     /**
@@ -95,18 +100,36 @@ class EpubReader(private val reader: ArchiveReader) : Closeable by reader {
         val basePath = getParentDirectory(packageHref)
         pages.forEach { page ->
             val entryPath = resolveZipPath(basePath, page)
-            val document = getInputStream(entryPath)!!.use { Jsoup.parse(it, null, "") }
+            if (!isSafeEntryPath(entryPath)) return@forEach
+            val stream = getInputStream(entryPath) ?: return@forEach
+            val document = stream.use { Jsoup.parse(it, null, "") }
             val imageBasePath = getParentDirectory(entryPath)
 
             document.allElements.forEach {
                 when (it.tagName()) {
-                    "img" -> result.add(resolveZipPath(imageBasePath, it.attr("src")))
-                    "image" -> result.add(resolveZipPath(imageBasePath, it.attr("xlink:href")))
+                    "img" -> resolveZipPath(imageBasePath, it.attr("src"))
+                        .takeIf(::isSafeEntryPath)
+                        ?.let(result::add)
+                    "image" -> resolveZipPath(imageBasePath, it.attr("xlink:href"))
+                        .takeIf(::isSafeEntryPath)
+                        ?.let(result::add)
                 }
             }
         }
 
         return result
+    }
+
+    /**
+     * Rejects entry paths that escape the archive root or are otherwise unusable.
+     */
+    private fun isSafeEntryPath(path: String): Boolean {
+        if (path.isBlank()) return false
+        val normalized = path.replace('\\', '/')
+        if (normalized.startsWith("/")) return false
+        val segments = normalized.split('/')
+        if (segments.any { it == ".." }) return false
+        return segments.none { it.isEmpty() || it == "." }
     }
 
     /**

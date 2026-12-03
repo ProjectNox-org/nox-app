@@ -56,7 +56,7 @@ internal class GuidesStep(
     }
 }
 
-const val GETTING_STARTED_URL = "https://github.com/ProjectNox-org/nox-app#readme"
+const val GETTING_STARTED_URL = "https://github.com/ProjectNox-org/project-nox-app#readme"
 
 @PreviewLightDark
 @Composable

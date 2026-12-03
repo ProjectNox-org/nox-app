@@ -2,7 +2,9 @@ package eu.kanade.tachiyomi.source
 
 import android.content.Context
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.model.StubSource
@@ -39,6 +42,7 @@ class AndroidSourceManager(
     override val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
 
     private val downloadManager: DownloadManager by injectLazy()
+    private val sourcePreferences: SourcePreferences by injectLazy()
 
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 
@@ -59,12 +63,16 @@ class AndroidSourceManager(
         Injekt.get(),
         Injekt.get(),
     )
-    private val nativeTelegramSource = TelegramSource(context)
+    private val nativeTelegramSource: TelegramSource? = runCatching {
+        TelegramSource(context)
+    }.onFailure {
+        logcat(LogPriority.ERROR, it) { "Failed to register the Telegram source" }
+    }.getOrNull()
 
     private fun newNativeSourcesMap(): ConcurrentHashMap<Long, Source> = ConcurrentHashMap<Long, Source>(8).apply {
         put(LocalSource.ID, nativeLocalSource)
         put(LocalAnimeSource.ID, nativeLocalAnimeSource)
-        put(TelegramSource.ID, nativeTelegramSource)
+        nativeTelegramSource?.let { put(TelegramSource.ID, it) }
     }
 
     private val sourcesMapFlow = MutableStateFlow(newNativeSourcesMap())
@@ -77,6 +85,20 @@ class AndroidSourceManager(
     init {
         scope.launch {
             loadFastMetaCache()
+        }
+
+        scope.launch {
+            kotlinx.coroutines.flow.combine(
+                sourcesMapFlow,
+                sourcePreferences.solverrDisabledSources.changes(),
+            ) { sources, disabled ->
+                sources.values
+                    .filter { it.id.toString() in disabled }
+                    .mapNotNull { (it as? HttpSource)?.baseUrl?.toHttpUrlOrNull()?.host }
+                    .toSet()
+            }.collectLatest { hosts ->
+                eu.kanade.tachiyomi.network.SolverrHostRegistry.disabledHosts = hosts
+            }
         }
 
         scope.launch {

@@ -16,6 +16,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.data.GlobalProgressBus
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -46,6 +47,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             ?: return Result.failure()
 
         setForegroundSafely()
+        GlobalProgressBus.start("Criando backup")
 
         val options = inputData.getBooleanArray(OPTIONS_KEY)?.let { BackupOptions.fromBooleanArray(it) }
             ?: BackupOptions()
@@ -64,6 +66,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             Result.failure()
         } finally {
             context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+            GlobalProgressBus.finish()
         }
     }
 

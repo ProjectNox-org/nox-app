@@ -148,7 +148,7 @@ class NovelAudioPlayer(
 
     init {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Yomotsu:NovelAudioPlayerWakeLock")
+        wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nox:NovelAudioPlayerWakeLock")
         initNativeTts()
     }
 

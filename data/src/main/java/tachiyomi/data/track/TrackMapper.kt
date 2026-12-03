@@ -1,5 +1,6 @@
 package tachiyomi.data.track
 
+import tachiyomi.domain.merge.model.ContentType
 import tachiyomi.domain.track.model.Track
 
 object TrackMapper {
@@ -18,6 +19,7 @@ object TrackMapper {
         startDate: Long,
         finishDate: Long,
         private: Boolean,
+        mediaType: Long,
     ): Track = Track(
         id = id,
         mangaId = mangaId,
@@ -33,5 +35,6 @@ object TrackMapper {
         startDate = startDate,
         finishDate = finishDate,
         private = private,
+        mediaType = ContentType.fromId(mediaType),
     )
 }

@@ -202,6 +202,10 @@ class MergeGroupRepositoryImpl(
         queries.deleteGroupsByContentType(contentType.id)
     }
 
+    override suspend fun repairGroups() {
+        queries.deleteOrphanGroups()
+    }
+
     override suspend fun setSourceOrder(contentType: ContentType, groupId: Long, orderedMemberIds: List<Long>) {
         database.transaction {
             val members = getMembers(contentType, groupId).toHashSet()

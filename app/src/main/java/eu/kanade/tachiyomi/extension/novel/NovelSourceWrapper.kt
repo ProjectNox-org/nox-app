@@ -33,6 +33,9 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+private const val ASYNC_DEADLINE_MS = 30_000L
 
 class NovelSourceWrapper(
     val plugin: NovelPlugin,
@@ -135,8 +138,9 @@ class NovelSourceWrapper(
         var rawJson = runtime.evaluate(startScript, "novel-evaluate.js", timeoutMs = JS_TIMEOUT_MS) as? String ?: "null"
         var idleTicks = 0
         var tick = 0
+        val deadline = System.currentTimeMillis() + ASYNC_DEADLINE_MS
 
-        while (tick < MAX_ASYNC_TICKS) {
+        while (tick < MAX_ASYNC_TICKS && System.currentTimeMillis() < deadline) {
             if (rawJson == "null" || rawJson.isBlank()) return "null"
             val stateObj = jsonParser.parseToJsonElement(rawJson).jsonObject
             val isDone = stateObj["done"]?.jsonPrimitive?.booleanOrNull == true
@@ -160,12 +164,22 @@ class NovelSourceWrapper(
             tick++
         }
 
-        throw Exception("Promise timed out waiting for resolution")
+        throw Exception("Promise timed out after ${ASYNC_DEADLINE_MS / 1000}s waiting for resolution")
     }
 
     private fun <T> runInJs(block: (NovelJsRuntime) -> T): T {
-        val runtime = NovelJsRuntime(plugin.id, NovelNativeApi(pluginId = plugin.id))
+        // A fresh QuickJS runtime is created per call because plugins may rely on
+        // module-level state that a reused runtime would leak between calls. Bound
+        // the number of live runtimes so a burst of source calls cannot spawn an
+        // unbounded number of OS threads/native contexts at once.
+        val acquired = runtimeSemaphore.tryAcquire(RUNTIME_ACQUIRE_TIMEOUT_SEC, TimeUnit.SECONDS)
+        if (!acquired) {
+            throw IllegalStateException("Timed out waiting for a free novel JS runtime slot")
+        }
+        var runtime: NovelJsRuntime? = null
         try {
+            val created = NovelJsRuntime(plugin.id, NovelNativeApi(pluginId = plugin.id))
+            runtime = created
             val jsCode = File(localPath).readText()
             val setupScript = """
                 var module = { exports: {} };
@@ -184,9 +198,10 @@ class NovelSourceWrapper(
                 }
             """.trimIndent()
             runtime.evaluate(setupScript + "\n" + jsCode, localPath, timeoutMs = JS_TIMEOUT_MS)
-            return block(runtime)
+            return block(created)
         } finally {
-            runtime.close()
+            runtime?.close()
+            runtimeSemaphore.release()
         }
     }
 
@@ -404,6 +419,11 @@ class NovelSourceWrapper(
     companion object {
         private const val JS_TIMEOUT_MS = 30_000L
         private const val MAX_ASYNC_TICKS = 500
+        private const val MAX_CONCURRENT_RUNTIMES = 2
+        private const val RUNTIME_ACQUIRE_TIMEOUT_SEC = 60L
+
+        /** Bounds how many QuickJS runtimes (thread + native context) may be alive at once. */
+        private val runtimeSemaphore = java.util.concurrent.Semaphore(MAX_CONCURRENT_RUNTIMES, true)
         private val RELEASE_DATE_PATTERNS = listOf(
             "yyyy-MM-dd HH:mm:ss",
             "yyyy/MM/dd HH:mm:ss",

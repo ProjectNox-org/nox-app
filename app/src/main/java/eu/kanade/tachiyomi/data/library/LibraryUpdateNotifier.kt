@@ -449,7 +449,7 @@ class LibraryUpdateNotifier(
 
     companion object {
         const val HELP_WARNING_URL =
-            "https://github.com/ProjectNox-org/nox-app#readme"
+            "https://github.com/ProjectNox-org/project-nox-app#readme"
     }
 }
 

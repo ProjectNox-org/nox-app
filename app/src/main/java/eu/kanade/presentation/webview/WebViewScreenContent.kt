@@ -306,7 +306,7 @@ fun WebViewScreenContent(
                                     .clip(MaterialTheme.shapes.small)
                                     .clickable {
                                         uriHandler.openUri(
-                                            "https://github.com/ProjectNox-org/nox-app#readme",
+                                            "https://github.com/ProjectNox-org/project-nox-app#readme",
                                         )
                                     },
                             )

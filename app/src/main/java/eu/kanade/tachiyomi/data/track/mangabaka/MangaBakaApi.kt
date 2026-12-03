@@ -53,7 +53,7 @@ class MangaBakaApi(
                 buildString {
                     append("ProjectNox/v${BuildConfig.VERSION_NAME} ")
                     append("(${BuildConfig.APPLICATION_ID} ${BuildConfig.COMMIT_SHA}) ")
-                    append("(Android) (https://github.com/ProjectNox-org/nox-app)")
+                    append("(Android) (https://github.com/ProjectNox-org/project-nox-app)")
                 },
             )
             .build()
