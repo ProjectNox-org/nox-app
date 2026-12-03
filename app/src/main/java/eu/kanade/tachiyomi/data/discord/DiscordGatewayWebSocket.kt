@@ -156,11 +156,11 @@ class DiscordGatewayWebSocket(
     private fun handleFatalClose(code: Int, reason: String) {
         closedByClient.set(true)
         _connectionState.value = false
-        _fatalError.value = "Auth failed ($code)"
         heartbeatJob?.cancel()
         reconnectJob?.cancel()
         logcat(LogPriority.WARN) { "[$TAG] Fatal Discord Gateway close code=$code reason=$reason" }
         onFatalAuthFailure(code, reason)
+        _fatalError.value = "Auth failed ($code)"
         runCatching { webSocket?.close(1000, "Fatal auth error") }
         scope.cancel()
     }

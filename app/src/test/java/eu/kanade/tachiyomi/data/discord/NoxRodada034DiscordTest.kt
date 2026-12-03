@@ -123,7 +123,7 @@ class NoxRodada034DiscordTest {
 
     @Test
     fun `gateway websocket halts reconnects immediately on fatal 4004 auth close code`() = runBlocking {
-        var fatalCode = -1
+        val fatalCode = java.util.concurrent.atomic.AtomicInteger(-1)
         val wsServer = LoopbackWebSocketServer(
             onOpen = { _, sendClose -> sendClose(4004, "Authentication failed") },
             onMessage = { _, _ -> },
@@ -135,13 +135,13 @@ class NoxRodada034DiscordTest {
                 status = "online",
                 gatewayUrl = "ws://127.0.0.1:${wsServer.port}/?encoding=json&v=10",
                 httpClient = OkHttpClient(),
-                onFatalAuthFailure = { code, _ -> fatalCode = code },
+                onFatalAuthFailure = { code, _ -> fatalCode.set(code) },
             )
             val err = withTimeout(5_000) {
                 client.fatalError.first { it != null }
             }
             assertNotNull(err)
-            assertEquals(4004, fatalCode)
+            assertEquals(4004, fatalCode.get())
             assertFalse(client.isConnected.value)
         } finally {
             wsServer.close()
