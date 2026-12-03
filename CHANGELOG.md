@@ -5,89 +5,51 @@ O workflow oficial de lançamento utiliza automaticamente a seção da versão p
 
 ## 0.3.0
 
-# Project Nox 0.3.0 — BETA
+### 🇧🇷 Português (Brasil)
+
+> **Primeira BETA pública (`Pre-release`):** marca o encerramento da fase ALFA (`0.2.x`), o rebranding para **Project Nox App** (`ProjectNox-org/project-nox-app`) e a consolidação acumulada entre **`v0.2.12 → v0.3.0`** (rodadas **03.0–03.4** sobre a base estrutural da `0.2.12`).
+
+#### Download recomendado
+<!-- DOWNLOAD_ASSETS_TABLE -->
+- Verificação SHA-256 disponível em [`SHA256SUMS.txt`](https://github.com/ProjectNox-org/project-nox-app/releases/download/v0.3.0/SHA256SUMS.txt). Não sabe qual arquitetura escolher? Baixe o **Universal**.
+
+#### Novidades e Reformulação visual
+- **Consentimento e defaults sem fricção:** diálogo inicial transparente para tradução online (sem consentimento fictício prévio) e configuração automática dos melhores padrões iniciais.
+- **Tradução automática de Novels (`NovelLanguageDetector`):** detecção automática do idioma de origem por capítulo, destino `AUTO` seguindo o idioma do aplicativo e alternância traduzido ↔ original no leitor.
+- **Novo tradutor gratuito MyMemory:** adicionado suporte ao **MyMemory** com cache, chunks, e-mail opcional para ampliar cota e tratamento de limite HTTP 429.
+- **Paralelismo adaptativo (`TranslationConcurrencyController`):** ajuste automático em `AUTO`, seleção manual de `AUTO` até `12` páginas e redução dinâmica por memória e estado térmico.
+- **Suíte OCR e remoção avançada de textos:** integração de `:dbnet-native` (`arm64-v8a`) e `:ppocr-sdk` com fallback inteligente (`AUTO_SMART`, `ML_KIT`, `PADDLE_OCR`, `DBNET_HYBRID`), inpainting `AotInpaintClient` + OpenCV ativo por padrão e auditoria de centralização/fontes/quebras em `BalloonTextShaper` e `SmartTranslationBlock`.
+- **Google Tradutor estabilizado:** uso de endpoint `client=at` em cliente isolado sem redirecionamento, serialização anti-429 (`GoogleTranslateRateLimiter`) e progresso interno monotônico por página.
+- **Estilos de interface independentes (`AppLayoutStyle`), temas e planos de fundo:** 5 layouts (**Nox**, **Mihon**, **Komikku**, **Yōkai**, **Tadami**), paletas ampliadas (padrão **Nox Obsidian Purple** + Tadami + esquemas Linux), 19 estilos de plano de fundo (incluindo **PNG/GIF customizados**) e perfil de desempenho (`PerformanceProfile`) adaptativo para aparelhos de entrada.
+- **Discord Rich Presence estilo Komikku:** título da obra em destaque, capítulos/episódios/progresso, pausa congelada em animes, enquadramento 1:1 de capas, ocultação +18/Incógnito, OAuth2 PKCE e suporte opcional a bridge RPC.
+- **Telegram Cloud, Telegram Drive e Telegram Extension:** cliente único TDLib compartilhado, cache seguro por digest SHA-256 (`PAGE_DIR_SEGMENT_REGEX`), navegador de canais/tópicos como fonte e gerenciamento de backups no Telegram Drive.
+- **Gamificação local e Nox Showcase:** sistema local de XP, níveis, streak e conquistas (`NoxGamificationManager`) com perfil personalizável e exportação em PNG (`NoxShowcaseScreen`, `NoxShowcasePngExporter`).
+- **Leitura local PDF/EPUB, Feed unificado e Base `0.2.8`–`0.2.12`:** suporte ampliado a PDF/EPUB locais (`ExternalPdfActivity`, `LocalDocumentActivity`, `PdfCoverHelper`), bandeiras `:flagkit`, Feed paginado + seções fixáveis, Atualizações v2 com filtro por fonte/mídia e badge `NOVO`, armazenamento Android 11+ com teste real de escrita e **zero repositórios de extensões pré-configurados** (`RemoveDefaultNoxExtensionStoresMigration`).
+- **Atualizador BETA (`ReleaseServiceImpl`):** suporte a canais `BETA`/`Pre-release` via `/releases?per_page=10` e filtro estrito para selecionar `.apk` sem confundir `SHA256SUMS.txt`.
 
 ---
 
-## 🇧🇷 Português (Brasil)
+### 🇺🇸 English
 
-> **Fase BETA (`Pre-release`):** marca o encerramento oficial da fase alfa (`0.2.x`) e consolida todo o ciclo local **Rodada 03.0–03.4** integrado com as melhorias estruturais de **`v0.2.8`–`v0.2.12`** em **`ProjectNox-org/project-nox-app`**.
+> **First public BETA (`Pre-release`):** marks the end of the ALPHA cycle (`0.2.x`), the rebranding to **Project Nox App** (`ProjectNox-org/project-nox-app`), and the full consolidation across **`v0.2.12 → v0.3.0`** (development rounds **03.0–03.4** merged with the `0.2.12` structural base).
 
-### 📥 Download
-
-**Recomendado para todos os dispositivos compatíveis:** [**`Project-Nox-0.3.0-universal.apk`**](https://github.com/ProjectNox-org/project-nox-app/releases/download/v0.3.0/Project-Nox-0.3.0-universal.apk) *(inclui todas as ABIs suportadas em um único pacote)*
-
-Arquiteturas individuais também disponíveis na release junto ao arquivo de verificação `SHA256SUMS.txt`:
-
+#### Recommended download
 <!-- DOWNLOAD_ASSETS_TABLE -->
+- Verify checksums against [`SHA256SUMS.txt`](https://github.com/ProjectNox-org/project-nox-app/releases/download/v0.3.0/SHA256SUMS.txt). Unsure which build to pick? Download **Universal**.
 
-> **Nota sobre assinatura e atualização:** todas as compilações oficiais são assinadas no CI com a mesma chave pública de produção da série `0.2.x`. Faça um backup local antes de atualizar para uma versão BETA.
-
-### 🚀 Destaques da Versão
-- **Rebranding & Novo Repositório Oficial:** migração para **Project Nox App** (`ProjectNox-org/project-nox-app`), atualização completa das referências internas (`AppUpdateChecker`, `AboutScreen`, URLs de documentação/issues, templates do GitHub e `PRIVACY.md`) e canal de atualizações preparado para detectar releases **BETA (`Pre-release`)**.
-- **Suíte Unificada de OCR e Tradução (Mangás e Novels):**
-  - Integração dos módulos nativos `:dbnet-native` (`libyomotsu_dbnet.so` em `arm64-v8a`) e `:ppocr-sdk` com fallback inteligente (`AUTO_SMART`, `ML_KIT`, `PADDLE_OCR`, `DBNET_HYBRID`) garantindo compatibilidade em dispositivos `arm64-v8a`, `armeabi-v7a`, `x86_64` e `x86`.
-  - Refatoração do motor gratuito **Google Tradutor** e inclusão do **MyMemory** (com suporte opcional a e-mail para ampliar cota diária), além de **Google ML Kit (Offline)**, **Google Gemini**, **Groq Cloud**, **DeepL**, **Azure AI Translator**, **DeepSeek**, **LibreTranslate** e **API Customizada (OpenAI / Ollama / OpenRouter)**.
-  - **Configuração Zero-Fricção:** autorização transparente para tradutores online no primeiro uso mantendo preferência explícita do usuário, além de configuração automática dos melhores motores e preferências de tradução para Light Novels.
-  - **Pós-edição PT-BR, Checkpoint & Paralelismo Adaptativo:** retomada automática de capítulos com OCR salvo em caso de throttling temporário, controle de paralelismo configurável (`TranslationConcurrencyController`) com proteção de RAM/temperatura e última auditoria de centralização/encaixe em balões e caixas de narração (`SmartTranslationBlock`, `BalloonTextShaper`).
-- **Discord Rich Presence:**
-  - Nova hierarquia visual inspirada no Komikku destacando o título da obra em primeiro plano seguida de capítulo/episódio/página/% para **Mangás**, **Animes** (com pausa congelada do cronômetro), **Novels** e **Navegação**.
-  - Enquadramento 1:1 de capas com proteção de privacidade (NSFW +18, Modo Incógnito, URLs locais/Telegram), logon autorizado via **OAuth2 PKCE** (sem captura de senha/WebView e sem secret fixo) e bridge RPC opcional configurável pelo usuário. *(Observação transparente: sem bridge RPC externo ou presença nativa do cliente Discord móvel para essa plataforma, a exibição ao vivo depende do endpoint configurado pelo usuário.)*
-- **Interface, Layouts, Temas e Planos de Fundo:**
-  - 5 layouts independentes de navegação (**Nox**, **Yōkai**, **Tadami**, **Komikku**, **Mihon**), com barra inferior compatível com `GlobalProgressBanner`.
-  - Catálogo expandido de paletas (`AppTheme`), incluindo **Nox Obsidian Purple**, paletas Tadami e comunidade Linux (Catppuccin, Dracula, Gruvbox, Rose Pine, Everforest, Kanagawa, Solarized).
-  - **19 estilos de plano de fundo** (`NoxAppBackground`), incluindo fundos cósmicos/shaders animados, fundos estáticos e importação de **PNG/GIF customizados**.
-- **Descoberta, Biblioteca e Consolidação (`v0.2.8`–`v0.2.12`):**
-  - **Feed / Descobrir Unificado:** feed paginado com controle de concorrência para centenas de fontes (Mangá, Anime e Novel) combinado com seções personalizadas fixáveis (Recentes, Populares e Buscas Salvas).
-  - **Biblioteca e Atualizações v2:** modo Yōkai (grid denso), lista única opcional, agrupamento dinâmico, filtros por mídia (`MediaFilterChips`) em Histórico/Atualizações, resumo de atualizações, filtro por fonte e badge `NOVO`.
-  - **Nuvem Telegram & Telegram Drive:** proteção de cliente único TDLib, deduplicação SHA-256 em uploads, cache isolado por digest seguro e **Telegram Drive** para backups/exportações.
-  - **Armazenamento Android 11+ & Privacidade:** permissão de acesso a arquivos corrigida com teste real de escrita e fallback seguro; **nenhum repositório de extensões vem pré-configurado** (`RemoveDefaultNoxExtensionStoresMigration`).
-
-### 🔄 Correções de Compatibilidade e Migração
-- Versionamento atualizado para `versionCode = 20` e `versionName = "0.3.0"`.
-- Preservação integral das migrações SQLDelight (`15.sqm`–`17.sqm`) e validação do schema snapshot em CI.
-- Filtro estrito de `.apk` no `ReleaseServiceImpl` evitando selecionar arquivos de checksum (`SHA256SUMS.txt`) como link de download no atualizador interno.
-
----
-
-## 🇺🇸 English
-
-> **BETA Phase (`Pre-release`):** marks the official end of the alpha cycle (`0.2.x`) and consolidates the full local **Rodada 03.0–03.4** engineering track together with all **`v0.2.8`–`v0.2.12`** structural improvements under **`ProjectNox-org/project-nox-app`**.
-
-### 📥 Download
-
-**Recommended for all supported devices:** [**`Project-Nox-0.3.0-universal.apk`**](https://github.com/ProjectNox-org/project-nox-app/releases/download/v0.3.0/Project-Nox-0.3.0-universal.apk) *(bundles all supported ABIs in a single installer)*
-
-Per-architecture APKs are also attached alongside `SHA256SUMS.txt`:
-
-<!-- DOWNLOAD_ASSETS_TABLE -->
-
-> **Signing & Upgrade Note:** all official release APKs are signed in CI with the same production release key used by the `0.2.x` series. Always back up your library before upgrading to a BETA build.
-
-### 🚀 Version Highlights
-- **Rebranding & Official Repository Rename:** rebranded as **Project Nox App** (`ProjectNox-org/project-nox-app`), updated internal URLs (`AppUpdateChecker`, `AboutScreen`, documentation/issue links, GitHub templates, and `PRIVACY.md`), and updated the in-app release checker to support **BETA (`Pre-release`)** channels.
-- **Unified OCR & Translation Suite (Manga & Novels):**
-  - Integrated `:dbnet-native` (`libyomotsu_dbnet.so` on `arm64-v8a`) and `:ppocr-sdk` with smart offline fallbacks (`AUTO_SMART`, `ML_KIT`, `PADDLE_OCR`, `DBNET_HYBRID`) across `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86`.
-  - Overhauled the free **Google Translate** pipeline and added **MyMemory** (with optional email quota expansion), **Google ML Kit (Offline)**, **Google Gemini**, **Groq Cloud**, **DeepL**, **Azure AI Translator**, **DeepSeek**, **LibreTranslate**, and **Custom API (OpenAI / Ollama / OpenRouter)**.
-  - **Zero-Friction Defaults:** transparent opt-in consent prompt for online manga translation matching the active engine and automatic best-engine defaults for Light Novels.
-  - **PT-BR Post-Editing, Checkpointing & Adaptive Concurrency:** checkpointed resume after transient throttling, user-tunable concurrency (`TranslationConcurrencyController`) with memory/thermal guards, and refined speech-bubble / narration box centering and fitting (`SmartTranslationBlock`, `BalloonTextShaper`).
-- **Discord Rich Presence:**
-  - Komikku-inspired hierarchy putting the series title first followed by chapter/episode/page/% across **Manga**, **Anime** (with frozen pause elapsed timer), **Novels**, and **Navigation**.
-  - Non-cropped 1:1 cover framing, automatic NSFW (+18) & Incognito privacy suppression, authorized **OAuth2 PKCE** flow (no WebView token scraping or embedded Client Secret), and optional user-configured RPC companion bridge.
-- **UI Layouts, Themes & Custom Backgrounds:**
-  - 5 independent navigation styles (**Nox**, **Yōkai**, **Tadami**, **Komikku**, **Mihon**) with `GlobalProgressBanner`-aware bottom bars.
-  - Expanded theme catalog (`AppTheme`) including **Nox Obsidian Purple**, Tadami palettes, and Linux community palettes (Catppuccin, Dracula, Gruvbox, Rose Pine, Everforest, Kanagawa, Solarized).
-  - **19 background options** including animated shaders, high-resolution static art, and **custom PNG/GIF backgrounds**.
-- **Discovery Feed, Library & Consolidation (`v0.2.8`–`v0.2.12`):**
-  - **Unified Discovery Feed:** bounded-concurrency paginated feed alongside optional pinned custom sections (Latest, Popular, Saved Searches).
-  - **Library & Updates v2:** Yōkai dense grid, optional single-list view, dynamic grouping, media filter chips (`MediaFilterChips`) in History & Updates, Updates summary card, source filter, and `NOVO` badge.
-  - **Telegram Cloud & Telegram Drive:** single-client TDLib safety, SHA-256 upload deduplication, digest-scoped page cache, and **Telegram Drive** for backups/exports.
-  - **Android 11+ Storage & Privacy:** verified all-files write probe with safe fallback; **no extension repositories ship enabled by default** (`RemoveDefaultNoxExtensionStoresMigration`).
-
-### 🔄 Compatibility & Migration Fixes
-- Bumped `versionCode = 20` and `versionName = "0.3.0"`.
-- Preserved all SQLDelight migrations (`15.sqm`–`17.sqm`) and schema snapshot checks in CI.
-- Hardened `ReleaseServiceImpl` asset selection to strictly filter `.apk` files so checksum files (`SHA256SUMS.txt`) are never mistaken for an installer.
+#### Highlights & Redesign
+- **Transparent consent & smart defaults:** first-run online translation consent prompt (without synthetic pre-consent) alongside sensible engine defaults for manga and light novels.
+- **Automated Light Novel translation (`NovelLanguageDetector`):** automatic chapter language detection, `AUTO` target following the active app locale, and instant translated ↔ original toggling.
+- **MyMemory free translator:** added **MyMemory** backend with chunking, caching, optional email quota expansion, and HTTP 429 handling.
+- **Adaptive concurrency (`TranslationConcurrencyController`):** hardware-aware `AUTO` concurrency, manual limits up to `12`, and dynamic memory/thermal throttling.
+- **OCR suite & advanced text removal:** integrated `:dbnet-native` (`arm64-v8a`) and `:ppocr-sdk` with `AUTO_SMART` / `ML_KIT` / `PADDLE_OCR` / `DBNET_HYBRID` fallbacks, default `AotInpaintClient` + OpenCV text cleanup, and `BalloonTextShaper` / `SmartTranslationBlock` centering & line-wrap refinements.
+- **Google Translate reliability fix:** `client=at` on an isolated no-redirect client, serialized anti-429 limiting, checkpoint resume (`OcrChapterCheckpointStore`, `nox_novel_checkpoints`), and monotonic per-page progress.
+- **Independent layouts (`AppLayoutStyle`), themes & backgrounds:** 5 decoupled UI layouts (**Nox**, **Mihon**, **Komikku**, **Yōkai**, **Tadami**), expanded themes (**Nox Obsidian Purple**, Tadami, Linux palettes), shader/static/**custom PNG & GIF backgrounds**, and entry-level `PerformanceProfile`.
+- **Komikku-style Discord Rich Presence:** series title prominence, manga/anime/novel/navigation formats, frozen anime pause elapsed time, 1:1 non-cropped covers, +18/Incognito privacy suppression, OAuth2 PKCE, and optional RPC bridge support.
+- **Telegram Cloud, Drive & Extension:** shared single TDLib client, traversal-hardened digest cache, channel/topic browsing source, and Telegram Drive backup storage.
+- **Local Gamification & Nox Showcase:** local XP, levels, streaks, and achievements (`NoxGamificationManager`) paired with **Nox Showcase** profile customization and PNG export.
+- **Local PDF/EPUB, Unified Feed & `0.2.8`–`0.2.12` Base:** local PDF/EPUB viewer & covers, `:flagkit` flags, paginated discovery Feed + pinned sections, Updates v2 with source/media filters & `NOVO` badge, Android 11+ storage write probe, and **no pre-configured default extension stores**.
+- **BETA-aware updater (`ReleaseServiceImpl`):** detects `Pre-release` channels and strictly filters `.apk` assets over checksum files.
 
 ## 0.2.12
 
