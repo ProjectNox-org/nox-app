@@ -161,11 +161,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$VERSION" == 0.3.* || "$VERSION" == *beta* || "$VERSION" == *alpha* || "$VERSION" == *-rc* ]]; then
+          if [[ "$VERSION" == *-alpha* || "$VERSION" == *-rc* || "$VERSION" == *-dev* || "$VERSION" == *-exp* || "$VERSION" == *-pre* || "$VERSION" == 0.2.* ]]; then
             PRERELEASE="true"
-            TITLE="Project Nox ${VERSION} — BETA"
           else
             PRERELEASE="false"
+          fi
+          if [[ "$VERSION" == 0.3.* || "$VERSION" == *beta* ]]; then
+            TITLE="Project Nox ${VERSION} — BETA"
+          elif [[ "$VERSION" == *alpha* ]]; then
+            TITLE="Project Nox ${VERSION} — ALPHA"
+          else
             TITLE="Project Nox ${VERSION}"
           fi
           echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
