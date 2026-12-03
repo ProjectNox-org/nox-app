@@ -62,8 +62,11 @@ class TachiyomiImageDecoder(private val resources: ImageSource, private val opti
             scale = options.scale,
         )
 
-        var bitmap = decoder.decode(sampleSize = sampleSize)
-        decoder.recycle()
+        var bitmap = try {
+            decoder.decode(sampleSize = sampleSize)
+        } finally {
+            decoder.recycle()
+        }
 
         check(bitmap != null) { "Failed to decode image" }
 
@@ -103,35 +106,47 @@ class TachiyomiImageDecoder(private val resources: ImageSource, private val opti
             dstHeight = options.size.heightPx(options.scale) { decoder.height },
             scale = options.scale,
         )
-        val page = decoder.decode(sampleSize = sampleSize)
-        decoder.recycle()
+        val page = try {
+            decoder.decode(sampleSize = sampleSize)
+        } finally {
+            decoder.recycle()
+        }
         check(page != null) { "Failed to decode image" }
 
-        val config = page.config ?: Bitmap.Config.ARGB_8888
-        val bytesPerPixel = page.rowBytes / page.width
-        val budgetWidth = sqrt(MAX_PAGE_BYTES.toDouble() / bytesPerPixel * page.width / page.height).toInt()
-        val stripWidth = maxOf(viewWidth, min(page.width, budgetWidth))
-            // Older GPUs can't draw a texture wider than this
-            .coerceAtMost(MAX_STRIP_WIDTH)
-            .coerceIn(1, page.width)
-        val scale = stripWidth.toFloat() / page.width
+        var isSampled = false
+        val strips = try {
+            val config = page.config ?: Bitmap.Config.ARGB_8888
+            val bytesPerPixel = page.rowBytes / page.width
+            val budgetWidth = sqrt(MAX_PAGE_BYTES.toDouble() / bytesPerPixel * page.width / page.height).toInt()
+            val stripWidth = maxOf(viewWidth, min(page.width, budgetWidth))
+                // Older GPUs can't draw a texture wider than this
+                .coerceAtMost(MAX_STRIP_WIDTH)
+                .coerceIn(1, page.width)
+            isSampled = stripWidth < srcWidth
+            val scale = stripWidth.toFloat() / page.width
 
-        // Strips of about the same size in bytes, so each takes about as long to upload
-        val stripRows = (STRIP_BYTES / (stripWidth * bytesPerPixel)).coerceAtLeast(1)
-        val bandRows = (stripRows / scale).toInt().coerceIn(1, page.height)
-        val matrix = Matrix().apply { setScale(scale, scale) }
-        val strips = (0..<page.height step bandRows).map { top ->
-            val rows = min(bandRows, page.height - top)
-            val band = if (stripWidth < page.width) {
-                Bitmap.createBitmap(page, 0, top, page.width, rows, matrix, true)
-            } else {
-                Bitmap.createBitmap(page, 0, top, page.width, rows)
+            // Strips of about the same size in bytes, so each takes about as long to upload
+            val stripRows = (STRIP_BYTES / (stripWidth * bytesPerPixel)).coerceAtLeast(1)
+            val bandRows = (stripRows / scale).toInt().coerceIn(1, page.height)
+            val matrix = Matrix().apply { setScale(scale, scale) }
+            (0..<page.height step bandRows).map { top ->
+                val rows = min(bandRows, page.height - top)
+                val band = if (stripWidth < page.width) {
+                    Bitmap.createBitmap(page, 0, top, page.width, rows, matrix, true)
+                } else {
+                    Bitmap.createBitmap(page, 0, top, page.width, rows)
+                }
+                // createBitmap returns a mutable bitmap despite its docs, and copy is the only way to an immutable one
+                try {
+                    band.copy(config, false)
+                } finally {
+                    if (band !== page) band.recycle()
+                }
             }
-            // createBitmap returns a mutable bitmap despite its docs, and copy is the only way to an immutable one
-            band.copy(config, false).also { if (band !== page) band.recycle() }
+        } finally {
+            page.recycle()
         }
-        page.recycle()
-        DecodeResult(image = StripsImage(strips), isSampled = stripWidth < srcWidth)
+        DecodeResult(image = StripsImage(strips), isSampled = isSampled)
     }
 
     class Factory : Decoder.Factory {

@@ -25,6 +25,18 @@ if (Config.includeTelemetry) {
 }
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
+val localPropertiesFile = rootProject.file("local.properties")
+val localProperties = Properties().apply {
+    if (localPropertiesFile.exists()) {
+        FileInputStream(localPropertiesFile).use { load(it) }
+    }
+}
+val discordApplicationId = (
+    localProperties.getProperty("nox.discord.applicationId")
+        ?: findProperty("nox.discord.applicationId")?.toString()
+        ?: System.getenv("NOX_DISCORD_APPLICATION_ID")
+        ?: ""
+    ).trim()
 
 android {
     namespace = "eu.kanade.tachiyomi"
@@ -32,7 +44,7 @@ android {
     defaultConfig {
         applicationId = "org.projectnox.nox"
 
-        versionCode = 9
+        versionCode = 19
         versionName = "0.2.7"
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
@@ -40,6 +52,7 @@ android {
         buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLatestCommitTime = false)}\"")
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
+        buildConfigField("String", "DISCORD_APPLICATION_ID", "\"${discordApplicationId.replace("\"", "")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -103,26 +116,18 @@ android {
     packaging {
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so")
-            // The optional PaddleOCR/DBNet engine carries ~100 MB of native libs and models and is
-            // not reachable in Nox (translation uses ML Kit); keep it out of the APK.
-            excludes += listOf(
-                "**/libtdjni.so",
-                "**/libonnxruntime.so",
-                "**/libopencv_java4.so",
-                "**/libopencv_*.so",
-                "**/libyomotsu_dbnet.so",
-            )
             // Compress the native libraries inside the APK; this roughly halves the download at
             // the cost of extracting them on install.
             useLegacyPackaging = true
         }
         resources {
-            excludes += setOf("assets/models/**", "assets/dbnet/**", "kotlin-tooling-metadata.json", "LICENSE.txt", "META-INF/**/*.properties", "META-INF/**/LICENSE.txt", "META-INF/*.properties", "META-INF/*.version", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST", "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/README.md")
+            excludes += setOf("kotlin-tooling-metadata.json", "LICENSE.txt", "META-INF/**/*.properties", "META-INF/**/LICENSE.txt", "META-INF/*.properties", "META-INF/*.version", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST", "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/README.md")
         }
     }
     dependenciesInfo { includeInApk = Config.includeDependencyInfo; includeInBundle = Config.includeDependencyInfo }
     buildFeatures { viewBinding = true; buildConfig = true; aidl = true }
     lint { abortOnError = false; checkReleaseBuilds = false }
+    testOptions { unitTests.all { it.maxHeapSize = "2048m" } }
 }
 
 kotlin {
@@ -154,7 +159,7 @@ dependencies {
     implementation(libs.nanohttpd)
     implementation(libs.bundles.cast)
     baselineProfile(projects.baselineProfile)
-    implementation(projects.i18n); implementation(projects.i18nAniyomi); implementation(projects.i18nAt); implementation(projects.core.archive); implementation(projects.core.common); implementation(projects.core.viewmodel); implementation(projects.coreMetadata); implementation(projects.sourceApi); implementation(projects.sourceLocal); implementation(projects.data); implementation(projects.domain); implementation(projects.presentationCore); implementation(projects.presentationWidget); implementation(projects.telemetry)
+    implementation(projects.i18n); implementation(projects.i18nAniyomi); implementation(projects.i18nAt); implementation(projects.core.archive); implementation(projects.core.common); implementation(projects.core.viewmodel); implementation(projects.coreMetadata); implementation(projects.sourceApi); implementation(projects.sourceLocal); implementation(projects.data); implementation(projects.domain); implementation(projects.presentationCore); implementation(projects.presentationWidget); implementation(projects.telemetry); implementation(projects.flagkit)
     implementation(projects.dbnetNative)
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

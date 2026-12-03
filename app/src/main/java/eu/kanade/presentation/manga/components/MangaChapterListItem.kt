@@ -42,15 +42,19 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.translation.model.Translation
+import eu.kanade.translation.model.TranslationProgress
+import eu.kanade.translation.model.TranslationStage
 import me.saket.swipe.SwipeableActionsBox
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.at.ATMR
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
 import tachiyomi.presentation.core.i18n.stringResource
@@ -69,6 +73,7 @@ fun MangaChapterListItem(
     downloadStateProvider: () -> Download.State,
     // TachiyomiAT
     translationStateProvider: () -> Translation.State,
+    translationProgressProvider: () -> TranslationProgress = { TranslationProgress() },
     downloadProgressProvider: () -> Int,
     chapterSwipeStartAction: LibraryPreferences.ChapterSwipeAction,
     chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
@@ -226,13 +231,44 @@ fun MangaChapterListItem(
                         modifier = Modifier.clickable { summaryExpanded = !summaryExpanded },
                     )
                 }
+
+                val translationProgress = translationProgressProvider()
+                val statusLabel = resolveTranslationProgressLabel(translationProgress)
+                if (statusLabel != null) {
+                    val statusColor = when (translationProgress.stage) {
+                        TranslationStage.FAILED -> MaterialTheme.colorScheme.error
+                        TranslationStage.WAITING_TRANSLATOR, TranslationStage.WAITING_NETWORK -> MaterialTheme.colorScheme.tertiary
+                        TranslationStage.RECOGNIZING_TEXT,
+                        TranslationStage.TRANSLATING,
+                        TranslationStage.APPLYING_TRANSLATION,
+                        TranslationStage.FINALIZING,
+                        TranslationStage.COMPLETED,
+                        -> MaterialTheme.colorScheme.primary
+                        TranslationStage.QUEUED,
+                        TranslationStage.PAUSED,
+                        -> LocalContentColor.current.copy(alpha = SECONDARY_ALPHA)
+                        TranslationStage.IDLE -> LocalContentColor.current
+                    }
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             // TachiyomiAT
-            if (onTranslationClick != null && downloadStateProvider() == Download.State.DOWNLOADED) {
+            if (onTranslationClick != null &&
+                (downloadStateProvider() == Download.State.DOWNLOADED ||
+                    translationStateProvider() != Translation.State.NOT_TRANSLATED ||
+                    translationProgressProvider().stage != TranslationStage.IDLE)
+            ) {
                 ChapterTranslationIndicator(
                     enabled = true,
                     modifier = Modifier.padding(start = 4.dp),
                     translationStateProvider = translationStateProvider,
+                    translationProgressProvider = translationProgressProvider,
                     onClick = { onTranslationClick.invoke(it) },
                 )
             }
@@ -244,6 +280,81 @@ fun MangaChapterListItem(
                 onClick = { onDownloadClick?.invoke(it) },
             )
         }
+    }
+}
+
+@Composable
+private fun resolveTranslationProgressLabel(progress: TranslationProgress): String? {
+    val total = progress.totalPages
+    val completed = progress.completedPages.coerceIn(0, total.coerceAtLeast(0))
+    val percent = progress.progressPercent
+    return when (progress.stage) {
+        TranslationStage.IDLE -> null
+        TranslationStage.QUEUED -> stringResource(ATMR.strings.translation_stage_queued)
+        TranslationStage.RECOGNIZING_TEXT -> {
+            if (total > 0 && percent != null) {
+                stringResource(ATMR.strings.translation_stage_recognizing, completed, total, percent)
+            } else if (total > 0) {
+                stringResource(ATMR.strings.translation_stage_recognizing_nopct, completed, total)
+            } else {
+                stringResource(ATMR.strings.translation_notification_preparing)
+            }
+        }
+        TranslationStage.TRANSLATING -> {
+            if (total > 0 && percent != null) {
+                stringResource(ATMR.strings.translation_stage_translating, completed, total, percent)
+            } else if (total > 0) {
+                stringResource(ATMR.strings.translation_stage_translating_nopct, completed, total)
+            } else {
+                stringResource(ATMR.strings.translation_notification_preparing)
+            }
+        }
+        TranslationStage.APPLYING_TRANSLATION -> {
+            if (total > 0 && percent != null) {
+                stringResource(ATMR.strings.translation_stage_applying, completed, total, percent)
+            } else if (total > 0) {
+                stringResource(ATMR.strings.translation_stage_applying_nopct, completed, total)
+            } else {
+                stringResource(ATMR.strings.translation_notification_preparing)
+            }
+        }
+        TranslationStage.FINALIZING -> {
+            if (total > 0 && percent != null) {
+                stringResource(ATMR.strings.translation_stage_finalizing, completed, total, percent)
+            } else if (total > 0) {
+                stringResource(ATMR.strings.translation_stage_finalizing_nopct, completed, total)
+            } else {
+                stringResource(ATMR.strings.translation_notification_preparing)
+            }
+        }
+        TranslationStage.COMPLETED -> {
+            if (total > 0) {
+                stringResource(ATMR.strings.translation_stage_completed_pages, total, total)
+            } else {
+                null
+            }
+        }
+        TranslationStage.WAITING_TRANSLATOR -> {
+            val resumeAt = progress.resumeAtMs
+            if (resumeAt != null && resumeAt > System.currentTimeMillis()) {
+                val ctx = LocalContext.current
+                val formattedTime = remember(resumeAt) {
+                    android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(resumeAt))
+                }
+                stringResource(ATMR.strings.translation_waiting_translator_resume_time, formattedTime)
+            } else {
+                stringResource(ATMR.strings.translation_waiting_translator_saved)
+            }
+        }
+        TranslationStage.WAITING_NETWORK -> stringResource(ATMR.strings.translation_waiting_network_saved)
+        TranslationStage.PAUSED -> {
+            if (total > 0) {
+                stringResource(ATMR.strings.translation_stage_paused_pages, completed, total)
+            } else {
+                stringResource(ATMR.strings.translation_stage_paused)
+            }
+        }
+        TranslationStage.FAILED -> stringResource(ATMR.strings.translation_stage_failed)
     }
 }
 

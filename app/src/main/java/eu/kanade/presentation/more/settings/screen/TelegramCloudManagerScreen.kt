@@ -13,16 +13,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderSpecial
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
@@ -35,13 +38,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import eu.kanade.tachiyomi.data.telegram.TelegramCloudDestination
+import eu.kanade.tachiyomi.data.telegram.TelegramWorkDestination
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -58,6 +67,7 @@ import eu.kanade.presentation.components.AppBarTitle
 import eu.kanade.presentation.components.SearchToolbar
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.telegram.CloudManga
+import eu.kanade.tachiyomi.data.telegram.LocalScanSeries
 import eu.kanade.tachiyomi.data.telegram.TelegramCloudManager
 import androidx.compose.ui.platform.LocalContext
 import tachiyomi.core.common.i18n.stringResource
@@ -75,6 +85,8 @@ class TelegramCloudManagerScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val context = LocalContext.current
         val cloudManager = remember { Injekt.get<TelegramCloudManager>() }
+        val telegramPrefs = remember { Injekt.get<tachiyomi.domain.telegram.TelegramPreferences>() }
+        val networkHelper = remember { Injekt.get<eu.kanade.tachiyomi.network.NetworkHelper>() }
         val scope = rememberCoroutineScope()
         val snackbarHostState = remember { SnackbarHostState() }
 
@@ -86,6 +98,13 @@ class TelegramCloudManagerScreen : Screen() {
         val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
         var downloadingChapterKey by remember { mutableStateOf<String?>(null) }
         var mangaToDelete by remember { mutableStateOf<CloudManga?>(null) }
+        var topicTargetWork by remember { mutableStateOf<Pair<Long, String>?>(null) }
+        var workDestinationsVersion by remember { mutableStateOf(0) }
+        val localQueue by cloudManager.localUploadQueue.collectAsState()
+        val isLocalQueueRunning by cloudManager.isLocalQueueRunning.collectAsState()
+        var showLocalPicker by remember { mutableStateOf(false) }
+        var localScanLoading by remember { mutableStateOf(false) }
+        var localSeries by remember { mutableStateOf<List<LocalScanSeries>>(emptyList()) }
 
         val filteredMangas = remember(mangas, searchQuery) {
             val query = searchQuery?.trim()
@@ -104,12 +123,24 @@ class TelegramCloudManagerScreen : Screen() {
         Scaffold(
             topBar = {
                 SearchToolbar(
-                    titleContent = { AppBarTitle(stringResource(MR.strings.pref_telegram_cloud_manager)) },
+                    titleContent = { AppBarTitle(stringResource(MR.strings.telegram_cloud_toolbar_title)) },
                     searchQuery = searchQuery,
                     onChangeSearchQuery = { searchQuery = it },
                     placeholderText = stringResource(MR.strings.telegram_cloud_search_hint),
                     navigateUp = { navigator.pop() },
                     actions = {
+                        IconButton(
+                            onClick = {
+                                showLocalPicker = true
+                                localScanLoading = true
+                                scope.launch {
+                                    localSeries = cloudManager.scanLocalSourceSeries()
+                                    localScanLoading = false
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Outlined.CloudUpload, contentDescription = stringResource(MR.strings.telegram_cloud_send_from_local))
+                        }
                         IconButton(
                             onClick = {
                                 scope.launch {
@@ -140,6 +171,71 @@ class TelegramCloudManagerScreen : Screen() {
                     .fillMaxSize()
                     .padding(paddingValues)
             ) {
+                if (localQueue.isNotEmpty()) {
+                    val pendingOrActive = localQueue.count {
+                        it.status == "PENDING" || it.status == "PACKAGING" || it.status == "UPLOADING" || it.status == "VERIFYING"
+                    }
+                    val completedCount = localQueue.count { it.status == "COMPLETED" }
+                    val failedCount = localQueue.count { it.status == "FAILED" || it.status == "CANCELLED" }
+                    val totalActiveOrDone = localQueue.count { it.status != "SKIPPED_DUPLICATE" }.coerceAtLeast(1)
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    MR.strings.telegram_cloud_queue_summary,
+                                    completedCount,
+                                    totalActiveOrDone,
+                                    pendingOrActive,
+                                    failedCount,
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            val activeItem = localQueue.firstOrNull {
+                                it.status == "PACKAGING" || it.status == "UPLOADING" || it.status == "VERIFYING"
+                            }
+                            if (activeItem != null) {
+                                Text(
+                                    text = "${activeItem.mangaTitle} — ${activeItem.chapterName} (${activeItem.status})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (isLocalQueueRunning || pendingOrActive > 0) {
+                                LinearProgressIndicator(
+                                    progress = { (completedCount.toFloat() / totalActiveOrDone.toFloat()).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (pendingOrActive > 0 || isLocalQueueRunning) {
+                                    TextButton(onClick = { cloudManager.cancelLocalUploadQueue() }) {
+                                        Text(stringResource(MR.strings.action_cancel))
+                                    }
+                                }
+                                if (failedCount > 0) {
+                                    TextButton(onClick = { cloudManager.retryFailedLocalUploads() }) {
+                                        Text(stringResource(MR.strings.action_retry))
+                                    }
+                                }
+                                if (!isLocalQueueRunning && pendingOrActive == 0) {
+                                    TextButton(onClick = { cloudManager.clearCompletedLocalQueue() }) {
+                                        Text(stringResource(MR.strings.telegram_cloud_queue_clear))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (mangas.isEmpty() && !isSyncing) {
                     Column(
                         modifier = Modifier
@@ -218,7 +314,7 @@ class TelegramCloudManagerScreen : Screen() {
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(filteredMangas, key = { it.title }) { manga ->
+                        itemsIndexed(filteredMangas, key = { index, manga -> "${index}_${manga.title}" }) { _, manga ->
                             val isExpanded = expandedMap[manga.title] == true
                             val isDownloadingThis = downloadingManga == manga.title
 
@@ -245,6 +341,9 @@ class TelegramCloudManagerScreen : Screen() {
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
+                                            val workDest = remember(manga.title, workDestinationsVersion) {
+                                                TelegramCloudDestination.findWorkDestination(telegramPrefs, mangaTitle = manga.title)
+                                            }
                                             Text(
                                                 text = manga.title,
                                                 style = MaterialTheme.typography.titleMedium,
@@ -254,6 +353,27 @@ class TelegramCloudManagerScreen : Screen() {
                                                 text = stringResource(MR.strings.telegram_cloud_chapters_count, manga.chapters.size),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            val destSummary = when {
+                                                workDest?.topicId != null -> "Tópico #${workDest.topicId}" +
+                                                    (workDest.topicTitle?.let { " ($it)" } ?: "")
+                                                workDest?.chatId?.isNotBlank() == true -> "Chat ${workDest.chatId}"
+                                                else -> "Destino global padrão"
+                                            }
+                                            Text(
+                                                text = destSummary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (workDest != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { topicTargetWork = 0L to manga.title },
+                                            enabled = downloadingManga == null && downloadingChapterKey == null,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Forum,
+                                                contentDescription = "Definir chat/tópico desta obra",
+                                                tint = MaterialTheme.colorScheme.primary,
                                             )
                                         }
                                         IconButton(
@@ -465,6 +585,305 @@ class TelegramCloudManagerScreen : Screen() {
                         Text(stringResource(MR.strings.action_cancel))
                     }
                 }
+            )
+        }
+
+        if (showLocalPicker) {
+            AlertDialog(
+                onDismissRequest = { showLocalPicker = false },
+                title = { Text(stringResource(MR.strings.telegram_cloud_send_from_local)) },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(MR.strings.telegram_cloud_local_safety_promise),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (localScanLoading) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text(stringResource(MR.strings.telegram_cloud_scanning_local))
+                            }
+                        } else if (localSeries.isEmpty()) {
+                            Text(
+                                text = stringResource(MR.strings.telegram_cloud_local_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.height(280.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(localSeries, key = { it.dirName }) { series ->
+                                    val sizeMb = String.format(java.util.Locale.US, "%.1f MB", series.totalBytes / (1024.0 * 1024.0))
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                val seriesDest = remember(series.title, workDestinationsVersion) {
+                                                    TelegramCloudDestination.findWorkDestination(telegramPrefs, mangaTitle = series.title)
+                                                }
+                                                Text(
+                                                    text = series.title,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = "${series.chaptersCount} caps • $sizeMb" +
+                                                        (if (series.duplicateCount > 0) " • ${series.duplicateCount} na nuvem" else "") +
+                                                        (if (series.over20MbCount > 0) " • >20MB (${series.over20MbCount})" else "") +
+                                                        (if (seriesDest?.topicId != null) " • Tópico #${seriesDest.topicId}" else ""),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { topicTargetWork = 0L to series.title },
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Forum,
+                                                    contentDescription = "Definir tópico para esta obra",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        val added = cloudManager.enqueueLocalScanSeries(series)
+                                                        snackbarHostState.showSnackbar(
+                                                            context.stringResource(MR.strings.telegram_cloud_send_queued_toast, added),
+                                                        )
+                                                    }
+                                                },
+                                            ) {
+                                                Text(stringResource(MR.strings.telegram_cloud_send_action_short))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (!localScanLoading && localSeries.isNotEmpty()) {
+                        Button(
+                            onClick = {
+                                showLocalPicker = false
+                                scope.launch {
+                                    var total = 0
+                                    for (s in localSeries) {
+                                        total += cloudManager.enqueueLocalScanSeries(s)
+                                    }
+                                    snackbarHostState.showSnackbar(
+                                        context.stringResource(MR.strings.telegram_cloud_send_queued_toast, total),
+                                    )
+                                }
+                            },
+                        ) {
+                            Text(stringResource(MR.strings.telegram_cloud_send_all_local))
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showLocalPicker = false }) {
+                        Text(stringResource(MR.strings.action_close))
+                    }
+                },
+            )
+        }
+
+        val targetWork = topicTargetWork
+        if (targetWork != null) {
+            val (targetMangaId, targetMangaTitle) = targetWork
+            val existingDest = remember(targetMangaId, targetMangaTitle, workDestinationsVersion) {
+                TelegramCloudDestination.findWorkDestination(telegramPrefs, targetMangaId, targetMangaTitle)
+            }
+            val knownTopics = remember(workDestinationsVersion) {
+                TelegramCloudDestination.loadKnownTopics(telegramPrefs)
+            }
+            var chatInput by remember(targetWork) { mutableStateOf(existingDest?.chatId.orEmpty()) }
+            var topicInput by remember(targetWork) {
+                mutableStateOf(existingDest?.topicId?.toString().orEmpty())
+            }
+            var topicTitleInput by remember(targetWork) {
+                mutableStateOf(existingDest?.topicTitle.orEmpty())
+            }
+            var topicError by remember(targetWork) { mutableStateOf<String?>(null) }
+            var creatingTopic by remember(targetWork) { mutableStateOf(false) }
+
+            AlertDialog(
+                onDismissRequest = { if (!creatingTopic) topicTargetWork = null },
+                title = { Text("Destino no Telegram: $targetMangaTitle") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Defina um chat/grupo e opcionalmente um tópico de fórum (ou cole o link t.me/.../123). Se o tópico falhar no envio, o upload falha explicitamente sem fallback silencioso.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = chatInput,
+                            onValueChange = { chatInput = it },
+                            label = { Text("Chat / Grupo ID (vazio = padrão global)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = topicInput,
+                            onValueChange = { raw ->
+                                topicError = null
+                                val parsed = TelegramCloudDestination.parseTopicInput(raw)
+                                if (parsed != null && raw.contains("t.me/", ignoreCase = true)) {
+                                    topicInput = parsed.topicId.toString()
+                                    if (!parsed.chatIdHint.isNullOrBlank() && parsed.chatIdHint.startsWith("-100")) {
+                                        chatInput = parsed.chatIdHint
+                                    }
+                                } else {
+                                    topicInput = raw
+                                }
+                            },
+                            label = { Text("Tópico ID ou link t.me/c/.../123 (opcional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = topicTitleInput,
+                            onValueChange = { topicTitleInput = it },
+                            label = { Text("Rótulo do tópico (opcional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (knownTopics.isNotEmpty()) {
+                            Text(
+                                text = "Tópicos recentes:",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            knownTopics.take(4).forEach { kt ->
+                                TextButton(
+                                    onClick = {
+                                        chatInput = kt.chatId
+                                        topicInput = kt.topicId.toString()
+                                        topicTitleInput = kt.title
+                                    },
+                                ) {
+                                    Text("#${kt.topicId} • ${kt.title} (${kt.chatId})")
+                                }
+                            }
+                        }
+                        if (telegramPrefs.botToken.get().isNotBlank() &&
+                            (chatInput.trim().ifBlank { telegramPrefs.chatId.get().trim() }).toLongOrNull() != null
+                        ) {
+                            OutlinedButton(
+                                enabled = !creatingTopic,
+                                onClick = {
+                                    creatingTopic = true
+                                    topicError = null
+                                    scope.launch {
+                                        val effectiveChat = chatInput.trim().ifBlank { telegramPrefs.chatId.get().trim() }.toLong()
+                                        val res = TelegramCloudDestination.createForumTopicViaBotApi(
+                                            client = networkHelper.client,
+                                            botToken = telegramPrefs.botToken.get(),
+                                            chatId = effectiveChat,
+                                            name = targetMangaTitle,
+                                            preferences = telegramPrefs,
+                                        )
+                                        creatingTopic = false
+                                        res.onSuccess { created ->
+                                            chatInput = created.chatId
+                                            topicInput = created.topicId.toString()
+                                            topicTitleInput = created.title
+                                            workDestinationsVersion++
+                                        }.onFailure { err ->
+                                            topicError = err.message
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (creatingTopic) "Criando tópico..." else "Criar tópico '${targetMangaTitle.take(24)}' via Bot API")
+                            }
+                        }
+                        if (!topicError.isNullOrBlank()) {
+                            Text(
+                                text = topicError!!,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !creatingTopic,
+                        onClick = {
+                            val trimmedTopic = topicInput.trim()
+                            val parsedTopic = if (trimmedTopic.isEmpty()) {
+                                null
+                            } else {
+                                TelegramCloudDestination.parseTopicInput(trimmedTopic)?.topicId
+                                    ?: run {
+                                        topicError = "Tópico inválido: informe ID numérico > 0 ou URL t.me válido."
+                                        return@Button
+                                    }
+                            }
+                            TelegramCloudDestination.upsertWorkDestination(
+                                telegramPrefs,
+                                TelegramWorkDestination(
+                                    mangaId = targetMangaId,
+                                    mangaTitle = targetMangaTitle,
+                                    chatId = chatInput.trim(),
+                                    topicId = parsedTopic,
+                                    topicTitle = topicTitleInput.trim().ifBlank { null },
+                                ),
+                            )
+                            workDestinationsVersion++
+                            topicTargetWork = null
+                        },
+                    ) {
+                        Text("Salvar destino")
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (existingDest != null) {
+                            TextButton(
+                                enabled = !creatingTopic,
+                                onClick = {
+                                    TelegramCloudDestination.clearWorkDestination(
+                                        telegramPrefs,
+                                        targetMangaId,
+                                        targetMangaTitle,
+                                    )
+                                    workDestinationsVersion++
+                                    topicTargetWork = null
+                                },
+                            ) {
+                                Text("Usar global")
+                            }
+                        }
+                        TextButton(
+                            enabled = !creatingTopic,
+                            onClick = { topicTargetWork = null },
+                        ) {
+                            Text(stringResource(MR.strings.action_close))
+                        }
+                    }
+                },
             )
         }
     }

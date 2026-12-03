@@ -64,31 +64,32 @@ class DeepLinkScreen(
                             ),
                         )
                     } else {
-                        navigator.pop()
-                        val source = uy.kohesive.injekt.Injekt.get<tachiyomi.domain.source.service.SourceManager>().get(
-                            resultState.manga.source,
-                        )
-                        val intent = when (source) {
-                            is eu.kanade.tachiyomi.animesource.AnimeSource ->
-                                eu.kanade.tachiyomi.ui.player.PlayerActivity.newIntent(
-                                    context,
-                                    resultState.manga.id,
+                        androidx.compose.runtime.LaunchedEffect(resultState.chapterId) {
+                            val chapter = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                uy.kohesive.injekt.Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>().await(
                                     resultState.chapterId,
                                 )
-                            is eu.kanade.tachiyomi.source.INovelSource ->
-                                eu.kanade.tachiyomi.ui.reader.NovelReaderActivity.newIntent(
-                                    context,
-                                    resultState.manga.id,
-                                    resultState.chapterId,
+                            }
+                            val source = uy.kohesive.injekt.Injekt.get<tachiyomi.domain.source.service.SourceManager>().get(
+                                resultState.manga.source,
+                            )
+                            val intent = if (chapter != null) {
+                                eu.kanade.tachiyomi.ui.reader.ChapterReaderRouter.newReaderIntent(
+                                    context = context,
+                                    manga = resultState.manga,
+                                    chapter = chapter,
+                                    source = source,
                                 )
-                            else ->
+                            } else {
                                 ReaderActivity.newIntent(
                                     context,
                                     resultState.manga.id,
                                     resultState.chapterId,
                                 )
+                            }
+                            navigator.pop()
+                            context.startActivity(intent)
                         }
-                        context.startActivity(intent)
                     }
                 }
             }

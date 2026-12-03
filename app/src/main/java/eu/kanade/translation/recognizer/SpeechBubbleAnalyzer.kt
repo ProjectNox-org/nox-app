@@ -23,6 +23,9 @@ data class SpeechBubbleAnalysis(
     val backgroundColor: Int?,
     val foregroundColor: Int? = null,
     val balloonDetected: Boolean = false,
+    val regionType: String = TranslationBlock.REGION_TYPE_DIALOGUE,
+    val contourLeftFractions: List<Float> = emptyList(),
+    val contourRightFractions: List<Float> = emptyList(),
 )
 
 class SpeechBubbleAnalyzer(
@@ -54,14 +57,545 @@ class SpeechBubbleAnalyzer(
         } else {
             fallbackLayout
         }
+        val resolvedLayoutInitial = (detectedLayout ?: resolvedFallbackLayout).clamped(pageWidth.toFloat(), pageHeight.toFloat())
+        val isCaptionBox = detectedLayout != null && overlayColor != null && !hasCurvedOuterCorners(
+            left = toBitmapX(resolvedLayoutInitial.x),
+            right = toBitmapX(resolvedLayoutInitial.x + resolvedLayoutInitial.width),
+            top = toBitmapY(resolvedLayoutInitial.y),
+            bottom = toBitmapY(resolvedLayoutInitial.y + resolvedLayoutInitial.height),
+            backgroundColor = overlayColor,
+        ) && (resolvedLayoutInitial.width / resolvedLayoutInitial.height.coerceAtLeast(1f)) !in 0.85f..1.18f
+
+        val contour2d = if (detectedLayout != null && overlayColor != null) {
+            analyzeContour2D(
+                region = resolvedLayoutInitial,
+                backgroundColor = overlayColor,
+                originalSources = originalSources,
+                uniformBox = isCaptionBox,
+            )
+        } else {
+            Contour2DResult(
+                trimmedRegion = resolvedLayoutInitial,
+                leftFractions = emptyList(),
+                rightFractions = emptyList(),
+                jaggedShoutRatio = 0f,
+            )
+        }
+        val resolvedLayout = contour2d.trimmedRegion.clamped(pageWidth.toFloat(), pageHeight.toFloat())
+        val shoutTextSignal = block.text.contains('!') || block.text.contains('！') ||
+            (block.text.length >= 4 && block.text == block.text.uppercase() && block.text.any { it.isLetter() })
+        val shortExclamationSfx = block.text.length <= 14 &&
+            (block.text.endsWith('!') || block.text.endsWith('！')) &&
+            block.text == block.text.uppercase()
+        val pageArea = (pageWidth.toFloat() * pageHeight.toFloat()).coerceAtLeast(1f)
+        val blockArea = block.width.coerceAtLeast(1f) * block.height.coerceAtLeast(1f)
+        val smallNonBalloonLabel = detectedLayout == null &&
+            block.sourceRegions.size <= 1 &&
+            !shortExclamationSfx &&
+            abs(block.angle) < 12f &&
+            block.text.trim().length <= 16 &&
+            blockArea < pageArea * 0.0085f &&
+            minOf(block.width, block.height) < 92f &&
+            !block.text.any { it in ".!?。！？" }
+        val regionType = when {
+            smallNonBalloonLabel -> TranslationBlock.REGION_TYPE_LABEL
+            detectedLayout == null && (abs(block.angle) >= 6f ||
+                shortExclamationSfx ||
+                (block.height > block.width * 1.45f && kotlin.math.abs(block.angle) in 12f..78f) ||
+                block.symHeight >= pageHeight * 0.032f) -> TranslationBlock.REGION_TYPE_SFX
+            isCaptionBox -> TranslationBlock.REGION_TYPE_CAPTION
+            (contour2d.jaggedShoutRatio >= 0.028f && shoutTextSignal) ||
+                contour2d.jaggedShoutRatio >= 0.075f -> TranslationBlock.REGION_TYPE_SHOUT
+            contour2d.jaggedShoutRatio in 0.022f..0.074f && !shoutTextSignal -> TranslationBlock.REGION_TYPE_THOUGHT
+            else -> TranslationBlock.REGION_TYPE_DIALOGUE
+        }
         return SpeechBubbleAnalysis(
             cleanupRegion = overlayColor?.let {
                 constrainToVisibleBoundary(cleanup, block.sourceRegion(), it, containSource = true)
             } ?: cleanup,
-            layoutRegion = (detectedLayout ?: resolvedFallbackLayout).clamped(pageWidth.toFloat(), pageHeight.toFloat()),
+            layoutRegion = resolvedLayout,
             backgroundColor = overlayColor,
             foregroundColor = overlayColor?.let(TranslationColors::contrastingForeground) ?: Color.BLACK,
             balloonDetected = detectedLayout != null,
+            regionType = regionType,
+            contourLeftFractions = contour2d.leftFractions,
+            contourRightFractions = contour2d.rightFractions,
+        )
+    }
+
+    private data class Contour2DResult(
+        val trimmedRegion: TranslationRegion,
+        val leftFractions: List<Float>,
+        val rightFractions: List<Float>,
+        val jaggedShoutRatio: Float,
+    )
+
+    private fun analyzeContour2D(
+        region: TranslationRegion,
+        backgroundColor: Int,
+        originalSources: List<TranslationRegion>,
+        uniformBox: Boolean,
+    ): Contour2DResult {
+        if (uniformBox) {
+            return Contour2DResult(
+                trimmedRegion = region,
+                leftFractions = List(CONTOUR_SLICE_COUNT) { 0.03f },
+                rightFractions = List(CONTOUR_SLICE_COUNT) { 0.97f },
+                jaggedShoutRatio = 0f,
+            )
+        }
+        val left = toBitmapX(region.x)
+        val right = toBitmapX(region.x + region.width)
+        val top = toBitmapY(region.y)
+        val bottom = toBitmapY(region.y + region.height)
+        val w = (right - left + 1).coerceAtLeast(1)
+        val h = (bottom - top + 1).coerceAtLeast(1)
+        if (w < 6 || h < 6) {
+            return Contour2DResult(
+                trimmedRegion = region,
+                leftFractions = List(CONTOUR_SLICE_COUNT) { 0.04f },
+                rightFractions = List(CONTOUR_SLICE_COUNT) { 0.96f },
+                jaggedShoutRatio = 0f,
+            )
+        }
+
+        val originalBounds = originalSources.map {
+            intArrayOf(toBitmapX(it.x), toBitmapY(it.y), toBitmapX(it.x + it.width), toBitmapY(it.y + it.height))
+        }
+        fun isClearPixel(gx: Int, gy: Int): Boolean {
+            if (originalBounds.any { gx in it[0]..it[2] && gy in it[1]..it[3] }) return true
+            if (isTextPixel(gx, gy, backgroundColor)) return true
+            return colorsMatch(getPixel(gx, gy), backgroundColor)
+        }
+
+        // 1. Build 2D connected clear-interior mask seeded from the original OCR footprints
+        val clear = BooleanArray(w * h)
+        for (ry in 0 until h) {
+            val gy = top + ry
+            val rowOff = ry * w
+            for (rx in 0 until w) {
+                clear[rowOff + rx] = isClearPixel(left + rx, gy)
+            }
+        }
+
+        val connected = BooleanArray(w * h)
+        val queue = IntArray(w * h)
+        var qHead = 0
+        var qTail = 0
+        fun enqueue(rx: Int, ry: Int) {
+            if (rx !in 0 until w || ry !in 0 until h) return
+            val idx = ry * w + rx
+            if (clear[idx] && !connected[idx]) {
+                connected[idx] = true
+                queue[qTail++] = idx
+            }
+        }
+        for (b in originalBounds) {
+            val bx0 = (b[0] - left).coerceIn(0, w - 1)
+            val bx1 = (b[2] - left).coerceIn(bx0, w - 1)
+            val by0 = (b[1] - top).coerceIn(0, h - 1)
+            val by1 = (b[3] - top).coerceIn(by0, h - 1)
+            enqueue((bx0 + bx1) / 2, (by0 + by1) / 2)
+            for (sy in by0..by1 step max(1, (by1 - by0) / 4)) {
+                for (sx in bx0..bx1 step max(1, (bx1 - bx0) / 4)) enqueue(sx, sy)
+            }
+        }
+        if (qTail == 0) enqueue(w / 2, h / 2)
+        while (qHead < qTail) {
+            val idx = queue[qHead++]
+            val rx = idx % w
+            val ry = idx / w
+            enqueue(rx - 1, ry)
+            enqueue(rx + 1, ry)
+            enqueue(rx, ry - 1)
+            enqueue(rx, ry + 1)
+        }
+
+        // 1b. Connected multi-compartment balloon segmentation:
+        // If this clear region bridges a narrowed waist ("pinch") into a second speech balloon
+        // (vertically, horizontally, or diagonally), clip at the waist so each dialogue keeps
+        // only its own compartment rather than flooding both bubbles into one shared layout.
+        val srcX0 = (originalBounds.minOfOrNull { it[0] }?.minus(left) ?: (w / 3)).coerceIn(0, w - 1)
+        val srcX1 = (originalBounds.maxOfOrNull { it[2] }?.minus(left) ?: ((w * 2) / 3)).coerceIn(srcX0, w - 1)
+        val srcY0 = (originalBounds.minOfOrNull { it[1] }?.minus(top) ?: (h / 3)).coerceIn(0, h - 1)
+        val srcY1 = (originalBounds.maxOfOrNull { it[3] }?.minus(top) ?: ((h * 2) / 3)).coerceIn(srcY0, h - 1)
+        val ownCx = (srcX0 + srcX1) * 0.5f
+        val ownCy = (srcY0 + srcY1) * 0.5f
+
+        var segmentedByPinch = false
+        val rawColSpan = IntArray(w)
+        val rawRowSpan = IntArray(h)
+        for (ry in 0 until h) {
+            val off = ry * w
+            var cnt = 0
+            for (rx in 0 until w) {
+                if (connected[off + rx]) {
+                    cnt++
+                    rawColSpan[rx]++
+                }
+            }
+            rawRowSpan[ry] = cnt
+        }
+
+        data class HalfPlaneCut(val px: Float, val py: Float, val ux: Float, val uy: Float)
+        val cuts = mutableListOf<HalfPlaneCut>()
+
+        // Peer OCR boxes that sit inside this same connected mask outside originalBounds
+        val peerMinDist = max(8f, ((srcY1 - srcY0) * 0.25f))
+        for (tb in textBounds) {
+            val bx0 = tb[0] - left
+            val by0 = tb[1] - top
+            val bx1 = tb[2] - left
+            val by1 = tb[3] - top
+            if (bx1 < 0 || by1 < 0 || bx0 >= w || by0 >= h) continue
+            val overlapsSelf = originalBounds.any { ob ->
+                val ox0 = ob[0] - left - 4
+                val oy0 = ob[1] - top - 4
+                val ox1 = ob[2] - left + 4
+                val oy1 = ob[3] - top + 4
+                bx0 <= ox1 && bx1 >= ox0 && by0 <= oy1 && by1 >= oy0
+            }
+            if (overlapsSelf) continue
+            val px = ((bx0 + bx1) * 0.5f).coerceIn(0f, (w - 1).toFloat())
+            val py = ((by0 + by1) * 0.5f).coerceIn(0f, (h - 1).toFloat())
+            if (!connected[py.roundToInt().coerceIn(0, h - 1) * w + px.roundToInt().coerceIn(0, w - 1)]) continue
+            val dx = px - ownCx
+            val dy = py - ownCy
+            val dist = kotlin.math.hypot(dx, dy)
+            if (dist < peerMinDist) continue
+            val ux = dx / dist
+            val uy = dy / dist
+            val nx = -uy
+            val ny = ux
+            val steps = 24
+            val chords = IntArray(steps + 1)
+            val maxReach = max(w, h)
+            for (i in 0..steps) {
+                val mx = ownCx + dx * (i.toFloat() / steps)
+                val my = ownCy + dy * (i.toFloat() / steps)
+                var posSteps = 0
+                for (k in 1..maxReach) {
+                    val sx = (mx + nx * k).roundToInt()
+                    val sy = (my + ny * k).roundToInt()
+                    if (sx !in 0 until w || sy !in 0 until h || !connected[sy * w + sx]) break
+                    posSteps++
+                }
+                var negSteps = 0
+                for (k in 1..maxReach) {
+                    val sx = (mx - nx * k).roundToInt()
+                    val sy = (my - ny * k).roundToInt()
+                    if (sx !in 0 until w || sy !in 0 until h || !connected[sy * w + sx]) break
+                    negSteps++
+                }
+                val centerRx = mx.roundToInt().coerceIn(0, w - 1)
+                val centerRy = my.roundToInt().coerceIn(0, h - 1)
+                chords[i] = if (connected[centerRy * w + centerRx]) posSteps + negSteps + 1 else 0
+            }
+            val ownLobe = (0..5).maxOf { chords[it] }
+            val peerLobe = (19..24).maxOf { chords[it] }
+            var bestIdx = -1
+            var minChord = Int.MAX_VALUE
+            for (i in 4..20) {
+                if (chords[i] < minChord) {
+                    minChord = chords[i]
+                    bestIdx = i
+                }
+            }
+            val minLobe = minOf(ownLobe, peerLobe)
+            if (bestIdx in 4..20 && minLobe > 0 && minChord <= minLobe * 0.72f && ownLobe >= minChord * 1.28f && peerLobe >= minChord * 1.28f) {
+                val tCut = bestIdx.toFloat() / steps
+                cuts += HalfPlaneCut(ownCx + dx * tCut, ownCy + dy * tCut, ux, uy)
+            }
+        }
+
+        // Geometric axis-pinch detector (works even when only 1 block is analyzed without peer bounds)
+        val ownRowMax = (srcY0..srcY1).maxOfOrNull { rawRowSpan[it] } ?: 0
+        if (ownRowMax > 12) {
+            // Upward pinch
+            var minW = ownRowMax
+            var minY = srcY0
+            var otherMaxAfterPinch = 0
+            for (ry in srcY0 downTo 2) {
+                val s = rawRowSpan[ry]
+                if (s < minW) {
+                    minW = s
+                    minY = ry
+                } else if (ry < minY - 3 && s > otherMaxAfterPinch) {
+                    otherMaxAfterPinch = s
+                }
+            }
+            if (minY in 3 until srcY0 && otherMaxAfterPinch >= max(14, (minW * 1.38f).roundToInt()) &&
+                minW <= minOf(ownRowMax, otherMaxAfterPinch) * 0.64f
+            ) {
+                cuts += HalfPlaneCut(ownCx, minY.toFloat(), 0f, -1f)
+            }
+            // Downward pinch
+            minW = ownRowMax
+            minY = srcY1
+            otherMaxAfterPinch = 0
+            for (ry in srcY1 until h - 2) {
+                val s = rawRowSpan[ry]
+                if (s < minW) {
+                    minW = s
+                    minY = ry
+                } else if (ry > minY + 3 && s > otherMaxAfterPinch) {
+                    otherMaxAfterPinch = s
+                }
+            }
+            if (minY in (srcY1 + 1) until (h - 2) && otherMaxAfterPinch >= max(14, (minW * 1.38f).roundToInt()) &&
+                minW <= minOf(ownRowMax, otherMaxAfterPinch) * 0.64f
+            ) {
+                cuts += HalfPlaneCut(ownCx, minY.toFloat(), 0f, 1f)
+            }
+        }
+        val ownColMax = (srcX0..srcX1).maxOfOrNull { rawColSpan[it] } ?: 0
+        if (ownColMax > 12) {
+            // Leftward pinch
+            var minH = ownColMax
+            var minX = srcX0
+            var otherMaxAfterPinch = 0
+            for (rx in srcX0 downTo 2) {
+                val s = rawColSpan[rx]
+                if (s < minH) {
+                    minH = s
+                    minX = rx
+                } else if (rx < minX - 3 && s > otherMaxAfterPinch) {
+                    otherMaxAfterPinch = s
+                }
+            }
+            if (minX in 3 until srcX0 && otherMaxAfterPinch >= max(14, (minH * 1.38f).roundToInt()) &&
+                minH <= minOf(ownColMax, otherMaxAfterPinch) * 0.64f
+            ) {
+                cuts += HalfPlaneCut(minX.toFloat(), ownCy, -1f, 0f)
+            }
+            // Rightward pinch
+            minH = ownColMax
+            minX = srcX1
+            otherMaxAfterPinch = 0
+            for (rx in srcX1 until w - 2) {
+                val s = rawColSpan[rx]
+                if (s < minH) {
+                    minH = s
+                    minX = rx
+                } else if (rx > minX + 3 && s > otherMaxAfterPinch) {
+                    otherMaxAfterPinch = s
+                }
+            }
+            if (minX in (srcX1 + 1) until (w - 2) && otherMaxAfterPinch >= max(14, (minH * 1.38f).roundToInt()) &&
+                minH <= minOf(ownColMax, otherMaxAfterPinch) * 0.64f
+            ) {
+                cuts += HalfPlaneCut(minX.toFloat(), ownCy, 1f, 0f)
+            }
+        }
+
+        if (cuts.isNotEmpty()) {
+            segmentedByPinch = true
+            val isolated = BooleanArray(w * h)
+            qHead = 0
+            qTail = 0
+            fun enqueueIsolated(rx: Int, ry: Int) {
+                if (rx !in 0 until w || ry !in 0 until h) return
+                val idx = ry * w + rx
+                if (!clear[idx] || isolated[idx]) return
+                for (c in cuts) {
+                    if ((rx - c.px) * c.ux + (ry - c.py) * c.uy > 0f) return
+                }
+                isolated[idx] = true
+                queue[qTail++] = idx
+            }
+            for (b in originalBounds) {
+                val bx0 = (b[0] - left).coerceIn(0, w - 1)
+                val bx1 = (b[2] - left).coerceIn(bx0, w - 1)
+                val by0 = (b[1] - top).coerceIn(0, h - 1)
+                val by1 = (b[3] - top).coerceIn(by0, h - 1)
+                enqueueIsolated((bx0 + bx1) / 2, (by0 + by1) / 2)
+                for (sy in by0..by1 step max(1, (by1 - by0) / 4)) {
+                    for (sx in bx0..bx1 step max(1, (bx1 - bx0) / 4)) enqueueIsolated(sx, sy)
+                }
+            }
+            if (qTail == 0) enqueueIsolated(ownCx.roundToInt().coerceIn(0, w - 1), ownCy.roundToInt().coerceIn(0, h - 1))
+            while (qHead < qTail) {
+                val idx = queue[qHead++]
+                val rx = idx % w
+                val ry = idx / w
+                enqueueIsolated(rx - 1, ry)
+                enqueueIsolated(rx + 1, ry)
+                enqueueIsolated(rx, ry - 1)
+                enqueueIsolated(rx, ry + 1)
+            }
+            if (qTail >= 16) {
+                System.arraycopy(isolated, 0, connected, 0, connected.size)
+            } else {
+                segmentedByPinch = false
+            }
+        }
+
+        // 2. Per-row spans + 1D morphological smoothing (erode narrow tails/spikes, open horizontally)
+        val rowLeft = IntArray(h) { -1 }
+        val rowRight = IntArray(h) { -1 }
+        val rowSpan = IntArray(h) { 0 }
+        for (ry in 0 until h) {
+            val off = ry * w
+            var l = 0
+            while (l < w && !connected[off + l]) l++
+            var r = w - 1
+            while (r >= l && !connected[off + r]) r--
+            if (l <= r) {
+                // Keep longest contiguous horizontal segment if tails create two tiny islands
+                var bestL = l
+                var bestR = l - 1
+                var curL = -1
+                for (rx in l..r) {
+                    if (connected[off + rx]) {
+                        if (curL < 0) curL = rx
+                    } else if (curL >= 0) {
+                        if (rx - 1 - curL > bestR - bestL) {
+                            bestL = curL
+                            bestR = rx - 1
+                        }
+                        curL = -1
+                    }
+                }
+                if (curL >= 0 && r - curL > bestR - bestL) {
+                    bestL = curL
+                    bestR = r
+                }
+                if (bestR >= bestL) {
+                    rowLeft[ry] = bestL
+                    rowRight[ry] = bestR
+                    rowSpan[ry] = bestR - bestL + 1
+                }
+            }
+        }
+
+        // Compute core body width across central rows so narrow balloon tails/tips can be trimmed
+        val middleSpans = (h / 4..((h * 3) / 4).coerceAtLeast(h / 4)).map { rowSpan[it] }.filter { it > 0 }.sorted()
+        val coreWidth = if (middleSpans.isNotEmpty()) middleSpans[middleSpans.size / 2] else w
+        val minBodySpan = max(8, (coreWidth * 0.28f).roundToInt())
+        val minSrcYRel = (originalBounds.minOfOrNull { it[1] }?.minus(top) ?: (h / 4)).coerceIn(0, h - 1)
+        val maxSrcYRel = (originalBounds.maxOfOrNull { it[3] }?.minus(top) ?: ((h * 3) / 4)).coerceIn(minSrcYRel, h - 1)
+
+        var trimTop = 0
+        while (trimTop < minSrcYRel && rowSpan[trimTop] < minBodySpan) trimTop++
+        var trimBottom = h - 1
+        while (trimBottom > maxSrcYRel && rowSpan[trimBottom] < minBodySpan) trimBottom--
+        if (trimBottom - trimTop < max(8, h / 3) && !segmentedByPinch) {
+            trimTop = 0
+            trimBottom = h - 1
+        }
+        if (trimBottom - trimTop < 6) {
+            trimTop = 0
+            trimBottom = h - 1
+        }
+
+        var trimLeft = 0
+        var trimRight = w - 1
+        if (segmentedByPinch) {
+            var segL = w - 1
+            var segR = 0
+            for (ry in trimTop..trimBottom) {
+                if (rowSpan[ry] > 0) {
+                    if (rowLeft[ry] < segL) segL = rowLeft[ry]
+                    if (rowRight[ry] > segR) segR = rowRight[ry]
+                }
+            }
+            if (segR - segL >= max(8, (srcX1 - srcX0))) {
+                trimLeft = segL.coerceIn(0, w - 2)
+                trimRight = segR.coerceIn(trimLeft + 1, w - 1)
+            }
+        } else {
+            // Trim narrow horizontal balloon tails outside the core speech-bubble body.
+            val colBodySpan = IntArray(w)
+            for (ry in trimTop..trimBottom) {
+                if (rowSpan[ry] >= minBodySpan) {
+                    val l = rowLeft[ry].coerceIn(0, w - 1)
+                    val r = rowRight[ry].coerceIn(l, w - 1)
+                    for (rx in l..r) {
+                        if (connected[ry * w + rx]) colBodySpan[rx]++
+                    }
+                }
+            }
+            val bodySliceH = (trimBottom - trimTop + 1).coerceAtLeast(1)
+            val centralColSpans = (w / 4..((w * 3) / 4).coerceAtLeast(w / 4)).map { colBodySpan[it] }.filter { it > 0 }.sorted()
+            val coreColH = if (centralColSpans.isNotEmpty()) centralColSpans[centralColSpans.size / 2] else bodySliceH
+            val minColBodySpan = max(6, (coreColH * 0.28f).roundToInt())
+            var candidateL = 0
+            while (candidateL < srcX0 && colBodySpan[candidateL] < minColBodySpan) candidateL++
+            var candidateR = w - 1
+            while (candidateR > srcX1 && colBodySpan[candidateR] < minColBodySpan) candidateR--
+            if (candidateR - candidateL >= max(8, max(w / 3, srcX1 - srcX0))) {
+                trimLeft = candidateL
+                trimRight = candidateR
+            }
+        }
+
+        val trimmedRegion = if (trimTop > 0 || trimBottom < h - 1 || trimLeft > 0 || trimRight < w - 1) {
+            val nLeft = fromBitmapX(left + trimLeft)
+            val nRight = fromBitmapX(left + trimRight + 1)
+            val nTop = fromBitmapY(top + trimTop)
+            val nBot = fromBitmapY(top + trimBottom + 1)
+            TranslationRegion(nLeft, nTop, (nRight - nLeft).coerceAtLeast(4f), (nBot - nTop).coerceAtLeast(4f))
+        } else {
+            region
+        }
+
+        val bodyW = (trimRight - trimLeft + 1).coerceAtLeast(1)
+        val bodyH = (trimBottom - trimTop + 1).coerceAtLeast(1)
+        val leftFracs = MutableList(CONTOUR_SLICE_COUNT) { 0.05f }
+        val rightFracs = MutableList(CONTOUR_SLICE_COUNT) { 0.95f }
+        var totalEdgeJitter = 0f
+        var prevSpanFrac = -1f
+
+        for (sliceIdx in 0 until CONTOUR_SLICE_COUNT) {
+            val sStart = trimTop + ((bodyH * sliceIdx) / CONTOUR_SLICE_COUNT)
+            val sEnd = (trimTop + ((bodyH * (sliceIdx + 1)) / CONTOUR_SLICE_COUNT) - 1).coerceIn(sStart, trimBottom)
+            var maxLeft = trimLeft
+            var minRight = trimRight
+            var any = false
+            for (ry in sStart..sEnd) {
+                if (rowSpan[ry] >= minBodySpan) {
+                    val rl = rowLeft[ry].coerceIn(trimLeft, trimRight)
+                    val rr = rowRight[ry].coerceIn(rl, trimRight)
+                    if (!any) {
+                        maxLeft = rl
+                        minRight = rr
+                        any = true
+                    } else {
+                        if (rl > maxLeft) maxLeft = rl
+                        if (rr < minRight) minRight = rr
+                    }
+                }
+            }
+            if (any && minRight > maxLeft) {
+                val rawL = ((maxLeft - trimLeft).toFloat() / bodyW) + CONTOUR_INSET_MARGIN
+                val rawR = ((minRight - trimLeft + 1).toFloat() / bodyW) - CONTOUR_INSET_MARGIN
+                val lf = rawL.coerceIn(0.02f, 0.84f)
+                val rf = rawR.coerceIn((lf + 0.14f).coerceAtMost(0.98f), 0.98f)
+                leftFracs[sliceIdx] = lf
+                rightFracs[sliceIdx] = rf
+                val spanFrac = rf - lf
+                if (prevSpanFrac > 0f) totalEdgeJitter += abs(spanFrac - prevSpanFrac)
+                prevSpanFrac = spanFrac
+            } else if (sliceIdx > 0) {
+                leftFracs[sliceIdx] = leftFracs[sliceIdx - 1]
+                rightFracs[sliceIdx] = rightFracs[sliceIdx - 1]
+            }
+        }
+        // Backfill slice 0..k if leading edge slices had no wide span
+        val firstValidIdx = (0 until CONTOUR_SLICE_COUNT).firstOrNull { rightFracs[it] - leftFracs[it] >= 0.14f }
+        if (firstValidIdx != null && firstValidIdx > 0) {
+            for (i in 0 until firstValidIdx) {
+                leftFracs[i] = leftFracs[firstValidIdx]
+                rightFracs[i] = rightFracs[firstValidIdx]
+            }
+        }
+
+        val avgJitter = totalEdgeJitter / (CONTOUR_SLICE_COUNT - 1).coerceAtLeast(1)
+        return Contour2DResult(
+            trimmedRegion = trimmedRegion,
+            leftFractions = leftFracs,
+            rightFractions = rightFracs,
+            jaggedShoutRatio = avgJitter,
         )
     }
 
@@ -414,17 +948,24 @@ class SpeechBubbleAnalyzer(
 
         // Text layout ignores isolated interior ink; cleanup protects it outside
         // its source. Find the largest clear rectangle containing the source
-        // center (layout) or its whole box (cleanup), without shrinking every side.
+        // center (layout) or its whole box (cleanup), weighted lightly toward the
+        // true interior body centroid so horizontal/vertical balloon tails never pull centering off.
         val anchorX = (toBitmapX(source.x + source.width / 2f) - left).coerceIn(0, width - 1)
         val anchorY = (toBitmapY(source.y + source.height / 2f) - top).coerceIn(0, height - 1)
+        var bodyCenterX = anchorX.toFloat()
+        var bodyCenterY = anchorY.toFloat()
         if (!containSource) {
             val visited = BooleanArray(background.size)
             var bfsHead = 0
             var bfsTail = 0
+            var sumX = 0L
+            var sumY = 0L
             fun visit(x: Int, y: Int) {
                 val index = y * width + x
                 if (!boundary[index] && !visited[index]) {
                     visited[index] = true
+                    sumX += x
+                    sumY += y
                     queue[bfsTail++] = index
                 }
             }
@@ -453,11 +994,13 @@ class SpeechBubbleAnalyzer(
                 for (index in boundary.indices) {
                     if (!visited[index]) boundary[index] = true
                 }
+                bodyCenterX = sumX.toFloat() / bfsTail
+                bodyCenterY = sumY.toFloat() / bfsTail
             }
         }
         val heights = IntArray(width)
         val stack = IntArray(width)
-        var bestArea = 0
+        var bestScore = -1f
         var best = if (containSource) source.clamped(pageWidth.toFloat(), pageHeight.toFloat()) else layout
         for (y in 0 until height) {
             for (x in 0 until width) heights[x] = if (boundary[y * width + x]) 0 else heights[x] + 1
@@ -468,18 +1011,31 @@ class SpeechBubbleAnalyzer(
                     val rectangleHeight = heights[stack[--size]]
                     val rectangleLeft = if (size == 0) 0 else stack[size - 1] + 1
                     val rectangleTop = y - rectangleHeight + 1
-                    val area = (x - rectangleLeft - 1) * (rectangleHeight - 1)
+                    val rectW = x - rectangleLeft - 1
+                    val rectH = rectangleHeight - 1
+                    val area = rectW * rectH
                     val containsRequiredSource = if (containSource) {
                         left + rectangleLeft <= source.x * scaleX && left + x - 1 >= (source.x + source.width) * scaleX &&
                             top + rectangleTop <= source.y * scaleY && top + y >= (source.y + source.height) * scaleY
                     } else {
                         anchorX in rectangleLeft until x && anchorY in rectangleTop..y
                     }
-                    if (area > bestArea && containsRequiredSource) {
-                        bestArea = area
+                    val score = if (containSource) {
+                        area.toFloat()
+                    } else {
+                        val rectCx = rectangleLeft + rectW * 0.5f
+                        val rectCy = rectangleTop + rectH * 0.5f
+                        val distNorm = (
+                            abs(rectCx - bodyCenterX) / width.coerceAtLeast(1) +
+                                abs(rectCy - bodyCenterY) / height.coerceAtLeast(1)
+                            ).coerceIn(0f, 1f)
+                        area * (1f - 0.12f * distNorm)
+                    }
+                    if (area > 0 && score > bestScore && containsRequiredSource) {
+                        bestScore = score
                         best = TranslationRegion(
                             fromBitmapX(left + rectangleLeft), fromBitmapY(top + rectangleTop),
-                            (x - rectangleLeft - 1) / scaleX, (rectangleHeight - 1) / scaleY,
+                            rectW / scaleX, rectH / scaleY,
                         )
                     }
                 }
@@ -554,8 +1110,9 @@ class SpeechBubbleAnalyzer(
         const val BALLOON_HORIZONTAL_INSET_RATIO=0.08f; const val BALLOON_VERTICAL_INSET_RATIO=0.08f
         const val ROUNDED_SAFE_LAYOUT_INSET_RATIO=0.1465f; const val ROUNDED_SAFE_LAYOUT_MIN_ASPECT=0.75f; const val ROUNDED_SAFE_LAYOUT_MAX_ASPECT=1.8f
         const val BALLOON_VERTICAL_REACH_IN_GLYPHS=18f; const val MIN_SOURCE_DIMENSION_RATIO=0.55f; const val MAX_COLOR_DISTANCE_SQUARED=6400; const val MAX_CLUSTER_DISTANCE_SQUARED=4900; const val MAX_LUMINANCE_DELTA=58; const val COLOR_BUCKET_SIZE=32
-        const val INTERIOR_GRID_SAMPLES=10; const val MIN_INTERIOR_UNIFORM_SAMPLES=12; const val MAX_INTERIOR_LUMINANCE_STD=9.5; const val MAX_INTERIOR_GRADIENT_DELTA=15.0
+        const val INTERIOR_GRID_SAMPLES=12; const val MIN_INTERIOR_UNIFORM_SAMPLES=12; const val MAX_INTERIOR_LUMINANCE_STD=6.5; const val MAX_INTERIOR_GRADIENT_DELTA=11.0
         const val DARK_OUTER_LUMINANCE_THRESHOLD=100; const val BRIGHT_INTERIOR_MIN_LUMINANCE=150; const val MIN_INTERIOR_BRIGHT_RATIO=0.56f; const val STRONG_INTERIOR_BRIGHT_RATIO=0.65f; const val DARK_NEARBY_CONFIRM_RATIO=0.78f
+        const val CONTOUR_SLICE_COUNT=24; const val CONTOUR_INSET_MARGIN=0.012f
     }
 }
 

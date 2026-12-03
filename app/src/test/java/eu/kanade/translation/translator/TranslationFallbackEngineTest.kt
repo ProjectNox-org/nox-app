@@ -19,6 +19,7 @@ class TranslationFallbackEngineTest {
                 TranslationFallbackEngine.NONE,
                 TranslationFallbackEngine.ML_KIT,
                 TranslationFallbackEngine.GOOGLE,
+                TranslationFallbackEngine.MYMEMORY,
             ),
             TranslationFallbackEngine.entries,
         )
@@ -69,6 +70,19 @@ class TranslationFallbackEngineTest {
         assertNull(
             TranslationFallbackEngine.GOOGLE.resolve(
                 primary = TextTranslators.GOOGLE,
+                mlKitTargetSupported = true,
+            ),
+        )
+        assertEquals(
+            TextTranslators.MYMEMORY,
+            TranslationFallbackEngine.MYMEMORY.resolve(
+                primary = TextTranslators.GOOGLE,
+                mlKitTargetSupported = true,
+            ),
+        )
+        assertNull(
+            TranslationFallbackEngine.MYMEMORY.resolve(
+                primary = TextTranslators.MYMEMORY,
                 mlKitTargetSupported = true,
             ),
         )

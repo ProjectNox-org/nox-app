@@ -34,7 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +45,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import tachiyomi.core.common.i18n.stringResource as ctxStringResource
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
@@ -68,6 +74,9 @@ import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.translation.model.Translation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.missingChaptersCount
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -143,10 +152,105 @@ fun MangaScreen(
     onInvertSelection: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cloudManager = remember { uy.kohesive.injekt.Injekt.get<eu.kanade.tachiyomi.data.telegram.TelegramCloudManager>() }
     val onCopyTagToClipboard: (tag: String) -> Unit = {
         if (it.isNotEmpty()) {
             context.copyToClipboard(it, it)
         }
+    }
+
+    var pendingCloudChapters by remember { mutableStateOf<List<Chapter>?>(null) }
+    var pendingCloudPreview by remember { mutableStateOf<eu.kanade.tachiyomi.data.telegram.LocalBatchPreview?>(null) }
+
+    val triggerLocalCloudUpload: (() -> Unit)? = if (state.manga.isLocal()) {
+        {
+            val selected = state.processedChapters.filter { it.selected }.map { it.chapter }
+            val targets = if (selected.isNotEmpty()) selected else state.processedChapters.map { it.chapter }
+            if (targets.isNotEmpty()) {
+                scope.launch {
+                    pendingCloudChapters = targets
+                    pendingCloudPreview = cloudManager.previewLocalChaptersUpload(state.manga, targets)
+                }
+            }
+        }
+    } else {
+        null
+    }
+
+    val previewSnapshot = pendingCloudPreview
+    val chaptersSnapshot = pendingCloudChapters
+    if (chaptersSnapshot != null && previewSnapshot != null) {
+        val targets = chaptersSnapshot
+        val preview = previewSnapshot
+        val totalMb = String.format(java.util.Locale.US, "%.1f MB", preview.uploadableBytes / (1024.0 * 1024.0))
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                pendingCloudChapters = null
+                pendingCloudPreview = null
+            },
+            title = { androidx.compose.material3.Text(stringResource(MR.strings.telegram_cloud_send_confirm_title)) },
+            text = {
+                Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Text(
+                        stringResource(
+                            MR.strings.telegram_cloud_send_confirm_summary,
+                            state.manga.title,
+                            preview.uploadableCount,
+                            totalMb,
+                        ),
+                    )
+                    if (preview.duplicateCount > 0) {
+                        androidx.compose.material3.Text(
+                            text = stringResource(MR.strings.telegram_cloud_send_duplicates_hint, preview.duplicateCount),
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (preview.over20MbCount > 0) {
+                        androidx.compose.material3.Text(
+                            text = stringResource(MR.strings.telegram_cloud_send_over20mb_notice, preview.over20MbCount),
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    androidx.compose.material3.Text(
+                        text = stringResource(MR.strings.telegram_cloud_local_safety_promise),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    enabled = preview.uploadableCount > 0,
+                    onClick = {
+                        pendingCloudChapters = null
+                        pendingCloudPreview = null
+                        scope.launch {
+                            val queued = cloudManager.enqueueLocalChaptersUpload(state.manga, targets, skipDuplicates = true)
+                            val count = queued.count { it.status == "PENDING" }
+                            onAllChapterSelected(false)
+                            snackbarHostState.showSnackbar(
+                                context.ctxStringResource(MR.strings.telegram_cloud_send_queued_toast, count),
+                            )
+                        }
+                    },
+                ) {
+                    androidx.compose.material3.Text(stringResource(MR.strings.telegram_cloud_send_action))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        pendingCloudChapters = null
+                        pendingCloudPreview = null
+                    },
+                ) {
+                    androidx.compose.material3.Text(stringResource(MR.strings.action_cancel))
+                }
+            },
+        )
     }
 
     if (!isTabletUi) {
@@ -191,6 +295,7 @@ fun MangaScreen(
             onAllChapterSelected = onAllChapterSelected,
             onInvertSelection = onInvertSelection,
             onTranslationChapter = onTranslationChapter,
+            onClickUploadToTelegramCloud = triggerLocalCloudUpload,
         )
     } else {
         MangaScreenLargeImpl(
@@ -234,6 +339,7 @@ fun MangaScreen(
             onAllChapterSelected = onAllChapterSelected,
             onInvertSelection = onInvertSelection,
             onTranslationChapter = onTranslationChapter,
+            onClickUploadToTelegramCloud = triggerLocalCloudUpload,
         )
     }
 }
@@ -294,6 +400,7 @@ private fun MangaScreenSmallImpl(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onAllChapterSelected: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
+    onClickUploadToTelegramCloud: (() -> Unit)? = null,
 ) {
     val chapterListState = rememberLazyListState()
 
@@ -349,6 +456,8 @@ private fun MangaScreenSmallImpl(
                 onClickToggleAutomaticTranslation = onToggleAutomaticTranslation,
                 onClickExportEpub = onExportEpubClicked,
                 isAnime = state.isAnime,
+                isLocalSource = state.manga.isLocal(),
+                onClickUploadToTelegramCloud = onClickUploadToTelegramCloud,
                 mangaDescription = state.manga.description.orEmpty(),
                 mangaGenresText = state.manga.genre?.joinToString(", ").orEmpty(),
                 actionModeCounter = selectedChapterCount,
@@ -584,6 +693,7 @@ fun MangaScreenLargeImpl(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onAllChapterSelected: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
+    onClickUploadToTelegramCloud: (() -> Unit)? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -632,6 +742,8 @@ fun MangaScreenLargeImpl(
                 onClickToggleAutomaticTranslation = onToggleAutomaticTranslation,
                 onClickExportEpub = onExportEpubClicked,
                 isAnime = state.isAnime,
+                isLocalSource = state.manga.isLocal(),
+                onClickUploadToTelegramCloud = onClickUploadToTelegramCloud,
                 mangaDescription = state.manga.description.orEmpty(),
                 mangaGenresText = state.manga.genre?.joinToString(", ").orEmpty(),
                 onCancelActionMode = { onAllChapterSelected(false) },
@@ -974,6 +1086,7 @@ private fun LazyListScope.sharedChapterItems(
                     downloadStateProvider = { item.downloadState },
                     // TachiyomiAT
                     translationStateProvider = { item.translationState },
+                    translationProgressProvider = { item.translationProgress },
                     downloadProgressProvider = { item.downloadProgress },
                     chapterSwipeStartAction = chapterSwipeStartAction,
                     chapterSwipeEndAction = chapterSwipeEndAction,

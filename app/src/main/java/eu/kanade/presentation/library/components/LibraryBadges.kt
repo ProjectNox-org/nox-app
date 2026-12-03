@@ -11,16 +11,21 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import tachiyomi.presentation.core.components.Badge
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -80,20 +85,31 @@ internal fun LanguageBadge(
             iconColor = MaterialTheme.colorScheme.onTertiary,
         )
     } else if (sourceLanguage.isNotEmpty()) {
-        val icon = try {
-            val extensionManager = Injekt.get<ExtensionManager>()
-            sourceId?.let { extensionManager.getAppIconForSource(it)?.toBitmap()?.asImageBitmap() }
-        } catch (e: Throwable) {
-            null
+        val extensionManager = remember { Injekt.get<ExtensionManager>() }
+        val extInitialized by extensionManager.isInitialized.collectAsState()
+        val cachedIcon = remember(sourceId) {
+            sourceId?.let { extensionManager.getCachedSourceIconBitmap(it) }
         }
+        val icon by produceState<ImageBitmap?>(
+            initialValue = cachedIcon,
+            key1 = sourceId,
+            key2 = extInitialized,
+        ) {
+            if (value == null && sourceId != null && extInitialized) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching { extensionManager.getSourceIconBitmap(sourceId) }.getOrNull()
+                }
+            }
+        }
+        val flag = remember(sourceLanguage) { getFlagEmoji(sourceLanguage) }
 
-        if (icon != null) {
-            val flag = getFlagEmoji(sourceLanguage)
+        val iconBitmap = icon
+        if (iconBitmap != null) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Image(
-                    bitmap = icon,
+                    bitmap = iconBitmap,
                     contentDescription = null,
                     modifier = Modifier
                         .size(20.dp)
@@ -106,14 +122,11 @@ internal fun LanguageBadge(
                     )
                 }
             }
-        } else {
-            val flag = getFlagEmoji(sourceLanguage)
-            if (flag.isNotEmpty()) {
-                Text(
-                    text = flag,
-                    fontSize = 13.sp,
-                )
-            }
+        } else if (flag.isNotEmpty()) {
+            Text(
+                text = flag,
+                fontSize = 13.sp,
+            )
         }
     }
 }

@@ -4,9 +4,15 @@ import kotlin.math.abs
 
 object TranslationBlockGrouper {
 
-    fun group(blocks: List<TranslationBlock>, strict: Boolean = false): MutableList<TranslationBlock> {
+    fun group(
+        blocks: List<TranslationBlock>,
+        strict: Boolean = false,
+        readingOrderMode: Int = 0,
+        panelBarrier: ((TranslationBlock, TranslationBlock) -> Boolean)? = null,
+    ): MutableList<TranslationBlock> {
         if (blocks.isEmpty()) return mutableListOf()
-        val pending = blocks.sortedWith(readingOrder).toMutableList()
+        val effectiveComparator = resolveOrderComparator(blocks, readingOrderMode)
+        val pending = blocks.sortedWith(effectiveComparator).toMutableList()
         val grouped = mutableListOf<TranslationBlock>()
         while (pending.isNotEmpty()) {
             var group = pending.removeAt(0)
@@ -17,23 +23,29 @@ object TranslationBlockGrouper {
                 val iterator = pending.listIterator()
                 while (iterator.hasNext()) {
                     val candidate = iterator.next()
-                    if (shouldMerge(group, candidate, strict)) {
+                    if (shouldMerge(group, candidate, strict, effectiveComparator, panelBarrier)) {
                         currentGroupBlocks.add(candidate)
-                        group = merge(group, candidate)
+                        group = merge(group, candidate, effectiveComparator)
                         iterator.remove()
                         changed = true
                     }
                 }
             } while (changed)
-            val orderedBlocks = currentGroupBlocks.sortedWith(readingOrder)
-            group.text = orderedBlocks.joinToString(" ") { it.text.trim() }
+            val orderedBlocks = currentGroupBlocks.sortedWith(effectiveComparator)
+            group.text = joinOrderedSegments(orderedBlocks.map { it.text.trim() })
             group.translation = orderedBlocks.map { it.translation.trim() }.filter(String::isNotEmpty).joinToString(" ")
             grouped += group
         }
-        return grouped.sortedWith(readingOrder).toMutableList()
+        return grouped.sortedWith(effectiveComparator).toMutableList()
     }
 
-    private fun shouldMerge(a: TranslationBlock, b: TranslationBlock, strict: Boolean): Boolean {
+    private fun shouldMerge(
+        a: TranslationBlock,
+        b: TranslationBlock,
+        strict: Boolean,
+        orderComparator: Comparator<TranslationBlock>,
+        panelBarrier: ((TranslationBlock, TranslationBlock) -> Boolean)?,
+    ): Boolean {
         // Each experimental block owns a separately permission-clipped cleanup mask.
         // Merging would make ownership ambiguous and could authorize unrelated glyph removal.
         if (a.dbnetCleanupMask != null || b.dbnetCleanupMask != null) return false
@@ -41,13 +53,21 @@ object TranslationBlockGrouper {
         // by attaching its cleanup to a paragraph which has a translation.
         if (a.translation.isBlank() != b.translation.isBlank()) return false
         if (abs(a.angle - b.angle) > MAX_ANGLE_DIFFERENCE) return false
+        // Never merge across detected panel frames, gutters, or separate speech-balloon walls.
+        if (panelBarrier?.invoke(a, b) == true) return false
+
         val visualSizeCompatible = visualTextSizeSimilar(a, b)
+        val bothVerticalCjk = isVerticalCjkBlock(a) && isVerticalCjkBlock(b)
+        if (bothVerticalCjk) {
+            return shouldMergeVerticalCjkColumns(a, b, strict, panelBarrier)
+        }
+
         val diagonallySeparated = areDiagonallySeparatedSources(a, b)
-        val openEnded = isOpenEndedContinuation(a, b)
+        val openEnded = isOpenEndedContinuation(a, b, orderComparator)
         val staggeredFinishedLobes = !openEnded && areStaggeredLobes(a, b)
         val paragraphGlyphGap = if (strict) MAX_PADDLE_PARAGRAPH_GLYPH_GAP else MAX_COMIC_PARAGRAPH_GLYPH_GAP
         val continuousParagraph = visualSizeCompatible && !diagonallySeparated && openEnded && shouldMergeByProximity(a, b, paragraphGlyphGap)
-        val connectorContinuation = visualSizeCompatible && !diagonallySeparated && !strict && endsWithConnector(a, b) && shouldMergeByProximity(a, b, MAX_CONNECTOR_GLYPH_GAP)
+        val connectorContinuation = visualSizeCompatible && !diagonallySeparated && !strict && endsWithConnector(a, b, orderComparator) && shouldMergeByProximity(a, b, MAX_CONNECTOR_GLYPH_GAP)
 
         if (a.balloonDetected || b.balloonDetected) {
             if (a.balloonDetected && b.balloonDetected) {
@@ -68,7 +88,9 @@ object TranslationBlockGrouper {
                         if (layoutsClearlySeparated || diagonallySeparated || staggeredFinishedLobes) return false
                         return connectorContinuation
                     }
-                    if (continuousParagraph) return true
+                    // Only allow open-ended paragraph continuity across sub-threshold layouts when
+                    // they are NOT clearly detached balloons (preventing cross-panel/cross-bubble merges).
+                    if (continuousParagraph && !layoutsClearlySeparated && (panelBarrier == null || sharedRatio > 0f)) return true
                     if (staggeredFinishedLobes) return false
                     // Inside the same balloon area or proximity, allow dialogue sentences to merge
                     // unless they belong to diagonally separate figure-8 lobes or merely kiss at edges.
@@ -157,21 +179,87 @@ object TranslationBlockGrouper {
         return maxOf(first, second).coerceAtLeast(1f) / smaller
     }
 
-    private fun isOpenEndedContinuation(a: TranslationBlock, b: TranslationBlock): Boolean {
-        val first = listOf(a, b).sortedWith(readingOrder).first()
-        val normalized = first.text.trimEnd().dropLastWhile { it in "\"'”’)]}" }
-        return normalized.lastOrNull()?.let { it !in ".!?…:;" } == true
+    private fun isOpenEndedContinuation(
+        a: TranslationBlock,
+        b: TranslationBlock,
+        orderComparator: Comparator<TranslationBlock> = readingOrder,
+    ): Boolean {
+        val first = listOf(a, b).sortedWith(orderComparator).first()
+        val normalized = first.text.trimEnd().dropLastWhile { it in "\"'”’)]}」』】》" }
+        return normalized.lastOrNull()?.let { it !in ".!?…:;。！？；：" } == true
     }
 
-    private fun endsWithConnector(a: TranslationBlock, b: TranslationBlock): Boolean {
-        val lastWord = connectorText(a, b).trimEnd().substringAfterLast(' ').trim { !it.isLetter() }.lowercase()
+    private fun endsWithConnector(
+        a: TranslationBlock,
+        b: TranslationBlock,
+        orderComparator: Comparator<TranslationBlock> = readingOrder,
+    ): Boolean {
+        val lastWord = connectorText(a, b, orderComparator).trimEnd().substringAfterLast(' ').trim { !it.isLetter() }.lowercase()
         return lastWord in continuationConnectors
     }
 
-    private fun connectorText(a: TranslationBlock, b: TranslationBlock): String {
-        val first = listOf(a, b).sortedWith(readingOrder).first()
+    private fun connectorText(
+        a: TranslationBlock,
+        b: TranslationBlock,
+        orderComparator: Comparator<TranslationBlock> = readingOrder,
+    ): String {
+        val first = listOf(a, b).sortedWith(orderComparator).first()
         return first.translation.takeIf(String::isNotBlank) ?: first.text
     }
+
+    private fun isVerticalCjkBlock(b: TranslationBlock): Boolean {
+        if (b.height <= b.width * 1.15f) return false
+        return b.text.any { ch ->
+            ch in '\u4E00'..'\u9FFF' || ch in '\u3040'..'\u30FF' || ch in '\uAC00'..'\uD7AF'
+        }
+    }
+
+    private fun shouldMergeVerticalCjkColumns(
+        a: TranslationBlock,
+        b: TranslationBlock,
+        strict: Boolean,
+        panelBarrier: ((TranslationBlock, TranslationBlock) -> Boolean)?,
+    ): Boolean {
+        if (panelBarrier?.invoke(a, b) == true) return false
+        if (!visualTextSizeSimilar(a, b)) return false
+        if (!colorsAreCompatible(a.backgroundColor, b.backgroundColor)) return false
+        if (a.balloonDetected && b.balloonDetected) {
+            val l1 = a.layoutRegion
+            val l2 = b.layoutRegion
+            if (l1 != null && l2 != null) {
+                val sharedArea = intersectionArea(l1, l2)
+                val smaller = minOf(l1.area(), l2.area()).coerceAtLeast(1f)
+                if (sharedArea / smaller >= MIN_SHARED_BALLOON_RATIO) return true
+                if (panelBarrier != null && sharedArea <= 0f) return false
+            }
+        }
+        val yOverlap = (minOf(a.y + a.height, b.y + b.height) - maxOf(a.y, b.y)).coerceAtLeast(0f)
+        val minH = minOf(a.height, b.height).coerceAtLeast(1f)
+        val colWidth = maxOf(minOf(a.width, b.width), maxOf(a.symWidth, b.symWidth)).coerceAtLeast(8f)
+        val topAligned = abs(a.y - b.y) <= colWidth * 2.0f
+        if (yOverlap / minH < 0.28f && !topAligned) return false
+        val hGap = maxOf(a.x - (b.x + b.width), b.x - (a.x + a.width), 0f)
+        val maxGap = colWidth * if (strict) 1.5f else 1.8f
+        return hGap <= maxGap
+    }
+
+    private fun joinOrderedSegments(segments: List<String>): String {
+        val cleaned = segments.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleaned.isEmpty()) return ""
+        val sb = StringBuilder(cleaned.first())
+        for (i in 1 until cleaned.size) {
+            val prev = sb.lastOrNull()
+            val next = cleaned[i].firstOrNull()
+            val bothCjk = prev != null && next != null && isCjkChar(prev) && isCjkChar(next)
+            if (!bothCjk) sb.append(' ')
+            sb.append(cleaned[i])
+        }
+        return sb.toString()
+    }
+
+    private fun isCjkChar(ch: Char): Boolean =
+        ch in '\u4E00'..'\u9FFF' || ch in '\u3040'..'\u30FF' || ch in '\uAC00'..'\uD7AF' ||
+            ch in "、。！？「」『』・…"
 
     private fun shouldMergeByProximity(a: TranslationBlock, b: TranslationBlock, maxGlyphGap: Float = MAX_GLYPH_GAP): Boolean {
         val left = maxOf(a.x, b.x)
@@ -190,8 +278,12 @@ object TranslationBlockGrouper {
         return verticalGap <= glyphHeight * maxGlyphGap && (overlapRatio >= MIN_HORIZONTAL_OVERLAP || centersAligned || horizontallyNear)
     }
 
-    private fun merge(a: TranslationBlock, b: TranslationBlock): TranslationBlock {
-        val ordered = listOf(a, b).sortedWith(readingOrder)
+    private fun merge(
+        a: TranslationBlock,
+        b: TranslationBlock,
+        orderComparator: Comparator<TranslationBlock> = readingOrder,
+    ): TranslationBlock {
+        val ordered = listOf(a, b).sortedWith(orderComparator)
         val source = enclosing(a.sourceRegion(), b.sourceRegion())
         val anyDetectedBalloon = a.balloonDetected || b.balloonDetected
         val mergedLayout = when {
@@ -201,8 +293,13 @@ object TranslationBlockGrouper {
                 if (first != null && second != null) {
                     val sharedArea = intersectionArea(first, second)
                     val smallerArea = minOf(first.area(), second.area()).coerceAtLeast(1f)
-                    if (sharedArea / smallerArea >= MIN_SHARED_BALLOON_RATIO) enclosing(first, second)
-                    else if (first.area() >= second.area()) first else second
+                    if (sharedArea / smallerArea >= MIN_SHARED_BALLOON_RATIO) {
+                        enclosing(first, second)
+                    } else {
+                        // Invariant: if two non-overlapping fragments are merged inside a single dialogue,
+                        // never orphan either source cleanup footprint behind an unrendered gap.
+                        enclosing(first, second)
+                    }
                 } else {
                     enclosingNullable(first, second)
                 }
@@ -221,12 +318,25 @@ object TranslationBlockGrouper {
             b.balloonDetected && !a.balloonDetected -> b.foregroundColor ?: a.foregroundColor
             else -> averageColor(a.foregroundColor, b.foregroundColor)
         }
+        val mergedRegionType = when {
+            a.regionType != TranslationBlock.REGION_TYPE_DIALOGUE -> a.regionType
+            else -> b.regionType
+        }
+        val (mergedLeftFractions, mergedRightFractions) = when (mergedLayout) {
+            a.layoutRegion -> a.contourLeftFractions to a.contourRightFractions
+            b.layoutRegion -> b.contourLeftFractions to b.contourRightFractions
+            else -> emptyList<Float>() to emptyList()
+        }
         return TranslationBlock(
-            text = ordered.joinToString(" ") { it.text.trim() }, translation = ordered.map { it.translation.trim() }.filter(String::isNotEmpty).joinToString(" "),
+            text = joinOrderedSegments(ordered.map { it.text.trim() }), translation = ordered.map { it.translation.trim() }.filter(String::isNotEmpty).joinToString(" "),
             width = source.width, height = source.height, x = source.x, y = source.y,
             symHeight = weightedAverage(a.symHeight, a.text.length, b.symHeight, b.text.length), symWidth = weightedAverage(a.symWidth, a.text.length, b.symWidth, b.text.length), angle = weightedAverage(a.angle, a.text.length, b.angle, b.text.length),
             cleanupRegion = enclosing(a.cleanupRegion ?: a.defaultCleanupRegion(), b.cleanupRegion ?: b.defaultCleanupRegion()), layoutRegion = mergedLayout,
-            backgroundColor = mergedBackground, foregroundColor = mergedForeground, balloonDetected = anyDetectedBalloon, geometryVersion = maxOf(a.geometryVersion, b.geometryVersion),
+            backgroundColor = mergedBackground, foregroundColor = mergedForeground, balloonDetected = anyDetectedBalloon,
+            regionType = mergedRegionType,
+            contourLeftFractions = mergedLeftFractions,
+            contourRightFractions = mergedRightFractions,
+            geometryVersion = maxOf(a.geometryVersion, b.geometryVersion),
             sourceRegions = a.sourceRegions.ifEmpty { listOf(a.sourceRegion()) } + b.sourceRegions.ifEmpty { listOf(b.sourceRegion()) },
             sourceCleanupRegions = (a.resolvedCleanupPatches(Float.MAX_VALUE, Float.MAX_VALUE) +
                 b.resolvedCleanupPatches(Float.MAX_VALUE, Float.MAX_VALUE)).map { it.region },
@@ -269,6 +379,27 @@ object TranslationBlockGrouper {
     private fun intersectionArea(first: TranslationRegion, second: TranslationRegion): Float { val w = (minOf(first.x + first.width, second.x + second.width) - maxOf(first.x, second.x)).coerceAtLeast(0f); val h = (minOf(first.y + first.height, second.y + second.height) - maxOf(first.y, second.y)).coerceAtLeast(0f); return w * h }
     private fun enclosingNullable(first: TranslationRegion?, second: TranslationRegion?): TranslationRegion? = when { first == null -> second; second == null -> first; else -> enclosing(first, second) }
     private fun enclosing(first: TranslationRegion, second: TranslationRegion): TranslationRegion { val l = minOf(first.x, second.x); val t = minOf(first.y, second.y); val r = maxOf(first.x + first.width, second.x + second.width); val b = maxOf(first.y + first.height, second.y + second.height); return TranslationRegion(l, t, r - l, b - t) }
+    internal fun resolveOrderComparator(
+        blocks: List<TranslationBlock>,
+        readingOrderMode: Int,
+    ): Comparator<TranslationBlock> {
+        val useRtl = when (readingOrderMode) {
+            1 -> true
+            2 -> false
+            else -> blocks.count { it.height > it.width * 1.45f } * 2 >= blocks.size.coerceAtLeast(1)
+        }
+        if (!useRtl) return readingOrder
+        // Strict transitive row-band RTL comparator (fixes TimSort non-transitivity on staggered layouts)
+        val bandPx = (blocks.map { it.symHeight.coerceAtLeast(16f) }.sorted().let {
+            if (it.isEmpty()) 90f else it[it.size / 2] * 3.8f
+        }).coerceIn(48f, 140f)
+        return compareBy<TranslationBlock>(
+            { (it.y / bandPx).toInt() },
+            { -(it.x + it.width) },
+            { it.y },
+        )
+    }
+
     private val readingOrder = compareBy<TranslationBlock> { it.y }.thenBy { it.x }
     private const val MAX_ANGLE_DIFFERENCE = 12f; private const val MIN_SHARED_BALLOON_RATIO = 0.15f; private const val DIAGONAL_SHARED_BALLOON_RATIO = 0.55f; private const val MAX_DIAGONAL_LOBE_OVERLAP = 0.25f; private const val MIN_DIAGONAL_CENTER_SHIFT_RATIO = 0.55f; private const val MAX_STAGGERED_LOBE_OVERLAP = 0.50f; private const val MIN_STAGGERED_CENTER_SHIFT_RATIO = 0.38f; private const val MAX_CENTER_OFFSET_RATIO = 0.65f; private const val MAX_GLYPH_GAP = 2.0f; private const val MAX_COMIC_PARAGRAPH_GLYPH_GAP = 2.8f; private const val MAX_PADDLE_PARAGRAPH_GLYPH_GAP = 2.6f; private const val MAX_CONNECTOR_GLYPH_GAP = 3.8f; private const val MAX_DETECTED_LAYOUT_GLYPH_GAP = 0.85f; private const val MIN_HORIZONTAL_OVERLAP = 0.15f; private const val MAX_COLOR_DISTANCE_SQUARED = 4_900; private const val MAX_VISUAL_SIZE_RATIO = 2.2f
     private val continuationConnectors = setOf("a", "an", "the", "of", "to", "in", "on", "at", "from", "for", "with", "by", "and", "or", "but", "my", "your", "his", "her", "our", "their", "this", "that", "o", "os", "as", "um", "uma", "uns", "umas", "de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas", "ao", "aos", "à", "às", "para", "por", "com", "sem", "pelo", "pela", "num", "numa", "e", "ou", "mas", "meu", "minha", "seu", "sua", "nosso", "nossa", "que")

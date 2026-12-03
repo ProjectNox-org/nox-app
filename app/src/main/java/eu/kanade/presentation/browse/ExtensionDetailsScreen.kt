@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.extension.interactor.ExtensionSourceItem
 import eu.kanade.presentation.browse.components.ExtensionIcon
+import eu.kanade.presentation.browse.components.formatRepoOriginLabel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.WarningBanner
@@ -77,13 +78,14 @@ fun ExtensionDetailsScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     val url = remember(state.extension) {
+        val rawIndexUrl = state.extension?.resolvedStoreIndexUrl
         val regex = """https://raw.githubusercontent.com/(.+?)/(.+?)/.+""".toRegex()
-        regex.find(state.extension?.store?.indexUrl.orEmpty())
+        regex.find(rawIndexUrl.orEmpty())
             ?.let {
                 val (user, repo) = it.destructured
                 "https://github.com/$user/$repo"
             }
-            ?: state.extension?.store?.indexUrl
+            ?: rawIndexUrl
     }
 
     Scaffold(
@@ -251,9 +253,10 @@ private fun DetailsHeader(
                                 Shared: ${extension.isShared}
                                 """.trimIndent(),
                             )
-                            val store = extension.store
-                            if (store != null) {
-                                append("Repository: ${store.indexUrl}")
+                            val repoUrl = extension.resolvedStoreIndexUrl
+                            val repoName = extension.resolvedStoreName
+                            if (repoName != null || repoUrl != null) {
+                                append("Repository: ${repoName.orEmpty()} (${repoUrl.orEmpty()})")
                             }
                         }
                     }
@@ -280,6 +283,20 @@ private fun DetailsHeader(
                 text = strippedPkgName,
                 style = MaterialTheme.typography.bodySmall,
             )
+
+            if (extension is Extension.Installed) {
+                val repoLabel = formatRepoOriginLabel(
+                    originRepoName = extension.resolvedStoreName,
+                    updateRepoName = extension.updateStoreName,
+                )
+                if (repoLabel != null) {
+                    Text(
+                        text = repoLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         Row(

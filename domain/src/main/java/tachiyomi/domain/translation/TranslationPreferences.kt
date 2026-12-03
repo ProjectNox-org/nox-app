@@ -1,6 +1,7 @@
 package tachiyomi.domain.translation
 
 import tachiyomi.core.common.preference.PreferenceStore
+import java.util.Locale
 
 enum class TranslationLlmProvider(
     val preferenceKey: String,
@@ -24,25 +25,71 @@ class TranslationPreferences(
         preferenceStore.getString("novel_translation_${provider.preferenceKey}_model", provider.defaultModel)
     }
 
-    fun autoTranslateAfterDownload() = preferenceStore.getBoolean("auto_translate_after_download", false)
+    fun autoTranslateAfterDownload() = preferenceStore.getBoolean("auto_translate_after_download", true)
     fun autoTranslateNovels() = preferenceStore.getBoolean("auto_translate_novels", true)
     fun novelTranslationEngine() = preferenceStore.getInt("novel_translation_engine", 1)
+    fun novelTranslateFromLanguage() = preferenceStore.getString("novel_translate_language_from", AUTO_SOURCE_LANGUAGE)
+    fun novelTranslateToLanguage() = preferenceStore.getString(
+        "novel_translate_language_to",
+        AUTO_TARGET_LANGUAGE,
+    )
+    fun novelTranslationStrictOfflineMode() = preferenceStore.getBoolean("novel_translation_strict_offline", false)
+    fun novelTranslationFallbackEngine() = preferenceStore.getInt("novel_translation_fallback_engine", 1)
+    fun novelTranslationConcurrency() = preferenceStore.getInt("novel_translation_concurrency", 3)
+    fun novelTranslationPreserveHtml() = preferenceStore.getBoolean("novel_translation_preserve_html", true)
+    fun novelTranslationAutoGlossary() = preferenceStore.getBoolean("novel_translation_auto_glossary", true)
+    fun onlineTranslationConsentGranted() = preferenceStore.getBoolean("nox_online_translation_consent_v1", false)
+    fun onlineTranslationConsentPrompted() = preferenceStore.getBoolean("nox_online_translation_consent_prompted_v1", false)
+    fun myMemoryEmail() = preferenceStore.getString("mymemory_contact_email", "")
+    private fun novelPrefsMigrated() = preferenceStore.getBoolean("novel_translation_prefs_migrated_v1", false)
+    private fun rodada034DefaultsMigrated() = preferenceStore.getBoolean("translation_defaults_migrated_034", false)
+
+    fun ensureNovelPreferencesMigrated() {
+        if (novelPrefsMigrated().get()) return
+        if (!novelTranslateFromLanguage().isSet() && translateFromLanguage().isSet()) {
+            novelTranslateFromLanguage().set(translateFromLanguage().get())
+        }
+        if (!novelTranslateToLanguage().isSet() && translateToLanguage().isSet()) {
+            novelTranslateToLanguage().set(translateToLanguage().get())
+        }
+        if (!novelTranslationStrictOfflineMode().isSet() && translationStrictOfflineMode().isSet()) {
+            novelTranslationStrictOfflineMode().set(translationStrictOfflineMode().get())
+        }
+        if (!novelTranslationFallbackEngine().isSet() && translationFallbackEngine().isSet()) {
+            novelTranslationFallbackEngine().set(translationFallbackEngine().get())
+        }
+        novelPrefsMigrated().set(true)
+    }
+
+    /**
+     * Marks Rodada 03.4 optimal local defaults migration cleanly without touching any explicit
+     * preference already configured by the user (`isSet()` stays preserved on v17 -> v18 upgrades).
+     */
+    fun ensureRodada034DefaultsMigrated() {
+        if (rodada034DefaultsMigrated().get()) return
+        // Ensure legacy unset prefs keep inheriting new optimal defaults cleanly.
+        rodada034DefaultsMigrated().set(true)
+    }
+
     fun autoTranslateManga(mangaId: Long) =
         preferenceStore.getBoolean("auto_translate_manga_$mangaId", false)
     fun translateSoundEffects() = preferenceStore.getBoolean("translate_sound_effects", false)
-    fun translateFromLanguage() = preferenceStore.getString("translate_language_from", "ENGLISH")
-    fun translateToLanguage() = preferenceStore.getString("translate_language_to", "PORTUGUESE")
+    fun translateFromLanguage() = preferenceStore.getString("translate_language_from", AUTO_SOURCE_LANGUAGE)
+    fun translateToLanguage() = preferenceStore.getString(
+        "translate_language_to",
+        defaultTargetLanguageFromLocale(),
+    )
     fun translationFont() = preferenceStore.getInt("translation_font", 0)
 
-    // Stable OCR values: 0 = ML Kit, 1 = PaddleOCR.
+    // Stable OCR values: 0 = ML Kit, 1 = PaddleOCR, 2 = AUTO_SMART.
     fun dbnetExperimental() = preferenceStore.getBoolean("dbnet_experimental", false)
 
-    fun inpainterAot() = preferenceStore.getBoolean("inpainter_aot", false)
+    fun inpainterAot() = preferenceStore.getBoolean("inpainter_aot", true)
 
-    fun ocrEngine() = preferenceStore.getInt("ocr_engine", 0)
+    fun ocrEngine() = preferenceStore.getInt("ocr_engine", 2)
 
-    fun translationEngine() = preferenceStore.getInt("translation_engine", 0)
-    fun translationFallbackEngine() = preferenceStore.getInt("translation_fallback_engine", 0)
+    fun translationEngine() = preferenceStore.getInt("translation_engine", 1)
+    fun translationFallbackEngine() = preferenceStore.getInt("translation_fallback_engine", 1)
     fun translationEngineModel() = preferenceStore.getString("translation_engine_model", "gemini-3.8-flash")
     fun translationEngineApiKey() = preferenceStore.getString("translation_engine_api_key", "")
     fun translationEngineTemperature() = preferenceStore.getString("translation_engine_temperature", "0.3")
@@ -50,6 +97,49 @@ class TranslationPreferences(
 
     // DeepL uses its own authentication and translation endpoint rather than an LLM API.
     fun deepLApiKey() = preferenceStore.getString("deepl_api_key", "")
+
+    // Online OCR API preferences
+    fun ocrSpaceApiKey() = preferenceStore.getString("ocr_space_api_key", "")
+    fun ocrSpaceEngine() = preferenceStore.getString("ocr_space_engine_version", "2")
+    fun ocrGeminiApiKey() = preferenceStore.getString("ocr_gemini_api_key", "")
+    fun ocrGeminiModel() = preferenceStore.getString("ocr_gemini_model", "gemini-2.5-flash")
+    fun ocrGoogleVisionApiKey() = preferenceStore.getString("ocr_google_vision_api_key", "")
+    fun ocrAzureVisionApiKey() = preferenceStore.getString("ocr_azure_vision_api_key", "")
+    fun ocrAzureVisionEndpoint() = preferenceStore.getString("ocr_azure_vision_endpoint", "")
+    fun ocrCustomApiKey() = preferenceStore.getString("ocr_custom_api_key", "")
+    fun ocrCustomEndpoint() = preferenceStore.getString("ocr_custom_endpoint", "https://api.openai.com/v1/chat/completions")
+    fun ocrCustomModel() = preferenceStore.getString("ocr_custom_model", "gpt-4o-mini")
+
+    // Extended Translator API preferences
+    fun azureTranslatorApiKey() = preferenceStore.getString("azure_translator_api_key", "")
+    fun azureTranslatorRegion() = preferenceStore.getString("azure_translator_region", "global")
+    fun deepSeekApiKey() = preferenceStore.getString("deepseek_api_key", "")
+    fun deepSeekModel() = preferenceStore.getString("deepseek_model", "deepseek-chat")
+    fun libreTranslateUrl() = preferenceStore.getString("libretranslate_url", "https://libretranslate.com/translate")
+    fun libreTranslateApiKey() = preferenceStore.getString("libretranslate_api_key", "")
+    fun customOpenAiApiKey() = preferenceStore.getString("custom_openai_api_key", "")
+    fun customOpenAiEndpoint() = preferenceStore.getString("custom_openai_endpoint", "https://api.openai.com/v1/chat/completions")
+    fun customOpenAiModel() = preferenceStore.getString("custom_openai_model", "gpt-4o-mini")
+
+    // Multi-credential profiles & performance profiles
+    fun apiCredentialProfilesJson() = preferenceStore.getString("nox_api_credential_profiles_v1", "[]")
+    fun ocrPerformanceProfile() = preferenceStore.getInt("nox_ocr_performance_profile", 0) // 0=AUTO, 1=LIGHT, 2=MAX_QUALITY
+    fun ocrReadingOrderMode() = preferenceStore.getInt("nox_ocr_reading_order_mode", 0) // 0=AUTO, 1=RTL, 2=LTR
+    fun balloonContourFitting() = preferenceStore.getBoolean("nox_balloon_contour_fitting", true)
+    fun hybridInpainting() = preferenceStore.getBoolean("nox_hybrid_inpainting", true)
+    fun translationStrictOfflineMode() = preferenceStore.getBoolean("nox_translation_strict_offline", false)
+    fun allowPaidKeyFallback() = preferenceStore.getBoolean("nox_allow_paid_key_fallback", false)
+
+    // Download Auto-Translate rules
+    fun autoTranslateSourceLanguages() = preferenceStore.getStringSet(
+        "auto_translate_source_languages",
+        setOf("en", "ja", "ko", "zh"),
+    )
+    fun autoTranslateOnlyWifi() = preferenceStore.getBoolean("auto_translate_only_wifi", false)
+    fun autoTranslateOnlyCharging() = preferenceStore.getBoolean("auto_translate_only_charging", false)
+    fun autoTranslateMaxParallelPages() = preferenceStore.getInt("auto_translate_max_parallel_pages", 0)
+    fun autoTranslateSourceRule(sourceId: Long) = preferenceStore.getInt("auto_translate_source_rule_$sourceId", 0) // 0=GLOBAL, 1=ALWAYS, 2=NEVER
+    fun autoTranslateMangaRule(mangaId: Long) = preferenceStore.getInt("auto_translate_manga_rule_$mangaId", 0) // 0=GLOBAL, 1=ALWAYS, 2=NEVER
 
     fun llmApiKey(provider: TranslationLlmProvider) = llmApiKeys.getValue(provider)
 
@@ -96,6 +186,37 @@ class TranslationPreferences(
             }
             if (compatibleModel) {
                 providerModel.set(legacyModel.get())
+            }
+        }
+    }
+
+    companion object {
+        const val AUTO_SOURCE_LANGUAGE = "AUTO"
+        const val AUTO_TARGET_LANGUAGE = "AUTO"
+
+        fun resolveTargetLanguageFromLocale(locale: Locale = Locale.getDefault()): String =
+            defaultTargetLanguageFromLocale(locale)
+
+        fun defaultTargetLanguageFromLocale(locale: Locale = Locale.getDefault()): String {
+            return when (locale.language.lowercase(Locale.ROOT)) {
+                "pt" -> "PORTUGUESE"
+                "es" -> "SPANISH_CASTILIAN"
+                "fr" -> "FRENCH"
+                "de" -> "GERMAN"
+                "it" -> "ITALIAN"
+                "ru" -> "RUSSIAN"
+                "ja" -> "JAPANESE"
+                "ko" -> "KOREAN"
+                "zh" -> "CHINESESIM"
+                "ar" -> "ARABIC"
+                "id", "in" -> "INDONESIAN"
+                "vi" -> "VIETNAMESE"
+                "th" -> "THAI"
+                "tr" -> "TURKISH"
+                "pl" -> "POLISH"
+                "nl" -> "DUTCH_FLEMISH"
+                "uk" -> "UKRAINIAN"
+                else -> "ENGLISH"
             }
         }
     }

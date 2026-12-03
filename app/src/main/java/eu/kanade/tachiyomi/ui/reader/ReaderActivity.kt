@@ -352,6 +352,11 @@ class ReaderActivity : BaseActivity() {
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
     override fun onDestroy() {
+        runCatching {
+            val isIncognito = preferences.incognitoMode.get()
+            uy.kohesive.injekt.Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>()
+                .restoreLastNavigationPresence(isIncognito = isIncognito)
+        }
         super.onDestroy()
         viewModel.state.value.viewer?.destroy()
         config = null
@@ -360,6 +365,13 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        if (isFinishing) {
+            runCatching {
+                val isIncognito = preferences.incognitoMode.get()
+                uy.kohesive.injekt.Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>()
+                    .restoreLastNavigationPresence(isIncognito = isIncognito)
+            }
+        }
         lifecycleScope.launchNonCancellable {
             viewModel.updateHistory()
         }
@@ -474,10 +486,12 @@ class ReaderActivity : BaseActivity() {
         val isPagerType = ReadingMode.isPagerType(viewModel.getMangaReadingMode())
         val cropEnabled = if (isPagerType) cropBorderPaged else cropBorderWebtoon
 
+        val seekbarPosition by readerPreferences.seekbarPosition.collectAsState()
         val verticalNavigatorModes by readerPreferences.verticalNavigator.collectAsState()
-        val verticalNavigator = verticalNavigatorModes.contains(
-            ReadingMode.fromPreference(viewModel.getMangaReadingMode()),
-        )
+        val verticalNavigator = seekbarPosition == ReaderPreferences.SeekbarPosition.VERTICAL_RIGHT &&
+            verticalNavigatorModes.contains(
+                ReadingMode.fromPreference(viewModel.getMangaReadingMode()),
+            )
         val verticalNavigatorOnLeft by readerPreferences.verticalNavigatorOnLeft.collectAsState()
         val verticalNavigatorHeight by readerPreferences.verticalNavigatorHeight.collectAsState()
         val webtoonViewer = state.viewer as? WebtoonViewer
@@ -714,6 +728,28 @@ class ReaderActivity : BaseActivity() {
      */
     fun onPageSelected(page: ReaderPage) {
         viewModel.onPageSelected(page)
+        runCatching {
+            val st = viewModel.state.value
+            val manga = st.manga ?: return@runCatching
+            val chapter = st.currentChapter?.chapter ?: return@runCatching
+            val isNsfw = manga.genre.orEmpty().any {
+                it.contains("nsfw", ignoreCase = true) ||
+                    it.contains("hentai", ignoreCase = true) ||
+                    it.contains("ecchi", ignoreCase = true) ||
+                    it.contains("+18", ignoreCase = true)
+            }
+            uy.kohesive.injekt.Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>()
+                .updateMangaPresence(
+                    title = manga.title,
+                    chapterName = chapter.name,
+                    currentPage = page.number,
+                    totalPages = st.totalPages.coerceAtLeast(1),
+                    coverUrl = manga.thumbnailUrl,
+                    isLocalOrPrivate = manga.source == 0L,
+                    isNsfw = isNsfw,
+                    isIncognito = preferences.incognitoMode.get(),
+                )
+        }
     }
 
     /**

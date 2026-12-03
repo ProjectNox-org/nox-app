@@ -75,10 +75,12 @@ fun TranslationBlock.resolvedLayoutRegion(pageWidth: Float, pageHeight: Float): 
     if (!balloonDetected && backgroundColor == null && !layoutCustomized && translation.isNotBlank()) {
         val sourceLen = text.count { !it.isWhitespace() }.coerceAtLeast(1)
         val transLen = translation.count { !it.isWhitespace() }
-        if (transLen > sourceLen * 1.15f) {
-            val extraHeight = minOf(base.height * 0.35f, symHeight * 2.5f)
-            val newHeight = minOf(pageHeight - base.y, base.height + extraHeight)
-            return TranslationRegion(base.x, base.y, base.width, newHeight)
+        if (transLen > sourceLen * 1.35f) {
+            val extraHeight = minOf(base.height * 0.18f, symHeight * 1.4f)
+            val upShift = minOf(base.y, extraHeight * 0.45f)
+            val newY = (base.y - upShift).coerceAtLeast(0f)
+            val newHeight = minOf(pageHeight - newY, base.height + extraHeight)
+            return TranslationRegion(base.x, newY, base.width, newHeight)
         }
     }
     return base

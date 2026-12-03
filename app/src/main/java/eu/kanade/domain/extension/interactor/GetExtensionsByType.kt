@@ -4,8 +4,10 @@ import eu.kanade.domain.extension.model.Extensions
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 
 class GetExtensionsByType(
     private val preferences: SourcePreferences,
@@ -34,8 +36,12 @@ class GetExtensionsByType(
 
             val available = _available
                 .filter { extension ->
-                    _installed.none { it.pkgName == extension.pkgName } &&
-                        _untrusted.none { it.pkgName == extension.pkgName } &&
+                    !isExtensionInstalledOrUntrustedForStore(
+                        available = extension,
+                        installedList = _installed,
+                        untrustedList = _untrusted,
+                        allAvailable = _available,
+                    ) &&
                         (showNsfwSources || !extension.isNsfw) &&
                         !isAnimeExtension(extension)
                 }
@@ -50,27 +56,56 @@ class GetExtensionsByType(
                             )
                         }
                 }
-                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+                .sortedWith(
+                    compareBy(String.CASE_INSENSITIVE_ORDER) { it.name },
+                )
 
             Extensions(updates, installed, available, untrusted)
-        }
+        }.flowOn(Dispatchers.Default)
     }
+}
 
-    private fun isAnimeExtension(extension: Extension): Boolean {
-        if (extension.isAnime) return true
-        if (extension.pkgName.contains("animeextension") ||
-            extension.pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
-        ) {
-            return true
-        }
-        if (extension is Extension.Installed &&
-            extension.sources.any {
-                it is eu.kanade.tachiyomi.animesource.AnimeSource ||
-                    it.javaClass.name.contains("anime", ignoreCase = true)
-            }
-        ) {
-            return true
-        }
-        return false
+internal fun isAnimeExtension(extension: Extension): Boolean {
+    if (extension.isAnime) return true
+    if (extension.pkgName.contains("animeextension") ||
+        extension.pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
+    ) {
+        return true
     }
+    if (extension is Extension.Installed &&
+        extension.sources.any {
+            it is eu.kanade.tachiyomi.animesource.AnimeSource ||
+                it.javaClass.name.contains("anime", ignoreCase = true)
+        }
+    ) {
+        return true
+    }
+    return false
+}
+
+internal fun isExtensionInstalledOrUntrustedForStore(
+    available: Extension.Available,
+    installedList: List<Extension.Installed>,
+    untrustedList: List<Extension.Untrusted>,
+    allAvailable: List<Extension.Available>,
+): Boolean {
+    val installedMatch = installedList.firstOrNull { it.pkgName == available.pkgName }
+    if (installedMatch != null) {
+        val installedStoreUrl = installedMatch.resolvedStoreIndexUrl
+        if (!installedStoreUrl.isNullOrBlank()) {
+            return installedStoreUrl == available.store.indexUrl
+        }
+        val repoCountForPkg = allAvailable.count { it.pkgName == available.pkgName }
+        return repoCountForPkg <= 1 && installedMatch.versionCode == available.versionCode
+    }
+    val untrustedMatch = untrustedList.firstOrNull { it.pkgName == available.pkgName }
+    if (untrustedMatch != null) {
+        val untrustedStoreUrl = untrustedMatch.storeIndexUrl
+        if (!untrustedStoreUrl.isNullOrBlank()) {
+            return untrustedStoreUrl == available.store.indexUrl
+        }
+        val repoCountForPkg = allAvailable.count { it.pkgName == available.pkgName }
+        return repoCountForPkg <= 1
+    }
+    return false
 }

@@ -1,7 +1,14 @@
 package eu.kanade.tachiyomi.source
 
 import android.content.Context
+import android.net.Uri
+import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.telegram.TelegramCloudManager
+import eu.kanade.tachiyomi.data.telegram.TelegramDocumentClassifier
+import eu.kanade.tachiyomi.data.telegram.TelegramDownloadStage
+import eu.kanade.tachiyomi.data.telegram.TelegramExtensionManager
+import eu.kanade.tachiyomi.data.telegram.TelegramUserAuthState
+import eu.kanade.tachiyomi.data.telegram.TelegramWorkEntry
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
@@ -10,79 +17,187 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.loader.PdfDocumentSession
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
-import okhttp3.Interceptor
+import kotlinx.coroutines.withTimeoutOrNull
+import mihon.core.archive.EpubBookParser
+import mihon.core.archive.epubReader
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.telegram.TelegramPreferences
+import tachiyomi.source.local.LocalSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 
 class TelegramSource(
     private val context: Context,
-    private val telegramCloudManager: TelegramCloudManager = Injekt.get(),
-    private val preferences: TelegramPreferences = Injekt.get(),
 ) : HttpSource(), UnmeteredSource {
 
+    private val telegramCloudManager: TelegramCloudManager by injectLazy()
+    private val telegramExtensionManager: TelegramExtensionManager by injectLazy()
+    private val preferences: TelegramPreferences by injectLazy()
+
     override val id: Long = ID
-    override val name: String = "Biblioteca Telegram"
+    override val name: String = "Telegram"
     override val lang: String = "other" // Coloca na aba "Outras" igual a Fonte Local
     override val supportsLatest: Boolean = false
     override val baseUrl: String = "http://telegram-cache"
 
-    override val client: OkHttpClient = Injekt.get<NetworkHelper>().client.newBuilder()
-        .addInterceptor { chain ->
-            val url = chain.request().url.toString()
-            if (url.startsWith("http://telegram-cache/")) {
-                val path = url.substringAfter("http://telegram-cache/")
-                val file = File(context.cacheDir, "telegram_pages/$path")
-                val body = if (file.exists()) {
-                    file.readBytes()
-                } else {
-                    ByteArray(0)
-                }
-                val mimeType = when (file.extension.lowercase()) {
-                    "png" -> "image/png"
-                    "webp" -> "image/webp"
-                    "gif" -> "image/gif"
-                    "avif" -> "image/avif"
-                    else -> "image/jpeg"
-                }
+    private val pdfLock = Any()
+    private var activePdfKey: String? = null
+    private var activePdfSession: PdfDocumentSession? = null
 
-                Response.Builder()
-                    .code(200)
-                    .message("OK")
-                    .protocol(Protocol.HTTP_1_1)
-                    .request(chain.request())
-                    .body(body.toResponseBody(mimeType.toMediaTypeOrNull()))
-                    .build()
-            } else {
-                chain.proceed(chain.request())
+    override val client: OkHttpClient by lazy {
+        Injekt.get<NetworkHelper>().client.newBuilder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                when {
+                    url.startsWith("http://telegram-cache/") -> {
+                        val path = url.substringAfter("http://telegram-cache/")
+                        val cacheRoot = File(context.cacheDir, "telegram_pages")
+                        val file = File(cacheRoot, path)
+                        // Prevent path traversal out of cache root
+                        val body = if (file.exists() && file.canonicalPath.startsWith(cacheRoot.canonicalPath)) {
+                            file.readBytes()
+                        } else {
+                            ByteArray(0)
+                        }
+                        val mimeType = when (file.extension.lowercase()) {
+                            "png" -> "image/png"
+                            "webp" -> "image/webp"
+                            "gif" -> "image/gif"
+                            "avif" -> "image/avif"
+                            else -> "image/jpeg"
+                        }
+                        buildBinaryResponse(chain.request(), body, mimeType)
+                    }
+                    url.startsWith("http://telegram-ext-cover/") -> {
+                        val workId = url.substringAfter("http://telegram-ext-cover/")
+                        val coverPath = telegramExtensionManager.works.value
+                            .firstOrNull { it.id == workId }
+                            ?.customCoverPath
+                            .orEmpty()
+                        val file = coverPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+                        val body = file?.readBytes() ?: ByteArray(0)
+                        buildBinaryResponse(chain.request(), body, "image/png")
+                    }
+                    url.startsWith("http://telegram-ext-pdf/") -> {
+                        val parts = url.removePrefix("http://telegram-ext-pdf/").split('/')
+                        if (parts.size == 3) {
+                            val channelId = Uri.decode(parts[0])
+                            val msgId = parts[1].toLongOrNull() ?: 0L
+                            val pageIdx = parts[2].toIntOrNull() ?: 0
+                            val bytes = renderPdfPageBytes(channelId, msgId, pageIdx)
+                            buildBinaryResponse(chain.request(), bytes, "image/png")
+                        } else {
+                            buildBinaryResponse(chain.request(), ByteArray(0), "image/png")
+                        }
+                    }
+                    else -> chain.proceed(chain.request())
+                }
+            }.build()
+    }
+
+    private fun buildBinaryResponse(request: Request, body: ByteArray, mimeType: String): Response {
+        return Response.Builder()
+            .code(200)
+            .message("OK")
+            .protocol(Protocol.HTTP_1_1)
+            .request(request)
+            .body(body.toResponseBody(mimeType.toMediaTypeOrNull()))
+            .build()
+    }
+
+    private fun renderPdfPageBytes(channelId: String, messageId: Long, pageIdx: Int): ByteArray {
+        val key = "$channelId::$messageId"
+        return synchronized(pdfLock) {
+            if (activePdfKey != key || activePdfSession == null) {
+                activePdfSession?.close()
+                activePdfSession = null
+                activePdfKey = null
+                val file = runBlocking { telegramExtensionManager.downloadDocumentByKey(channelId, messageId) }
+                if (file != null && file.exists()) {
+                    activePdfSession = runCatching { PdfDocumentSession.open(context, Uri.fromFile(file)) }.getOrNull()
+                    activePdfKey = key
+                }
             }
-        }.build()
+            activePdfSession?.let { sess ->
+                runCatching { sess.renderPngBytesBlocking(pageIdx) }.getOrNull()
+            } ?: ByteArray(0)
+        }
+    }
+
+    private fun TelegramWorkEntry.toSManga(): SManga = SManga.create().apply {
+        title = this@toSManga.title
+        url = "$EXT_WORK_PREFIX${this@toSManga.id}"
+        description = this@toSManga.description
+        author = this@toSManga.author.ifBlank { null }
+        artist = this@toSManga.artist.ifBlank { null }
+        genre = (this@toSManga.genres + this@toSManga.tags + this@toSManga.categories)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(", ")
+            .ifBlank { null }
+        status = this@toSManga.status
+        thumbnail_url = this@toSManga.customCoverPath
+            .takeIf { it.isNotBlank() && File(it).exists() }
+            ?.let { "http://telegram-ext-cover/${this@toSManga.id}" }
+        initialized = true
+    }
 
     override suspend fun getPopularManga(page: Int): MangasPage = withContext(Dispatchers.IO) {
-        val index = telegramCloudManager.getCloudIndex().filterNot { it.isNovel }
-        val mangas = index.map { cloudManga ->
-            SManga.create().apply {
-                title = cloudManga.title
-                url = cloudManga.title
-                description = cloudManga.description
-                thumbnail_url = cloudManga.coverUrl
-                status = SManga.UNKNOWN
+        val t0 = System.nanoTime()
+        telegramExtensionManager.ensureCatalogLoaded()
+        val tExtMs = (System.nanoTime() - t0) / 1_000_000L
+
+        val extEntries = telegramExtensionManager.works.value
+        val cloudEntries = telegramCloudManager.getCloudIndex().filterNot { it.isNovel }
+        val totalSize = extEntries.size + cloudEntries.size
+
+        val pageSize = 30
+        val fromIndex = (page - 1).coerceAtLeast(0) * pageSize
+        if (fromIndex >= totalSize) {
+            return@withContext MangasPage(emptyList(), false)
+        }
+        val toIndex = minOf(fromIndex + pageSize, totalSize)
+        val slice = ArrayList<SManga>(toIndex - fromIndex)
+        for (idx in fromIndex until toIndex) {
+            if (idx < extEntries.size) {
+                slice.add(extEntries[idx].toSManga())
+            } else {
+                val cloudManga = cloudEntries[idx - extEntries.size]
+                slice.add(
+                    SManga.create().apply {
+                        title = cloudManga.title
+                        url = cloudManga.title
+                        description = cloudManga.description
+                        thumbnail_url = cloudManga.coverUrl
+                        status = SManga.UNKNOWN
+                    },
+                )
             }
         }
-        MangasPage(mangas, false)
+        val totalMs = (System.nanoTime() - t0) / 1_000_000L
+        logcat(logcat.LogPriority.INFO) {
+            "[NoxPerf][TelegramSource] popular page=$page slice=${slice.size}/$totalSize extLoad=${tExtMs}ms total=${totalMs}ms"
+        }
+        MangasPage(slice, toIndex < totalSize)
     }
 
     override suspend fun getLatestUpdates(page: Int): MangasPage = getPopularManga(page)
@@ -90,19 +205,49 @@ class TelegramSource(
     override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage = withContext(
         Dispatchers.IO,
     ) {
-        val index = telegramCloudManager.getCloudIndex().filterNot { it.isNovel }
-        val mangas = index.filter {
-            it.title.contains(query, ignoreCase = true)
-        }.map { cloudManga ->
-            SManga.create().apply {
-                title = cloudManga.title
-                url = cloudManga.title
-                description = cloudManga.description
-                thumbnail_url = cloudManga.coverUrl
-                status = SManga.UNKNOWN
+        val t0 = System.nanoTime()
+        telegramExtensionManager.ensureCatalogLoaded()
+        val qNorm = TelegramDocumentClassifier.normalizeSearchKey(query)
+        val extMatches = telegramExtensionManager.works.value
+            .filter {
+                qNorm.isBlank() ||
+                    TelegramDocumentClassifier.normalizeSearchKey(it.title).contains(qNorm) ||
+                    TelegramDocumentClassifier.normalizeSearchKey(it.author).contains(qNorm) ||
+                    it.tags.any { t -> TelegramDocumentClassifier.normalizeSearchKey(t).contains(qNorm) }
+            }
+        val cloudMatches = telegramCloudManager.getCloudIndex()
+            .filterNot { it.isNovel }
+            .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) }
+
+        val totalSize = extMatches.size + cloudMatches.size
+        val pageSize = 30
+        val fromIndex = (page - 1).coerceAtLeast(0) * pageSize
+        if (fromIndex >= totalSize) {
+            return@withContext MangasPage(emptyList(), false)
+        }
+        val toIndex = minOf(fromIndex + pageSize, totalSize)
+        val slice = ArrayList<SManga>(toIndex - fromIndex)
+        for (idx in fromIndex until toIndex) {
+            if (idx < extMatches.size) {
+                slice.add(extMatches[idx].toSManga())
+            } else {
+                val cloudManga = cloudMatches[idx - extMatches.size]
+                slice.add(
+                    SManga.create().apply {
+                        title = cloudManga.title
+                        url = cloudManga.title
+                        description = cloudManga.description
+                        thumbnail_url = cloudManga.coverUrl
+                        status = SManga.UNKNOWN
+                    },
+                )
             }
         }
-        MangasPage(mangas, false)
+        val totalMs = (System.nanoTime() - t0) / 1_000_000L
+        logcat(logcat.LogPriority.INFO) {
+            "[NoxPerf][TelegramSource] search page=$page slice=${slice.size}/$totalSize total=${totalMs}ms"
+        }
+        MangasPage(slice, toIndex < totalSize)
     }
 
     override suspend fun getMangaUpdate(
@@ -111,12 +256,33 @@ class TelegramSource(
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate = supervisorScope {
+        telegramExtensionManager.ensureCatalogLoaded()
+        val immediateChapters = if (fetchChapters) internalGetChapterList(manga) else null
+
+        // Never stall opening a work by rescanning the entire Telegram channel when chapters already exist locally in index.
+        val resolvedChapters = if (fetchChapters && immediateChapters.isNullOrEmpty() && manga.url.startsWith(EXT_WORK_PREFIX)) {
+            val workId = manga.url.removePrefix(EXT_WORK_PREFIX)
+            if (telegramExtensionManager.authState.value == TelegramUserAuthState.Ready) {
+                withTimeoutOrNull(12_000L) {
+                    telegramExtensionManager.syncWorkChannelIncremental(workId)
+                }
+            }
+            internalGetChapterList(manga)
+        } else {
+            immediateChapters
+        }
+
         val asyncManga = if (fetchDetails) async { internalGetMangaDetails(manga) } else null
-        val asyncChapters = if (fetchChapters) async { internalGetChapterList(manga) } else null
-        SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)
+        SMangaUpdate(asyncManga?.await() ?: manga, resolvedChapters ?: chapters)
     }
 
     private suspend fun internalGetMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
+        telegramExtensionManager.ensureCatalogLoaded()
+        if (manga.url.startsWith(EXT_WORK_PREFIX)) {
+            val workId = manga.url.removePrefix(EXT_WORK_PREFIX)
+            val work = telegramExtensionManager.works.value.firstOrNull { it.id == workId }
+            return@withContext work?.toSManga() ?: manga
+        }
         val index = telegramCloudManager.getCloudIndex()
         val cloudManga = index.find { it.title == manga.url }
         if (cloudManga != null) {
@@ -130,6 +296,80 @@ class TelegramSource(
     }
 
     private suspend fun internalGetChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
+        telegramExtensionManager.ensureCatalogLoaded()
+        if (manga.url.startsWith(EXT_WORK_PREFIX)) {
+            val workId = manga.url.removePrefix(EXT_WORK_PREFIX)
+            val resolved = telegramExtensionManager.resolveDocsForWork(workId)
+            val chapters = mutableListOf<SChapter>()
+            for (item in resolved) {
+                val baseKey = "$EXT_CHAPTER_PREFIX${item.channel.id}::${item.doc.messageId}"
+                val isEpub = item.formatExt == "epub" || item.doc.fileName.endsWith(".epub", ignoreCase = true)
+                val cachedLocal = item.doc.localPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+
+                val effectiveSubChapters = when {
+                    item.doc.internalSubChapters.size >= 2 -> item.doc.internalSubChapters
+                    (item.formatExt == "zip" || item.formatExt == "cbz") &&
+                        item.doc.sizeBytes >= 32L * 1024L * 1024L &&
+                        telegramExtensionManager.authState.value == TelegramUserAuthState.Ready -> {
+                        withTimeoutOrNull(4_000L) {
+                            telegramExtensionManager.prefetchRemoteZipSubChapters(item.channel.id, item.doc)
+                        }.orEmpty()
+                    }
+                    else -> emptyList()
+                }
+
+                if (isEpub) {
+                    if (cachedLocal != null) {
+                        val parsedBook = runCatching {
+                            EpubBookParser.parse(UniFile.fromFile(cachedLocal)!!.epubReader(context), item.displayTitle)
+                        }.getOrNull()
+                        if (parsedBook != null && parsedBook.chapters.isNotEmpty()) {
+                            parsedBook.chapters.forEachIndexed { idx, epubCh ->
+                                chapters.add(
+                                    SChapter.create().apply {
+                                        url = "$baseKey${LocalSource.EPUB_CHAPTER_ANCHOR}${epubCh.spineIndex}"
+                                        name = epubCh.title.ifBlank { "${item.displayTitle} (${idx + 1})" }
+                                        date_upload = item.doc.dateEpochMillis
+                                        chapter_number = (idx + 1).toFloat()
+                                    },
+                                )
+                            }
+                            continue
+                        }
+                    }
+                    chapters.add(
+                        SChapter.create().apply {
+                            url = "$baseKey${LocalSource.EPUB_CHAPTER_ANCHOR}0"
+                            name = item.displayTitle
+                            date_upload = item.doc.dateEpochMillis
+                            chapter_number = item.chapterNumber
+                        },
+                    )
+                } else if (effectiveSubChapters.size >= 2) {
+                    for (sub in effectiveSubChapters) {
+                        chapters.add(
+                            SChapter.create().apply {
+                                url = "$baseKey$EXT_SUB_PREFIX${Uri.encode(sub.internalPath)}"
+                                name = sub.title
+                                date_upload = item.doc.dateEpochMillis
+                                chapter_number = sub.chapterNumber
+                            },
+                        )
+                    }
+                } else {
+                    chapters.add(
+                        SChapter.create().apply {
+                            url = baseKey
+                            name = item.displayTitle
+                            date_upload = item.doc.dateEpochMillis
+                            chapter_number = item.chapterNumber
+                        },
+                    )
+                }
+            }
+            return@withContext chapters.reversed()
+        }
+
         val index = telegramCloudManager.getCloudIndex()
         val cloudManga = index.find { it.title == manga.url } ?: return@withContext emptyList()
 
@@ -143,7 +383,53 @@ class TelegramSource(
         }.reversed()
     }
 
+    /**
+     * Resolves and returns a cached local UniFile for a Telegram EPUB chapter so [NovelReaderActivity]
+     * can render reflowable EPUB novels directly without re-downloading.
+     */
+    suspend fun openEpubUniFile(chapterUrl: String): UniFile? = withContext(Dispatchers.IO) {
+        if (!chapterUrl.startsWith(EXT_CHAPTER_PREFIX)) return@withContext null
+        val clean = chapterUrl.removePrefix(EXT_CHAPTER_PREFIX).substringBefore(LocalSource.EPUB_CHAPTER_ANCHOR)
+        val parts = clean.split("::", limit = 2)
+        if (parts.size != 2) return@withContext null
+        val channelId = parts[0]
+        val msgId = parts[1].toLongOrNull() ?: return@withContext null
+        val docFile = telegramExtensionManager.downloadDocumentByKey(channelId, msgId) ?: return@withContext null
+        UniFile.fromFile(docFile)
+    }
+
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
+        if (chapter.url.startsWith(EXT_CHAPTER_PREFIX)) {
+            val cleanBeforeAnchor = chapter.url.removePrefix(EXT_CHAPTER_PREFIX)
+                .substringBefore(LocalSource.EPUB_CHAPTER_ANCHOR)
+            val subPathEncoded = cleanBeforeAnchor.substringAfter(EXT_SUB_PREFIX, "").takeIf { EXT_SUB_PREFIX in cleanBeforeAnchor }
+            val keyPart = cleanBeforeAnchor.substringBefore(EXT_SUB_PREFIX)
+            val parts = keyPart.split("::", limit = 2)
+            if (parts.size != 2) return@withContext emptyList()
+            val channelId = parts[0]
+            val msgId = parts[1].toLongOrNull() ?: return@withContext emptyList()
+            val docFile = telegramExtensionManager.downloadDocumentByKey(channelId, msgId)
+                ?: return@withContext emptyList()
+            telegramExtensionManager.updateDownloadStage(channelId, msgId, TelegramDownloadStage.EXTRACTING)
+            if (docFile.extension.equals("pdf", ignoreCase = true)) {
+                val pageCount = runCatching {
+                    PdfDocumentSession.open(context, Uri.fromFile(docFile)).use { it.pageCount }
+                }.getOrDefault(0)
+                telegramExtensionManager.updateDownloadStage(channelId, msgId, TelegramDownloadStage.OPENING_READER)
+                return@withContext List(pageCount) { idx ->
+                    Page(idx, "", "http://telegram-ext-pdf/${Uri.encode(channelId)}/$msgId/$idx")
+                }
+            }
+            val subPath = subPathEncoded?.let { Uri.decode(it) }
+            val resultPages = extractZipPages(chapter.url, docFile, subPathFilter = subPath)
+            telegramExtensionManager.updateDownloadStage(
+                channelId,
+                msgId,
+                if (resultPages.isNotEmpty()) TelegramDownloadStage.OPENING_READER else TelegramDownloadStage.FAILED,
+            )
+            return@withContext resultPages
+        }
+
         val parts = chapter.url.split("||")
         if (parts.size != 2) return@withContext emptyList()
 
@@ -156,57 +442,189 @@ class TelegramSource(
 
         val chatId = preferences.chatId.get().toLongOrNull() ?: return@withContext emptyList()
 
-        telegramCloudManager.showNotification("Biblioteca Telegram", "Baixando o capítulo da nuvem...", ongoing = true)
+        telegramCloudManager.showNotification("Telegram", "Baixando capítulo da nuvem...", ongoing = true)
+        val downloadedPath = telegramCloudManager.downloadChapterFile(mangaTitle, cloudChapter, chatId)
+        if (downloadedPath.isNullOrBlank()) {
+            telegramCloudManager.showNotification("Telegram", "Falha ao baixar da nuvem.", autoDismiss = true)
+            return@withContext emptyList()
+        }
 
-        val chapterHash = chapter.url.hashCode().toString()
+        val cbzFile = File(downloadedPath)
+        val pages = try {
+            extractZipPages(chapter.url, cbzFile)
+        } finally {
+            telegramCloudManager.releaseDownloadedFile(downloadedPath, cloudChapter.fileId)
+            telegramCloudManager.showNotification("Telegram", "Capítulo carregado!", autoDismiss = true)
+        }
+        pages
+    }
+
+    private fun extractZipPages(
+        chapterUrlKey: String,
+        archiveFile: File,
+        subPathFilter: String? = null,
+    ): List<Page> {
+        val inspection = TelegramDocumentClassifier.inspectZipArchiveSafely(archiveFile)
+        if (!inspection.isValid) {
+            return emptyList()
+        }
+
+        // SHA-256 deterministic directory key prevents cross-work hashCode collisions in cache.
+        val chapterKeyDigest = sha256Hex(chapterUrlKey)
         val rootDir = File(context.cacheDir, "telegram_pages")
-        if (rootDir.exists()) {
-            val dirs = rootDir.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.lastModified() }
-            if (dirs != null && dirs.size > 2) {
-                dirs.drop(2).forEach { it.deleteRecursively() }
+        val extractDir = File(rootDir, chapterKeyDigest)
+        val existingCached = extractDir.listFiles()
+            ?.filter { it.isFile && it.length() > 0L }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        if (existingCached.isNotEmpty()) {
+            return existingCached.mapIndexed { idx, file ->
+                Page(idx, "", "http://telegram-cache/$chapterKeyDigest/${file.name}")
             }
         }
-        val extractDir = File(rootDir, chapterHash)
+        if (rootDir.exists()) {
+            val dirs = rootDir.listFiles()?.filter { it.isDirectory && it.name != chapterKeyDigest }
+                ?.sortedByDescending { it.lastModified() }
+            if (dirs != null && dirs.size > 4) {
+                dirs.drop(4).forEach { it.deleteRecursively() }
+            }
+        }
         if (extractDir.exists()) {
             extractDir.deleteRecursively()
         }
         extractDir.mkdirs()
 
-        val downloadedPath = telegramCloudManager.downloadChapterFile(mangaTitle, cloudChapter, chatId)
-        if (downloadedPath.isNullOrBlank()) {
-            telegramCloudManager.showNotification("Biblioteca Telegram", "Falha ao puxar da nuvem.", autoDismiss = true)
-            return@withContext emptyList()
-        }
-
-        val cbzFile = File(downloadedPath)
         val pages = mutableListOf<Page>()
+        runCatching {
+            ZipFile(archiveFile).use { zip ->
+                val isNestedArchive = subPathFilter != null &&
+                    (subPathFilter.endsWith(".cbz", true) || subPathFilter.endsWith(".zip", true))
+                if (isNestedArchive) {
+                    val nestedEntry = zip.getEntry(subPathFilter) ?: return@use
+                    zip.getInputStream(nestedEntry).use { innerStream ->
+                        extractPagesFromZipStream(innerStream, extractDir, chapterKeyDigest, pages)
+                    }
+                    return@use
+                }
 
-        try {
-            ZipFile(cbzFile).use { zip ->
                 val entries = zip.entries().toList()
-                    .filter { !it.isDirectory && !it.name.contains("__MACOSX") }
+                    .filter { !it.isDirectory && !it.name.contains("__MACOSX") && TelegramDocumentClassifier.isSafeArchiveEntryPath(it.name) }
+                    .filter { entry ->
+                        if (subPathFilter != null && !entry.name.startsWith("$subPathFilter/")) return@filter false
+                        val ext = entry.name.substringAfterLast('.', "").lowercase()
+                        ext in IMAGE_EXTENSIONS
+                    }
                     .sortedWith { a, b -> a.name.compareToCaseInsensitiveNaturalOrder(b.name) }
 
-                entries.forEachIndexed { i, entry ->
-                    val safeEntryName = "%04d_%s".format(i, entry.name.substringAfterLast('/'))
-                    val extractedFile = File(extractDir, safeEntryName)
-                    zip.getInputStream(entry).use { input ->
-                        extractedFile.outputStream().use { output ->
-                            input.copyTo(output)
+                if (entries.isEmpty() && subPathFilter == null) {
+                    val firstNested = zip.entries().asSequence()
+                        .filter { !it.isDirectory && !it.name.contains("__MACOSX") && TelegramDocumentClassifier.isSafeArchiveEntryPath(it.name) }
+                        .filter { entry ->
+                            val ext = entry.name.substringAfterLast('.', "").lowercase()
+                            ext == "cbz" || ext == "zip"
                         }
+                        .sortedWith { a, b -> a.name.compareToCaseInsensitiveNaturalOrder(b.name) }
+                        .firstOrNull()
+                    if (firstNested != null) {
+                        zip.getInputStream(firstNested).use { innerStream ->
+                            extractPagesFromZipStream(innerStream, extractDir, chapterKeyDigest, pages)
+                        }
+                        return@use
                     }
-                    val pageUri = "http://telegram-cache/$chapterHash/${extractedFile.name}"
-                    pages.add(Page(i, "", pageUri))
+                }
+
+                entries.forEachIndexed { i, entry ->
+                    val leafName = entry.name.substringAfterLast('/').replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    val extractedFile = File(extractDir, "%04d_%s".format(i, leafName))
+                    if (!extractedFile.canonicalPath.startsWith(extractDir.canonicalPath)) return@forEachIndexed
+                    val isValidImage = zip.getInputStream(entry).use { input ->
+                        copyCheckedImageStream(input, extractedFile)
+                    }
+                    if (isValidImage) {
+                        pages.add(Page(pages.size, "", "http://telegram-cache/$chapterKeyDigest/${extractedFile.name}"))
+                    } else {
+                        extractedFile.delete()
+                    }
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        } finally {
-            telegramCloudManager.releaseDownloadedFile(downloadedPath, cloudChapter.fileId)
-            telegramCloudManager.showNotification("Biblioteca Telegram", "Capítulo carregado!", autoDismiss = true)
-        }
+        }.onFailure { it.printStackTrace() }
+        return pages
+    }
 
-        pages
+    private fun extractPagesFromZipStream(
+        nestedStream: InputStream,
+        extractDir: File,
+        chapterKeyDigest: String,
+        pages: MutableList<Page>,
+    ) {
+        val tempInnerFiles = mutableListOf<File>()
+        ZipInputStream(nestedStream).use { zis ->
+            var entryCount = 0
+            var totalBytes = 0L
+            var entry = zis.nextEntry
+            while (entry != null && entryCount < TelegramDocumentClassifier.MAX_ARCHIVE_ENTRIES) {
+                entryCount++
+                val name = entry.name.orEmpty()
+                if (!entry.isDirectory &&
+                    !name.contains("__MACOSX") &&
+                    TelegramDocumentClassifier.isSafeArchiveEntryPath(name) &&
+                    name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
+                ) {
+                    val leafName = name.substringAfterLast('/').replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    val tempFile = File(extractDir, leafName)
+                    if (tempFile.canonicalPath.startsWith(extractDir.canonicalPath)) {
+                        val valid = copyCheckedImageStream(zis, tempFile)
+                        if (valid) {
+                            totalBytes += tempFile.length()
+                            if (totalBytes <= TelegramDocumentClassifier.MAX_UNCOMPRESSED_BYTES) {
+                                tempInnerFiles.add(tempFile)
+                            } else {
+                                tempFile.delete()
+                                break
+                            }
+                        } else {
+                            tempFile.delete()
+                        }
+                    }
+                }
+                entry = zis.nextEntry
+            }
+        }
+        tempInnerFiles
+            .sortedWith { a, b -> a.name.compareToCaseInsensitiveNaturalOrder(b.name) }
+            .forEachIndexed { idx, file ->
+                val ordered = File(extractDir, "%04d_%s".format(idx, file.name))
+                if (ordered != file) file.renameTo(ordered)
+                pages.add(Page(idx, "", "http://telegram-cache/$chapterKeyDigest/${ordered.name}"))
+            }
+    }
+
+    private fun copyCheckedImageStream(input: InputStream, destFile: File): Boolean {
+        val header = ByteArray(16)
+        val firstRead = input.read(header)
+        if (firstRead < 4 || !TelegramDocumentClassifier.isValidImageHeader(header, firstRead)) {
+            return false
+        }
+        var total = firstRead.toLong()
+        destFile.outputStream().use { out ->
+            out.write(header, 0, firstRead)
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > TelegramDocumentClassifier.MAX_SINGLE_ENTRY_BYTES) {
+                    return false
+                }
+                out.write(buffer, 0, read)
+            }
+        }
+        return true
+    }
+
+    private fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(32)
     }
 
     override fun imageRequest(page: Page): Request {
@@ -217,5 +635,9 @@ class TelegramSource(
 
     companion object {
         const val ID = 9876543210L
+        const val EXT_WORK_PREFIX = "ext://"
+        const val EXT_CHAPTER_PREFIX = "extch://"
+        private const val EXT_SUB_PREFIX = "::sub="
+        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
     }
 }

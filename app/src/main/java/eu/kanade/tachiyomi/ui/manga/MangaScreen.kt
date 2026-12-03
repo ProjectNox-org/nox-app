@@ -135,6 +135,12 @@ class MangaScreen(
         }
 
         val isNovel = successState.source is eu.kanade.tachiyomi.source.INovelSource
+        val isLocalReflowableEpub = successState.chapters.any {
+            eu.kanade.tachiyomi.ui.reader.ChapterReaderRouter.isLocalReflowableEpub(it.chapter.url)
+        }
+        val isLocalPdf = successState.chapters.any {
+            it.chapter.url.substringBefore('#').endsWith(".pdf", ignoreCase = true)
+        }
         val isAnime = (successState.source is eu.kanade.tachiyomi.animesource.AnimeSource) || successState.isAnime || viewModel.isAnime
 
         val uiPreferences = remember { Injekt.get<UiPreferences>() }
@@ -185,7 +191,7 @@ class MangaScreen(
             navigateUp = navigator::pop,
             onChapterClicked = { openChapter(context, it, successState.source, isAnime) },
             onDownloadChapter = viewModel::runChapterDownloadActions.takeIf { !successState.source.isLocalOrStub() },
-            onTranslationChapter = viewModel::runChapterTranslationActions.takeIf { !isNovel && !isAnime },
+            onTranslationChapter = viewModel::runChapterTranslationActions.takeIf { !isNovel && !isAnime && !isLocalReflowableEpub && !isLocalPdf },
             onAddToLibraryClicked = {
                 if (successState.manga.favorite) {
                     viewModel.showRemoveFromLibraryDialog()
@@ -224,7 +230,7 @@ class MangaScreen(
             onShareClicked = { shareManga(context, viewModel.manga, viewModel.source) }.takeIf { isHttpSource },
             onDownloadActionClicked = viewModel::runDownloadAction.takeIf { !successState.source.isLocalOrStub() },
             onTranslateDownloadedClicked = viewModel::translateDownloadedChapters
-                .takeIf { !isNovel && !isAnime && successState.hasDownloadedChaptersToTranslate },
+                .takeIf { !isNovel && !isAnime && !isLocalReflowableEpub && !isLocalPdf && successState.hasDownloadedChaptersToTranslate },
             onEditCategoryClicked = viewModel::showChangeCategoryDialog.takeIf { successState.manga.favorite },
             onEditFetchIntervalClicked = viewModel::showSetFetchIntervalDialog.takeIf {
                 successState.manga.favorite
@@ -233,7 +239,7 @@ class MangaScreen(
                 navigator.push(MigrationConfigScreen(successState.manga.id))
             }.takeIf { successState.manga.favorite },
             onEditNotesClicked = { navigator.push(MangaNotesScreen(manga = successState.manga)) },
-            onToggleAutomaticTranslation = viewModel::toggleAutomaticTranslation.takeIf { !isNovel && !isAnime },
+            onToggleAutomaticTranslation = viewModel::toggleAutomaticTranslation.takeIf { !isNovel && !isAnime && !isLocalReflowableEpub && !isLocalPdf },
             onClickManageMergeSources = viewModel::showManageSourcesDialog.takeIf { successState.isMerged },
             onSelectMergeSource = viewModel::selectMergeSource.takeIf { successState.isMerged },
             onSplitMergeSource = { sourceId: Long -> viewModel.splitMergeSources(listOf(sourceId)) }.takeIf { successState.isMerged },
@@ -248,7 +254,7 @@ class MangaScreen(
                             preferTranslated = true,
                         )
                         result.onSuccess { epubFile ->
-                            context.toast("EPUB salvo na pasta novels do Nox!")
+                            context.toast("EPUB salvo na pasta novels do Project Nox!")
                             eu.kanade.tachiyomi.extension.novel.epub.NovelEpubExporter.shareEpub(context, epubFile)
                         }.onFailure { err ->
                             context.toast(err.message ?: "Erro ao exportar EPUB")
@@ -436,13 +442,15 @@ class MangaScreen(
     }
 
     private fun openChapter(context: Context, chapter: Chapter, source: Source?, isAnime: Boolean = false) {
-        if (source is eu.kanade.tachiyomi.source.INovelSource) {
-            context.startActivity(eu.kanade.tachiyomi.ui.reader.NovelReaderActivity.newIntent(context, chapter.mangaId, chapter.id))
-        } else if (source is eu.kanade.tachiyomi.animesource.AnimeSource || isAnime) {
-            context.startActivity(eu.kanade.tachiyomi.ui.player.PlayerActivity.newIntent(context, chapter.mangaId, chapter.id))
-        } else {
-            context.startActivity(ReaderActivity.newIntent(context, chapter.mangaId, chapter.id))
-        }
+        context.startActivity(
+            eu.kanade.tachiyomi.ui.reader.ChapterReaderRouter.newReaderIntent(
+                context = context,
+                manga = null,
+                chapter = chapter,
+                source = source,
+                isAnimeOverride = isAnime,
+            ),
+        )
     }
 
     private fun getMangaUrl(manga_: Manga?, source_: Source?): String? {

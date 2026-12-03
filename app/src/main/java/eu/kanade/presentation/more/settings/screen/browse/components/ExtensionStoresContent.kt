@@ -1,12 +1,17 @@
 package eu.kanade.presentation.more.settings.screen.browse.components
 
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -18,8 +23,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.R
 import mihon.domain.extension.model.ExtensionStore
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
@@ -44,17 +54,18 @@ fun ExtensionStoresContent(
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
         modifier = modifier,
     ) {
-        repos.forEach {
-            item {
-                ExtensionStoresListItem(
-                    modifier = Modifier.animateItem(),
-                    store = it,
-                    onOpenWebsite = { onOpenWebsite(it) },
-                    onOpenDiscord = { onOpenDiscord(it) },
-                    onCopy = { onCopy(it) },
-                    onDelete = { onClickDelete(it) },
-                )
-            }
+        items(
+            items = repos,
+            key = { it.indexUrl },
+        ) {
+            ExtensionStoresListItem(
+                modifier = Modifier.animateItem(),
+                store = it,
+                onOpenWebsite = { onOpenWebsite(it) },
+                onOpenDiscord = { onOpenDiscord(it) },
+                onCopy = { onCopy(it) },
+                onDelete = { onClickDelete(it) },
+            )
         }
     }
 }
@@ -81,7 +92,18 @@ private fun ExtensionStoresListItem(
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(imageVector = Icons.AutoMirrored.Outlined.Label, contentDescription = null)
+            val isOfficialNox = remember(store.indexUrl) { isOfficialNoxStore(store) }
+            if (isOfficialNox) {
+                Image(
+                    painter = painterResource(R.drawable.ic_nox_logo_transparent),
+                    contentDescription = store.name,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape),
+                )
+            } else {
+                Icon(imageVector = Icons.AutoMirrored.Outlined.Label, contentDescription = null)
+            }
             Text(
                 text = store.name,
                 modifier = Modifier.padding(start = MaterialTheme.padding.medium),
@@ -130,5 +152,32 @@ private fun ExtensionStoresListItem(
                 )
             }
         }
+    }
+}
+
+private val OFFICIAL_NOX_REPO_SLUGS = setOf(
+    "manga-extensoes",
+    "anime-extensoes",
+    "novel-extensoes",
+)
+
+internal fun isOfficialNoxStore(store: ExtensionStore): Boolean {
+    val uri = runCatching { Uri.parse(store.indexUrl.trim()) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    val host = uri.host?.lowercase() ?: return false
+    val segments = uri.pathSegments.orEmpty()
+    return when (host) {
+        "raw.githubusercontent.com", "github.com" -> {
+            segments.size >= 2 &&
+                segments[0].equals("ProjectNox-org", ignoreCase = true) &&
+                segments[1].lowercase() in OFFICIAL_NOX_REPO_SLUGS
+        }
+        "cdn.jsdelivr.net" -> {
+            segments.size >= 3 &&
+                segments[0] == "gh" &&
+                segments[1].equals("ProjectNox-org", ignoreCase = true) &&
+                segments[2].substringBefore('@').lowercase() in OFFICIAL_NOX_REPO_SLUGS
+        }
+        else -> false
     }
 }

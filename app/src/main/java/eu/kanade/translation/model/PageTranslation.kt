@@ -40,7 +40,20 @@ data class TranslationBlock(
     var aotPatchBase64: String? = null,
     var aotPatchRegion: TranslationRegion? = null,
     var layoutCustomized: Boolean = false,
-)
+    var regionType: String = REGION_TYPE_DIALOGUE,
+    var contourLeftFractions: List<Float> = emptyList(),
+    var contourRightFractions: List<Float> = emptyList(),
+    var overflowRequiresInspector: Boolean = false,
+) {
+    companion object {
+        const val REGION_TYPE_DIALOGUE = "DIALOGUE"
+        const val REGION_TYPE_CAPTION = "CAPTION"
+        const val REGION_TYPE_SFX = "SFX"
+        const val REGION_TYPE_SHOUT = "SHOUT"
+        const val REGION_TYPE_THOUGHT = "THOUGHT"
+        const val REGION_TYPE_LABEL = "LABEL"
+    }
+}
 
 /**
  * A page-space rectangle stored alongside OCR data.

@@ -51,6 +51,12 @@ class NotificationReceiver : BroadcastReceiver() {
         when (intent.action) {
             // Dismiss notification
             ACTION_DISMISS_NOTIFICATION -> dismissNotification(context, intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
+            ACTION_STOP_DISCORD_RPC -> {
+                runCatching {
+                    Injekt.get<tachiyomi.domain.discord.DiscordPreferences>().enabled().set(false)
+                    eu.kanade.tachiyomi.data.discord.DiscordRpcService.stop(context, delayMs = 0L)
+                }
+            }
             // Resume the download service
             ACTION_RESUME_DOWNLOADS -> downloadManager.startDownloads()
             // Pause the download service
@@ -256,6 +262,7 @@ class NotificationReceiver : BroadcastReceiver() {
         private const val ACTION_CLEAR_ANIME_DOWNLOADS = "$ID.$NAME.ACTION_CLEAR_ANIME_DOWNLOADS"
 
         private const val ACTION_DISMISS_NOTIFICATION = "$ID.$NAME.ACTION_DISMISS_NOTIFICATION"
+        private const val ACTION_STOP_DISCORD_RPC = "$ID.$NAME.ACTION_STOP_DISCORD_RPC"
 
         private const val EXTRA_URI = "$ID.$NAME.URI"
         private const val EXTRA_NOTIFICATION_ID = "$ID.$NAME.NOTIFICATION_ID"
@@ -634,6 +641,18 @@ class NotificationReceiver : BroadcastReceiver() {
             val intent = Intent(context, NotificationReceiver::class.java).apply {
                 action = ACTION_CANCEL_RESTORE
                 putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        internal fun stopDiscordRpcPendingBroadcast(context: Context): PendingIntent {
+            val intent = Intent(context, NotificationReceiver::class.java).apply {
+                action = ACTION_STOP_DISCORD_RPC
             }
             return PendingIntent.getBroadcast(
                 context,

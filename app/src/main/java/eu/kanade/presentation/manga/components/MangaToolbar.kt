@@ -1,6 +1,7 @@
 package eu.kanade.presentation.manga.components
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
@@ -56,6 +57,8 @@ fun MangaToolbar(
     onClickToggleAutomaticTranslation: (() -> Unit)? = null,
     onClickExportEpub: (() -> Unit)? = null,
     isAnime: Boolean = false,
+    isLocalSource: Boolean = false,
+    onClickUploadToTelegramCloud: (() -> Unit)? = null,
     mangaDescription: String = "",
     mangaGenresText: String = "",
 
@@ -103,6 +106,15 @@ fun MangaToolbar(
             AppBarActions(
                 actions = buildList {
                     if (isActionMode) {
+                        if (isLocalSource && telegramPrefs.enableTelegramCloud.get() && onClickUploadToTelegramCloud != null) {
+                            add(
+                                AppBar.Action(
+                                    title = stringResource(MR.strings.telegram_cloud_send_action),
+                                    icon = Icons.Outlined.CloudUpload,
+                                    onClick = onClickUploadToTelegramCloud,
+                                ),
+                            )
+                        }
                         add(
                             AppBar.Action(
                                 title = stringResource(MR.strings.action_select_all),
@@ -226,6 +238,14 @@ fun MangaToolbar(
                         )
                     }
                     if (!isAnime && telegramPrefs.enableTelegramCloud.get()) {
+                        if (isLocalSource && onClickUploadToTelegramCloud != null) {
+                            add(
+                                AppBar.OverflowAction(
+                                    title = stringResource(MR.strings.telegram_cloud_send_action),
+                                    onClick = onClickUploadToTelegramCloud,
+                                ),
+                            )
+                        }
                         add(
                             AppBar.OverflowAction(
                                 title = stringResource(MR.strings.telegram_cloud_pull_action),

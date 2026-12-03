@@ -61,6 +61,11 @@ class SetReadStatus(
             syncScheduler.onChapterRead()
             runCatching { propagateReadToGroupCopies(chaptersToUpdate) }
                 .onFailure { logcat(LogPriority.WARN, it) { "Merged read propagation failed" } }
+            runCatching {
+                Injekt.get<eu.kanade.domain.gamification.NoxGamificationManager>().onChaptersMarkedRead(
+                    chaptersToUpdate.map { it.copy(read = true) },
+                )
+            }
         }
 
         if (read && downloadPreferences.removeAfterMarkedAsRead.get()) {

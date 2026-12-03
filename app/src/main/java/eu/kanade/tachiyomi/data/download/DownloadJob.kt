@@ -3,10 +3,13 @@ package eu.kanade.tachiyomi.data.download
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.PowerManager
 import androidx.lifecycle.asFlow
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -54,35 +57,69 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
     }
 
     override suspend fun doWork(): Result {
+        downloadManager.awaitQueueRestore()
+        val requireWifi = downloadPreferences.downloadOnlyOverWifi.get()
         var networkCheck = checkNetworkState(
             applicationContext.activeNetworkState(),
-            downloadPreferences.downloadOnlyOverWifi.get(),
+            requireWifi,
         )
-        var active = networkCheck && downloadManager.downloaderStart()
+        if (!networkCheck) {
+            if (downloadManager.queueState.value.isNotEmpty() && !downloadManager.isPaused) {
+                scheduleNetworkResume(applicationContext, requireWifi)
+            }
+            return Result.success()
+        }
+        var active = downloadManager.downloaderStart()
 
         if (!active) {
-            return Result.failure()
+            return Result.success()
         }
 
         setForegroundSafely()
 
-        coroutineScope {
-            val networkJob = combineTransform(
-                applicationContext.networkStateFlow(),
-                downloadPreferences.downloadOnlyOverWifi.changes(),
-                transform = { a, b -> emit(checkNetworkState(a, b)) },
-            )
-                .onEach { networkCheck = it }
-                .launchIn(this)
+        val wakeLock = runCatching {
+            val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)?.apply {
+                setReferenceCounted(false)
+                acquire(WAKE_LOCK_TIMEOUT_MS)
+            }
+        }.getOrNull()
 
-            // Keep the worker running when needed
-            try {
-                while (active) {
-                    kotlinx.coroutines.delay(1_000L)
-                    active = !isStopped && downloadManager.isRunning && networkCheck
+        try {
+            coroutineScope {
+                val networkJob = combineTransform(
+                    applicationContext.networkStateFlow(),
+                    downloadPreferences.downloadOnlyOverWifi.changes(),
+                    transform = { a, b -> emit(checkNetworkState(a, b)) },
+                )
+                    .onEach { networkCheck = it }
+                    .launchIn(this)
+
+                // Keep the worker running when needed
+                try {
+                    while (active) {
+                        kotlinx.coroutines.delay(1_000L)
+                        if (wakeLock?.isHeld == false) {
+                            runCatching { wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS) }
+                        }
+                        active = !isStopped && downloadManager.isRunning && networkCheck
+                    }
+                } finally {
+                    networkJob.cancel()
                 }
-            } finally {
-                networkJob.cancel()
+            }
+
+            if (downloadManager.queueState.value.isNotEmpty() && !downloadManager.isPaused) {
+                val wifiOnlyNow = downloadPreferences.downloadOnlyOverWifi.get()
+                if (!networkCheck) {
+                    scheduleNetworkResume(applicationContext, wifiOnlyNow)
+                } else if (isStopped) {
+                    scheduleDelayedResume(applicationContext, 3_000L)
+                }
+            }
+        } finally {
+            runCatching {
+                if (wakeLock?.isHeld == true) wakeLock.release()
             }
         }
 
@@ -106,6 +143,9 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
 
     companion object {
         private const val TAG = "Downloader"
+        private const val RESUME_TAG = "DownloaderResume"
+        private const val WAKE_LOCK_TAG = "Nox:DownloadJob"
+        private const val WAKE_LOCK_TIMEOUT_MS = 30L * 60L * 1000L
 
         fun start(context: Context) {
             val request = OneTimeWorkRequestBuilder<DownloadJob>()
@@ -115,9 +155,31 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
                 .enqueueUniqueWork(TAG, ExistingWorkPolicy.REPLACE, request)
         }
 
+        fun scheduleNetworkResume(context: Context, requireWifi: Boolean) {
+            val networkType = if (requireWifi) NetworkType.UNMETERED else NetworkType.CONNECTED
+            val request = OneTimeWorkRequestBuilder<DownloadJob>()
+                .addTag(RESUME_TAG)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType).build())
+                .build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork(RESUME_TAG, ExistingWorkPolicy.REPLACE, request)
+        }
+
+        fun scheduleDelayedResume(context: Context, delayMs: Long) {
+            val request = OneTimeWorkRequestBuilder<DownloadJob>()
+                .addTag(RESUME_TAG)
+                .setInitialDelay(delayMs.coerceAtLeast(1_500L), java.util.concurrent.TimeUnit.MILLISECONDS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork(RESUME_TAG, ExistingWorkPolicy.REPLACE, request)
+        }
+
         fun stop(context: Context) {
             WorkManager.getInstance(context)
                 .cancelUniqueWork(TAG)
+            WorkManager.getInstance(context)
+                .cancelUniqueWork(RESUME_TAG)
         }
 
         fun isRunning(context: Context): Boolean {

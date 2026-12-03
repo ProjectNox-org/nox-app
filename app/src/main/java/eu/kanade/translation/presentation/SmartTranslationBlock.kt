@@ -1,38 +1,59 @@
 package eu.kanade.translation.presentation
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.ceil
 import eu.kanade.translation.model.TranslationBlock
 import eu.kanade.translation.model.TranslationRegion
 import eu.kanade.translation.model.normalizeTranslationText
 import eu.kanade.translation.model.resolvedLayoutRegion
 import eu.kanade.translation.model.withReliableSourceMetrics
+import tachiyomi.domain.translation.TranslationPreferences
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -45,9 +66,13 @@ fun SmartTranslationBlock(
     pageHeight: Float,
     fontFamily: FontFamily,
     layoutRegionOverride: TranslationRegion? = null,
+    contourLeftOverride: List<Float>? = null,
+    contourRightOverride: List<Float>? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
     val region = layoutRegionOverride ?: block.resolvedLayoutRegion(pageWidth, pageHeight)
+    val effectiveLeftFracs = contourLeftOverride?.takeIf { it.isNotEmpty() } ?: block.contourLeftFractions
+    val effectiveRightFracs = contourRightOverride?.takeIf { it.isNotEmpty() } ?: block.contourRightFractions
     val xPx = region.x * scaleFactor
     val yPx = region.y * scaleFactor
     val width = region.width.pxToDp()
@@ -56,8 +81,65 @@ fun SmartTranslationBlock(
     val cleanText = normalizeTranslationText(block.translation)
     val textMeasurer = rememberTextMeasurer()
     val baseTextStyle = LocalTextStyle.current
+    val contourFittingEnabled = remember {
+        runCatching { Injekt.get<TranslationPreferences>().balloonContourFitting().get() }.getOrDefault(true)
+    }
     if (cleanText.isEmpty()) {
         return
+    }
+
+    val hasContourClip = contourFittingEnabled &&
+        !block.layoutCustomized &&
+        block.balloonDetected &&
+        rotation == 0f &&
+        effectiveLeftFracs.size >= 3 &&
+        effectiveLeftFracs.size == effectiveRightFracs.size &&
+        block.regionType != TranslationBlock.REGION_TYPE_CAPTION
+
+    val clipModifier = if (hasContourClip) {
+        val contourClipShape = remember(effectiveLeftFracs, effectiveRightFracs) {
+            GenericShape { size, _ ->
+                val w = size.width
+                val h = size.height
+                val leftF = effectiveLeftFracs
+                val rightF = effectiveRightFracs
+                val n = leftF.size
+                val topSpan = BalloonTextShaper.interpolateSlice(leftF, rightF, 0f)
+                moveTo(topSpan.centerFraction * w, 0f)
+                lineTo(topSpan.leftFraction * w, h * 0.02f)
+                for (i in 0 until n) {
+                    val y = ((i + 0.5f) / n) * h
+                    lineTo(leftF[i].coerceIn(0f, 0.90f) * w, y)
+                }
+                val botSpan = BalloonTextShaper.interpolateSlice(leftF, rightF, 1f)
+                lineTo(botSpan.leftFraction * w, h * 0.98f)
+                lineTo(botSpan.centerFraction * w, h)
+                lineTo(botSpan.rightFraction * w, h * 0.98f)
+                for (i in n - 1 downTo 0) {
+                    val y = ((i + 0.5f) / n) * h
+                    lineTo(rightF[i].coerceIn(0.10f, 1f) * w, y)
+                }
+                lineTo(topSpan.rightFraction * w, h * 0.02f)
+                close()
+            }
+        }
+        Modifier.clip(contourClipShape)
+    } else {
+        Modifier.clipToBounds()
+    }
+
+    var showFullTextDialog by remember { mutableStateOf(false) }
+    if (showFullTextDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showFullTextDialog = false },
+            title = { Text("Tradução completa do balão") },
+            text = { Text(cleanText) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showFullTextDialog = false }) {
+                    Text("Fechar")
+                }
+            },
+        )
     }
 
     Box(
@@ -69,19 +151,250 @@ fun SmartTranslationBlock(
                 scaleY = scaleFactor
                 transformOrigin = TransformOrigin(0f, 0f)
             }
-            .clipToBounds(),
+            .then(clipModifier),
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current
+        val shaperCache = remember(
+            cleanText,
+            fontFamily,
+            baseTextStyle,
+            effectiveLeftFracs,
+            effectiveRightFracs,
+            block.regionType,
+            block.balloonDetected,
+            block.symHeight,
+        ) {
+            HashMap<Long, BalloonTextShaper.ShapedResult>(2)
+        }
         SubcomposeLayout { _ ->
             val outerWidthPx = with(density) { width.roundToPx() }
             val outerHeightPx = with(density) { height.roundToPx() }
-            val sourceSymbolHeightSp = block.withReliableSourceMetrics().symHeight /
-                (density.density * density.fontScale).coerceAtLeast(0.0001f)
+            val scalePx = (density.density * density.fontScale).coerceAtLeast(0.0001f)
+            val sourceSymbolHeightSp = block.withReliableSourceMetrics().symHeight / scalePx
             val sourceFontSizeCeiling = (sourceSymbolHeightSp * SOURCE_FONT_SIZE_MULTIPLIER)
                 .roundToInt()
                 .coerceIn(ABSOLUTE_MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP)
             val fontSizeCeiling = TranslationTextFit.maximumFontSize(sourceFontSizeCeiling, block.balloonDetected)
+
+            val canUseShapedLayout = !block.layoutCustomized &&
+                rotation == 0f &&
+                outerWidthPx > 8 &&
+                outerHeightPx > 8
+            val hasRealContour = contourFittingEnabled &&
+                effectiveLeftFracs.size >= 3 &&
+                effectiveLeftFracs.size == effectiveRightFracs.size
+            val shapingLeftFracs = if (hasRealContour) effectiveLeftFracs else listOf(0.04f, 0.04f, 0.04f)
+            val shapingRightFracs = if (hasRealContour) effectiveRightFracs else listOf(0.96f, 0.96f, 0.96f)
+
+            val typeWeight = when (block.regionType) {
+                TranslationBlock.REGION_TYPE_SFX -> FontWeight.Black
+                TranslationBlock.REGION_TYPE_SHOUT -> FontWeight.ExtraBold
+                else -> FontWeight.Bold
+            }
+            val typeStyle = if (block.regionType == TranslationBlock.REGION_TYPE_THOUGHT) FontStyle.Italic else FontStyle.Normal
+
+            // Small non-balloon labels/SFX that cannot fit at legible 7sp stay untouched on artwork with tap-to-inspect badge
+            val isSmallPreserveCandidate = TranslationBlockFitGuard.isSmallPreserveCandidate(block, outerWidthPx, outerHeightPx)
+            if (isSmallPreserveCandidate) {
+                val minFloorPx = MIN_READABLE_FONT_SIZE_SP * scalePx
+                val testMeasure = textMeasurer.measure(
+                    text = cleanText,
+                    style = translationTextStyle(baseTextStyle, MIN_READABLE_FONT_SIZE_SP, fontFamily),
+                    constraints = Constraints(maxWidth = (outerWidthPx - 1).coerceAtLeast(16)),
+                    softWrap = true,
+                    maxLines = (outerHeightPx / minFloorPx.coerceAtLeast(8f)).toInt().coerceAtLeast(1),
+                )
+                val lastBot = if (testMeasure.lineCount > 0) ceil(testMeasure.getLineBottom(testMeasure.lineCount - 1)).toInt() else testMeasure.size.height
+                if (testMeasure.hasVisualOverflow || testMeasure.didOverflowHeight || lastBot > outerHeightPx) {
+                    val inspectorChip = subcompose("label_inspector") {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color.Black.copy(alpha = 0.68f),
+                            modifier = Modifier
+                                .clickable { onLongClick?.invoke() ?: run { showFullTextDialog = true } },
+                        ) {
+                            Text(
+                                text = "Aa",
+                                color = Color.White,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }[0].measure(Constraints(maxWidth = outerWidthPx.coerceAtLeast(24), maxHeight = outerHeightPx.coerceAtLeast(20)))
+                    return@SubcomposeLayout layout(outerWidthPx, outerHeightPx) {
+                        inspectorChip.placeRelative(
+                            x = (outerWidthPx - inspectorChip.width).coerceAtLeast(0),
+                            y = (outerHeightPx - inspectorChip.height).coerceAtLeast(0),
+                        )
+                    }
+                }
+            }
+
+            if (canUseShapedLayout) {
+                val isOutlinedText = !block.aotPatchBase64.isNullOrBlank() && !block.balloonDetected
+                fun measureContourLineHeight(fontPx: Float, nominalLh: Float): Float {
+                    val candidateSp = (fontPx / scalePx).coerceAtLeast(2f)
+                    val strokeExtraPx = if (isOutlinedText) {
+                        with(density) { (candidateSp * 0.22f).coerceIn(2.0f, 6.0f).sp.toPx() }
+                    } else {
+                        0f
+                    }
+                    val measured = textMeasurer.measure(
+                        text = "ÁÉÃÇÉÔÓgpqy|",
+                        style = translationTextStyle(baseTextStyle, candidateSp.roundToInt().coerceAtLeast(2), fontFamily)
+                            .copy(
+                                fontSize = candidateSp.sp,
+                                lineHeight = (nominalLh / scalePx).sp,
+                                fontWeight = typeWeight,
+                                fontStyle = typeStyle,
+                            ),
+                        softWrap = false,
+                        maxLines = 1,
+                    )
+                    val visualHeight = if (measured.lineCount > 0) {
+                        ceil(measured.getLineBottom(0) - measured.getLineTop(0)).toFloat()
+                    } else {
+                        measured.size.height.toFloat()
+                    }
+                    return maxOf(nominalLh, measured.size.height.toFloat(), visualHeight) + strokeExtraPx
+                }
+
+                fun measureShapedWidth(sample: String, fontPx: Float): Float {
+                    val candidateSp = (fontPx / scalePx).coerceAtLeast(2f)
+                    val strokeExtraPx = if (isOutlinedText) {
+                        with(density) { (candidateSp * 0.22f).coerceIn(2.0f, 6.0f).sp.toPx() }
+                    } else {
+                        0f
+                    }
+                    val measured = textMeasurer.measure(
+                        text = sample,
+                        style = translationTextStyle(baseTextStyle, candidateSp.roundToInt().coerceAtLeast(2), fontFamily)
+                            .copy(fontSize = candidateSp.sp, fontWeight = typeWeight, fontStyle = typeStyle),
+                        softWrap = false,
+                        maxLines = 1,
+                    )
+                    val renderedLineW = if (measured.lineCount > 0) {
+                        ceil(measured.getLineRight(0) - measured.getLineLeft(0))
+                    } else {
+                        0f
+                    }
+                    return maxOf(measured.size.width.toFloat(), renderedLineW) + strokeExtraPx
+                }
+
+                val safeHorizontalPaddingPx = if (hasRealContour) {
+                    maxOf(outerWidthPx * 0.06f, 6f)
+                } else {
+                    maxOf(outerWidthPx * 0.04f, 4f)
+                }
+
+                fun solveContour(minFloorSp: Float, maxCeilingSp: Float = fontSizeCeiling * scalePx) = BalloonTextShaper.solve(
+                    text = cleanText,
+                    boxWidthPx = outerWidthPx.toFloat(),
+                    boxHeightPx = outerHeightPx.toFloat(),
+                    contourLeftFractions = shapingLeftFracs,
+                    contourRightFractions = shapingRightFracs,
+                    minFontSizePx = minFloorSp.coerceAtMost(maxCeilingSp),
+                    maxFontSizePx = maxCeilingSp,
+                    lineHeightMultiplier = if (block.regionType == TranslationBlock.REGION_TYPE_SHOUT) 1.12f else TranslationBlockFitGuard.SAFE_LINE_HEIGHT_MULTIPLIER,
+                    horizontalPaddingPx = safeHorizontalPaddingPx,
+                    measureLineHeight = ::measureContourLineHeight,
+                    measureWidth = ::measureShapedWidth,
+                )
+
+                val sizeKey = (outerWidthPx.toLong() shl 32) or (outerHeightPx.toLong() and 0xffffffffL)
+                var shaped = shaperCache.getOrPut(sizeKey) {
+                    val primary = solveContour(MIN_READABLE_FONT_SIZE_SP * scalePx)
+                    if (TranslationBlockFitGuard.verifyResultFitsWithoutClipping(primary, outerHeightPx.toFloat())) {
+                        primary
+                    } else {
+                        solveContour(EMERGENCY_MIN_FONT_SIZE_SP * scalePx)
+                    }
+                }
+
+                if (TranslationBlockFitGuard.verifyResultFitsWithoutClipping(shaped, outerHeightPx.toFloat())) {
+                    var shapedSp = (shaped.fontSizePx / scalePx).coerceAtLeast(2f)
+                    var lineHeightSp = (shaped.lineHeightPx / scalePx).coerceAtLeast(2f)
+                    var passIdx = 0
+                    var finalPlaceable: androidx.compose.ui.layout.Placeable? = null
+                    while (passIdx < 4) {
+                        val currentLines = shaped.lines
+                        val currentYOff = shaped.yOffsetPx
+                        val currentLineHPx = shaped.lineHeightPx
+                        val placeable = subcompose("shaped_$passIdx") {
+                            ShapedContourLines(
+                                lines = currentLines,
+                                leftFracs = shapingLeftFracs,
+                                rightFracs = shapingRightFracs,
+                                outerWidthPx = outerWidthPx,
+                                outerHeightPx = outerHeightPx,
+                                yOffsetPx = currentYOff,
+                                lineHeightPx = currentLineHPx,
+                                fontSizeSp = shapedSp,
+                                lineHeightSp = lineHeightSp,
+                                fontFamily = fontFamily,
+                                fontWeight = typeWeight,
+                                fontStyle = typeStyle,
+                                color = block.foregroundColor?.let { Color(it) } ?: Color.Black,
+                                outlined = isOutlinedText,
+                            )
+                        }[0].measure(Constraints(maxWidth = outerWidthPx))
+                        if (placeable.height <= outerHeightPx && placeable.width <= outerWidthPx) {
+                            finalPlaceable = placeable
+                            break
+                        }
+                        if (shapedSp <= EMERGENCY_MIN_FONT_SIZE_SP.toFloat()) {
+                            break
+                        }
+                        shapedSp = (shapedSp - 0.8f).coerceAtLeast(EMERGENCY_MIN_FONT_SIZE_SP.toFloat())
+                        shaped = solveContour(
+                            minFloorSp = EMERGENCY_MIN_FONT_SIZE_SP * scalePx,
+                            maxCeilingSp = shapedSp * scalePx,
+                        )
+                        shapedSp = (shaped.fontSizePx / scalePx).coerceAtLeast(2f)
+                        lineHeightSp = (shaped.lineHeightPx / scalePx).coerceAtLeast(2f)
+                        passIdx++
+                    }
+
+                    if (finalPlaceable != null) {
+                        val maxPlaceableY = (outerHeightPx - finalPlaceable.height).coerceAtLeast(0)
+                        val placedY = if (hasRealContour) {
+                            shaped.yOffsetPx.roundToInt().coerceIn(0, maxPlaceableY)
+                        } else {
+                            maxPlaceableY / 2
+                        }
+                        return@SubcomposeLayout layout(outerWidthPx, outerHeightPx) {
+                            finalPlaceable.placeRelative(x = 0, y = placedY)
+                        }
+                    }
+                }
+
+                // If full text still cannot render cleanly without partial-line clipping even at minimum size,
+                // keep the original art un-erased (enforced by TranslationCleanupBlock) and expose a discrete "Aa" badge.
+                val inspectorChip = subcompose("contour_preserve_inspector") {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.Black.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .clickable { onLongClick?.invoke() ?: run { showFullTextDialog = true } },
+                    ) {
+                        Text(
+                            text = "Aa",
+                            color = Color.White,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }[0].measure(Constraints(maxWidth = outerWidthPx.coerceAtLeast(24), maxHeight = outerHeightPx.coerceAtLeast(20)))
+                return@SubcomposeLayout layout(outerWidthPx, outerHeightPx) {
+                    inspectorChip.placeRelative(
+                        x = (outerWidthPx - inspectorChip.width).coerceAtLeast(0),
+                        y = (outerHeightPx - inspectorChip.height).coerceAtLeast(0),
+                    )
+                }
+            }
 
             var fitted: FittedTranslationText? = null
             var splitWordFallback: FittedTranslationText? = null
@@ -98,7 +411,7 @@ fun SmartTranslationBlock(
                     contentHeight = envelopeHeightPx.toFloat(),
                     angleDegrees = rotation,
                 )
-                val innerWidthPx = (envelopeWidthPx * rotationScale).toInt().coerceAtLeast(1)
+                val innerWidthPx = ((envelopeWidthPx * rotationScale).toInt() - 1).coerceAtLeast(1)
                 val innerHeightPx = (envelopeHeightPx * rotationScale).toInt().coerceAtLeast(1)
                 val minimum = profile.minimumFontSizeSp.coerceAtMost(fontSizeCeiling)
                 val selection = TranslationTextFit.select(
@@ -112,8 +425,16 @@ fun SmartTranslationBlock(
                         softWrap = true,
                         overflow = TextOverflow.Clip,
                     )
+                    val lastLineBottom = if (paragraph.lineCount > 0) {
+                        ceil(paragraph.getLineBottom(paragraph.lineCount - 1)).toInt()
+                    } else {
+                        paragraph.size.height
+                    }
                     TranslationTextFit.Measurement(
-                        fits = !paragraph.hasVisualOverflow && paragraph.size.height <= innerHeightPx,
+                        fits = !paragraph.hasVisualOverflow &&
+                            !paragraph.didOverflowHeight &&
+                            !paragraph.didOverflowWidth &&
+                            lastLineBottom <= innerHeightPx,
                         keepsWords = TranslationTextFit.keepsWords(
                             cleanText,
                             (0 until paragraph.lineCount - 1).map { paragraph.getLineEnd(it, visibleEnd = true) },
@@ -132,6 +453,7 @@ fun SmartTranslationBlock(
                 }
             }
 
+            var rectOverflow = false
             val selected = fitted ?: splitWordFallback ?: run {
                 val floorFallback = requireNotNull(readableFloorFallback)
                 val emergencyMax = (floorFallback.fontSizeSp - 1).coerceAtLeast(EMERGENCY_MIN_FONT_SIZE_SP)
@@ -145,7 +467,7 @@ fun SmartTranslationBlock(
                     contentHeight = envelopeHeightPx.toFloat(),
                     angleDegrees = rotation,
                 )
-                val innerWidthPx = (envelopeWidthPx * rotationScale).toInt().coerceAtLeast(1)
+                val innerWidthPx = ((envelopeWidthPx * rotationScale).toInt() - 1).coerceAtLeast(1)
                 val innerHeightPx = (envelopeHeightPx * rotationScale).toInt().coerceAtLeast(1)
                 val emergencySelection = TranslationTextFit.select(
                     minimum = EMERGENCY_MIN_FONT_SIZE_SP,
@@ -158,8 +480,16 @@ fun SmartTranslationBlock(
                         softWrap = true,
                         overflow = TextOverflow.Clip,
                     )
+                    val lastLineBottom = if (paragraph.lineCount > 0) {
+                        ceil(paragraph.getLineBottom(paragraph.lineCount - 1)).toInt()
+                    } else {
+                        paragraph.size.height
+                    }
                     TranslationTextFit.Measurement(
-                        fits = !paragraph.hasVisualOverflow && paragraph.size.height <= innerHeightPx,
+                        fits = !paragraph.hasVisualOverflow &&
+                            !paragraph.didOverflowHeight &&
+                            !paragraph.didOverflowWidth &&
+                            lastLineBottom <= innerHeightPx,
                         keepsWords = TranslationTextFit.keepsWords(
                             cleanText,
                             (0 until paragraph.lineCount - 1).map { paragraph.getLineEnd(it, visibleEnd = true) },
@@ -169,28 +499,170 @@ fun SmartTranslationBlock(
                 if (emergencySelection.fits) {
                     FittedTranslationText(innerWidthPx, innerHeightPx, emergencySelection.fontSizeSp)
                 } else {
+                    rectOverflow = true
                     floorFallback
                 }
             }
-            val innerWidth = with(density) { selected.widthPx.toDp() }
+            if (rectOverflow && !block.layoutCustomized) {
+                val inspectorChip = subcompose("rect_preserve_inspector") {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.Black.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .clickable { onLongClick?.invoke() ?: run { showFullTextDialog = true } },
+                    ) {
+                        Text(
+                            text = "Aa",
+                            color = Color.White,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }[0].measure(Constraints(maxWidth = outerWidthPx.coerceAtLeast(24), maxHeight = outerHeightPx.coerceAtLeast(20)))
+                return@SubcomposeLayout layout(outerWidthPx, outerHeightPx) {
+                    inspectorChip.placeRelative(
+                        x = (outerWidthPx - inspectorChip.width).coerceAtLeast(0),
+                        y = (outerHeightPx - inspectorChip.height).coerceAtLeast(0),
+                    )
+                }
+            }
+            val innerWidth = with(density) { (selected.widthPx / density.density).dp }
 
-            val placeable = subcompose("final") {
-                TranslationText(
-                    text = cleanText,
-                    fontSizeSp = selected.fontSizeSp,
-                    fontFamily = fontFamily,
-                    color = block.foregroundColor?.let { Color(it) } ?: Color.Black,
-                    width = innerWidth,
-                    outlined = !block.aotPatchBase64.isNullOrBlank() && !block.balloonDetected,
-                    modifier = Modifier.rotate(rotation),
-                )
-            }[0].measure(Constraints(maxWidth = selected.widthPx))
+            var finalFontSp = selected.fontSizeSp
+            var placeable = subcompose("final_0") {
+                Box(
+                    modifier = Modifier.requiredSize(width, height),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TranslationText(
+                        text = cleanText,
+                        fontSizeSp = finalFontSp,
+                        fontFamily = fontFamily,
+                        color = block.foregroundColor?.let { Color(it) } ?: Color.Black,
+                        width = innerWidth,
+                        outlined = !block.aotPatchBase64.isNullOrBlank() && !block.balloonDetected,
+                        modifier = Modifier.rotate(rotation),
+                    )
+                    if (rectOverflow) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color.Black.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 2.dp)
+                                .clickable {
+                                    onLongClick?.invoke() ?: run { showFullTextDialog = true }
+                                },
+                        ) {
+                            Text(
+                                text = "•••",
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
+            }[0].measure(Constraints(maxWidth = outerWidthPx, maxHeight = outerHeightPx))
+            var stepAttempt = 1
+            while (placeable.height > outerHeightPx && finalFontSp > EMERGENCY_MIN_FONT_SIZE_SP && stepAttempt <= 3) {
+                finalFontSp = (finalFontSp - 1).coerceAtLeast(EMERGENCY_MIN_FONT_SIZE_SP)
+                placeable = subcompose("final_$stepAttempt") {
+                    Box(
+                        modifier = Modifier.requiredSize(width, height),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TranslationText(
+                            text = cleanText,
+                            fontSizeSp = finalFontSp,
+                            fontFamily = fontFamily,
+                            color = block.foregroundColor?.let { Color(it) } ?: Color.Black,
+                            width = innerWidth,
+                            outlined = !block.aotPatchBase64.isNullOrBlank() && !block.balloonDetected,
+                            modifier = Modifier.rotate(rotation),
+                        )
+                    }
+                }[0].measure(Constraints(maxWidth = outerWidthPx, maxHeight = outerHeightPx))
+                stepAttempt++
+            }
 
             layout(outerWidthPx, outerHeightPx) {
-                val yOffset = if (placeable.height > outerHeightPx) 0 else (outerHeightPx - placeable.height) / 2
-                placeable.placeRelative(
-                    x = (outerWidthPx - placeable.width) / 2,
-                    y = yOffset,
+                placeable.placeRelative(x = 0, y = 0)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShapedContourLines(
+    lines: List<String>,
+    leftFracs: List<Float>,
+    rightFracs: List<Float>,
+    outerWidthPx: Int,
+    outerHeightPx: Int,
+    yOffsetPx: Float,
+    lineHeightPx: Float,
+    fontSizeSp: Float,
+    lineHeightSp: Float,
+    fontFamily: FontFamily,
+    fontWeight: FontWeight,
+    fontStyle: FontStyle,
+    color: Color,
+    outlined: Boolean,
+) {
+    val density = LocalDensity.current
+    val outerWidthDp = with(density) { outerWidthPx.toDp() }
+    val baseStyle = translationTextStyle(LocalTextStyle.current, fontSizeSp.roundToInt().coerceAtLeast(2), fontFamily)
+        .copy(
+            fontSize = fontSizeSp.sp,
+            lineHeight = lineHeightSp.sp,
+            fontWeight = fontWeight,
+            fontStyle = fontStyle,
+        )
+    val luminance = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
+    val strokeColor = if (luminance < 0.5f) Color.White else Color.Black
+    val strokeWidthPx = with(density) { (fontSizeSp * 0.22f).coerceIn(2.0f, 6.0f).sp.toPx() }
+    val safeHeight = outerHeightPx.coerceAtLeast(1).toFloat()
+    val startY = yOffsetPx.coerceIn(0f, (safeHeight - lines.size * lineHeightPx).coerceAtLeast(0f))
+
+    Column(
+        modifier = Modifier.width(outerWidthDp),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        lines.forEachIndexed { idx, line ->
+            val yTopFrac = ((startY + idx * lineHeightPx) / safeHeight).coerceIn(0f, 1f)
+            val yBotFrac = ((startY + (idx + 1) * lineHeightPx) / safeHeight).coerceIn(0f, 1f)
+            val slice = BalloonTextShaper.bandSpan(leftFracs, rightFracs, yTopFrac, yBotFrac)
+            val sliceLeftDp = with(density) { (outerWidthPx * slice.leftFraction).toDp() }
+            val sliceWidthDp = with(density) { (outerWidthPx * slice.widthFraction).coerceAtLeast(4f).toDp() }
+            Box(
+                modifier = Modifier
+                    .offset(x = sliceLeftDp)
+                    .width(sliceWidthDp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (outlined) {
+                    Text(
+                        text = line,
+                        color = strokeColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center,
+                        style = baseStyle.copy(
+                            drawStyle = Stroke(width = strokeWidthPx, join = StrokeJoin.Round),
+                        ),
+                    )
+                }
+                Text(
+                    text = line,
+                    color = color,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    textAlign = TextAlign.Center,
+                    style = baseStyle,
                 )
             }
         }
@@ -217,7 +689,7 @@ private fun TranslationText(
             Text(
                 text = text,
                 fontSize = fontSizeSp.sp,
-                lineHeight = (fontSizeSp * 0.98f).sp,
+                lineHeight = (fontSizeSp * TranslationBlockFitGuard.SAFE_LINE_HEIGHT_MULTIPLIER).sp,
                 fontFamily = fontFamily,
                 color = strokeColor,
                 softWrap = true,
@@ -234,7 +706,7 @@ private fun TranslationText(
             Text(
                 text = text,
                 fontSize = fontSizeSp.sp,
-                lineHeight = (fontSizeSp * 0.98f).sp,
+                lineHeight = (fontSizeSp * TranslationBlockFitGuard.SAFE_LINE_HEIGHT_MULTIPLIER).sp,
                 fontFamily = fontFamily,
                 color = color,
                 softWrap = true,
@@ -248,7 +720,7 @@ private fun TranslationText(
         Text(
             text = text,
             fontSize = fontSizeSp.sp,
-            lineHeight = (fontSizeSp * 0.98f).sp,
+            lineHeight = (fontSizeSp * TranslationBlockFitGuard.SAFE_LINE_HEIGHT_MULTIPLIER).sp,
             fontFamily = fontFamily,
             color = color,
             softWrap = true,
@@ -262,11 +734,16 @@ private fun TranslationText(
 
 internal fun translationTextStyle(base: TextStyle, fontSizeSp: Int, fontFamily: FontFamily): TextStyle = base.copy(
     fontSize = fontSizeSp.sp,
-    lineHeight = (fontSizeSp * 0.98f).sp,
+    lineHeight = (fontSizeSp * TranslationBlockFitGuard.SAFE_LINE_HEIGHT_MULTIPLIER).sp,
     fontFamily = fontFamily,
     textAlign = TextAlign.Center,
     lineBreak = LineBreak.Paragraph,
     hyphens = Hyphens.Auto,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.None,
+    ),
 )
 
 private data class FittedTranslationText(
@@ -276,6 +753,7 @@ private data class FittedTranslationText(
 )
 
 private const val MAX_FONT_SIZE_SP = 48
-private const val ABSOLUTE_MIN_FONT_SIZE_SP = 4
-private const val EMERGENCY_MIN_FONT_SIZE_SP = 2
+private const val ABSOLUTE_MIN_FONT_SIZE_SP = 6
+private const val MIN_READABLE_FONT_SIZE_SP = 7
+private const val EMERGENCY_MIN_FONT_SIZE_SP = 5
 private const val SOURCE_FONT_SIZE_MULTIPLIER = 1.45f

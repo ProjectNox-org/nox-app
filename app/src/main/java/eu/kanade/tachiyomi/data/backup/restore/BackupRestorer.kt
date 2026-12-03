@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.download.DownloadCache
+import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.novel.NovelExtensionManager
 import eu.kanade.tachiyomi.extension.util.ExtensionInstallReceiver
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
@@ -305,6 +306,7 @@ class BackupRestorer(
                     isSync,
                 )
             }
+        runCatching { Injekt.get<ExtensionManager>().reloadUntrustedExtensions() }
     }
 
     private fun resolveSafeRestoreFile(baseDir: File, rawFileName: String): File {

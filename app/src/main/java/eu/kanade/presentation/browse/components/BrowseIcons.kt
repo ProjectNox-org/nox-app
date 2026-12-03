@@ -1,6 +1,7 @@
 package eu.kanade.presentation.browse.components
 
 import android.util.DisplayMetrics
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -27,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import eu.kanade.domain.source.model.icon
 import eu.kanade.presentation.util.rememberResourceBitmapPainter
 import eu.kanade.tachiyomi.R
@@ -37,6 +39,9 @@ import tachiyomi.domain.source.model.Source
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+
+private val iconPlaceholderPainter = ColorPainter(Color(0x1F888888))
+private val installedExtensionIconCache = LruCache<String, ImageBitmap>(128)
 
 private val defaultModifier = Modifier
     .height(40.dp)
@@ -61,11 +66,36 @@ fun SourceIcon(
     }
 
     when {
+        source.id == eu.kanade.tachiyomi.source.TelegramSource.ID -> {
+            Image(
+                painter = painterResource(R.drawable.ic_source_telegram),
+                contentDescription = source.name,
+                modifier = modifier
+                    .then(defaultModifier)
+                    .clip(MaterialTheme.shapes.extraSmall),
+            )
+        }
+        source.isLocal() -> {
+            Image(
+                painter = painterResource(R.drawable.ic_source_local_nox),
+                contentDescription = source.name,
+                modifier = modifier
+                    .then(defaultModifier)
+                    .clip(MaterialTheme.shapes.extraSmall),
+            )
+        }
         !novelIconUrl.isNullOrBlank() -> {
+            val context = LocalContext.current
+            val iconRequest = remember(context, novelIconUrl) {
+                ImageRequest.Builder(context)
+                    .data(novelIconUrl)
+                    .size(128)
+                    .build()
+            }
             AsyncImage(
-                model = novelIconUrl,
+                model = iconRequest,
                 contentDescription = null,
-                placeholder = ColorPainter(Color(0x1F888888)),
+                placeholder = iconPlaceholderPainter,
                 error = rememberResourceBitmapPainter(id = R.mipmap.ic_default_source),
                 modifier = modifier
                     .then(defaultModifier)
@@ -94,13 +124,6 @@ fun SourceIcon(
                 modifier = modifier.then(defaultModifier),
             )
         }
-        source.isLocal() -> {
-            Image(
-                painter = painterResource(R.mipmap.ic_local_source),
-                contentDescription = null,
-                modifier = modifier.then(defaultModifier),
-            )
-        }
         else -> {
             Image(
                 painter = painterResource(R.mipmap.ic_default_source),
@@ -119,10 +142,17 @@ fun ExtensionIcon(
 ) {
     when (extension) {
         is Extension.Available -> {
+            val context = LocalContext.current
+            val iconRequest = remember(context, extension.iconUrl) {
+                ImageRequest.Builder(context)
+                    .data(extension.iconUrl)
+                    .size(128)
+                    .build()
+            }
             AsyncImage(
-                model = extension.iconUrl,
+                model = iconRequest,
                 contentDescription = null,
-                placeholder = ColorPainter(Color(0x1F888888)),
+                placeholder = iconPlaceholderPainter,
                 error = rememberResourceBitmapPainter(id = R.drawable.cover_error),
                 modifier = modifier
                     .clip(MaterialTheme.shapes.extraSmall),
@@ -156,16 +186,20 @@ fun ExtensionIcon(
 @Composable
 private fun Extension.getIcon(density: Int = DisplayMetrics.DENSITY_DEFAULT): State<Result<ImageBitmap>> {
     val context = LocalContext.current
-    return produceState<Result<ImageBitmap>>(initialValue = Result.Loading, this) {
+    val cacheKey = "${pkgName}:${versionCode}:$density"
+    val cached = remember(cacheKey) { installedExtensionIconCache.get(cacheKey) }
+    val initial: Result<ImageBitmap> = if (cached != null) Result.Success(cached) else Result.Loading
+    return produceState(initialValue = initial, cacheKey) {
+        if (cached != null) return@produceState
         withIOContext {
             value = try {
                 val appInfo = ExtensionLoader.getExtensionPackageInfoFromPkgName(context, pkgName)!!.applicationInfo!!
                 val appResources = context.packageManager.getResourcesForApplication(appInfo)
-                Result.Success(
-                    appResources.getDrawableForDensity(appInfo.icon, density, null)!!
-                        .toBitmap()
-                        .asImageBitmap(),
-                )
+                val bitmap = appResources.getDrawableForDensity(appInfo.icon, density, null)!!
+                    .toBitmap()
+                    .asImageBitmap()
+                installedExtensionIconCache.put(cacheKey, bitmap)
+                Result.Success(bitmap)
             } catch (e: Exception) {
                 Result.Error
             }

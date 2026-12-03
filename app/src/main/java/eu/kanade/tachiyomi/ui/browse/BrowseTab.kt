@@ -58,6 +58,8 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
@@ -102,17 +104,36 @@ data object BrowseTab : Tab {
 
         val context = LocalContext.current
 
+        val sourcesViewModel = viewModel<eu.kanade.tachiyomi.ui.browse.source.SourcesViewModel>()
+        val animeSourcesViewModel = viewModel<eu.kanade.tachiyomi.ui.browse.anime.AnimeSourcesViewModel>()
+        val novelSourcesViewModel = viewModel<eu.kanade.tachiyomi.ui.browse.novel.NovelSourcesViewModel>()
+        val sourcesSearchQuery by remember(sourcesViewModel) {
+            sourcesViewModel.state.map { it.searchQuery }.distinctUntilChanged()
+        }.collectAsState(initial = null)
+        val animeSourcesSearchQuery by remember(animeSourcesViewModel) {
+            animeSourcesViewModel.state.map { it.searchQuery }.distinctUntilChanged()
+        }.collectAsState(initial = null)
+        val novelSourcesSearchQuery by remember(novelSourcesViewModel) {
+            novelSourcesViewModel.state.map { it.searchQuery }.distinctUntilChanged()
+        }.collectAsState(initial = null)
+
         val extensionsViewModel = viewModel<ExtensionsViewModel>()
         val animeExtensionsViewModel = viewModel<AnimeExtensionsViewModel>()
-        val animeExtensionsState by animeExtensionsViewModel.state.collectAsState()
-        val extensionsState by extensionsViewModel.state.collectAsState()
+        val animeExtensionsSearchQuery by remember(animeExtensionsViewModel) {
+            animeExtensionsViewModel.state.map { it.searchQuery }.distinctUntilChanged()
+        }.collectAsState(initial = null)
+        val extensionsSearchQuery by remember(extensionsViewModel) {
+            extensionsViewModel.state.map { it.searchQuery }.distinctUntilChanged()
+        }.collectAsState(initial = null)
 
         val novelsViewModel = viewModel<eu.kanade.tachiyomi.ui.browse.novel.NovelsViewModel>()
+        val feedViewModel = viewModel<eu.kanade.tachiyomi.ui.browse.feed.FeedViewModel>()
+        val feedSearchQuery by feedViewModel.searchQuery.collectAsState()
 
         val activeSourcesTab = when (selectedMedia) {
-            "Anime" -> animeSourcesTab()
-            "Novel" -> novelSourcesTab()
-            else -> sourcesTab()
+            "Anime" -> animeSourcesTab(animeSourcesViewModel)
+            "Novel" -> novelSourcesTab(novelSourcesViewModel)
+            else -> sourcesTab(sourcesViewModel)
         }
         val activeExtensionsTab = when (selectedMedia) {
             "Anime" -> animeExtensionsTab(animeExtensionsViewModel)
@@ -120,20 +141,39 @@ data object BrowseTab : Tab {
             else -> extensionsTab(extensionsViewModel)
         }
 
+        val state = rememberPagerState { 4 }
+
         val tabs = listOf(
             activeSourcesTab,
             activeExtensionsTab,
             migrateSourceTab(selectedMedia),
-            feedTab(selectedMedia),
+            feedTab(selectedMedia, isActive = state.currentPage == 3, feedViewModel = feedViewModel),
         )
-
-        val state = rememberPagerState { tabs.size }
 
         val scope = rememberCoroutineScope()
         var isTopContentVisible by rememberSaveable { mutableStateOf(true) }
 
         LaunchedEffect(state.currentPage, selectedMedia) {
             isTopContentVisible = true
+            if (state.currentPage == 1) {
+                when (selectedMedia) {
+                    "Anime" -> animeExtensionsViewModel.ensureCatalogLoaded()
+                    "Manga" -> extensionsViewModel.ensureCatalogLoaded()
+                }
+            }
+            val browseScreen = when (state.currentPage) {
+                0 -> eu.kanade.tachiyomi.data.discord.DiscordAppScreen.BROWSE_SOURCES
+                1 -> when (selectedMedia) {
+                    "Anime" -> eu.kanade.tachiyomi.data.discord.DiscordAppScreen.BROWSE_ANIME_EXTENSIONS
+                    "Novel" -> eu.kanade.tachiyomi.data.discord.DiscordAppScreen.BROWSE_NOVEL_EXTENSIONS
+                    else -> eu.kanade.tachiyomi.data.discord.DiscordAppScreen.BROWSE_MANGA_EXTENSIONS
+                }
+                3 -> eu.kanade.tachiyomi.data.discord.DiscordAppScreen.FEED
+                else -> eu.kanade.tachiyomi.data.discord.DiscordAppScreen.BROWSE
+            }
+            val isIncognito = Injekt.get<eu.kanade.domain.base.BasePreferences>().incognitoMode.get()
+            Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>()
+                .updateAppNavigationPresence(browseScreen, isIncognito = isIncognito)
         }
 
         val nestedScrollConnection = remember {
@@ -173,20 +213,32 @@ data object BrowseTab : Tab {
             tabs = tabs,
             state = state,
             searchQuery = when (state.currentPage) {
-                1 -> when (selectedMedia) {
-                    "Anime" -> animeExtensionsState.searchQuery
-                    "Novel" -> novelSearchQuery
-                    else -> extensionsState.searchQuery
+                0 -> when (selectedMedia) {
+                    "Anime" -> animeSourcesSearchQuery
+                    "Novel" -> novelSourcesSearchQuery
+                    else -> sourcesSearchQuery
                 }
+                1 -> when (selectedMedia) {
+                    "Anime" -> animeExtensionsSearchQuery
+                    "Novel" -> novelSearchQuery
+                    else -> extensionsSearchQuery
+                }
+                3 -> feedSearchQuery
                 else -> null
             },
             onChangeSearchQuery = { query ->
                 when (state.currentPage) {
+                    0 -> when (selectedMedia) {
+                        "Anime" -> animeSourcesViewModel.search(query)
+                        "Novel" -> novelSourcesViewModel.search(query)
+                        else -> sourcesViewModel.search(query)
+                    }
                     1 -> when (selectedMedia) {
                         "Anime" -> animeExtensionsViewModel.search(query)
                         "Novel" -> novelsViewModel.search(query)
                         else -> extensionsViewModel.search(query)
                     }
+                    3 -> feedViewModel.search(query)
                 }
             },
             topContent = {

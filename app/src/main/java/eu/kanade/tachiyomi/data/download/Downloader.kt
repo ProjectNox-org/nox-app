@@ -116,11 +116,13 @@ class Downloader(
     @Volatile
     var isPaused: Boolean = false
 
-    init {
-        launchNow {
-            val chapters = async { store.restore() }
-            addAllToQueue(chapters.await())
-        }
+    private val restoreJob = launchNow {
+        val chapters = async { store.restore() }
+        addAllToQueue(chapters.await())
+    }
+
+    suspend fun awaitRestore() {
+        restoreJob.join()
     }
 
     /**

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_category_translations">Tłumaczenia</string>
+    <string name="pref_translation_summary">Automatyczne tłumaczenie</string>
+    <string name="pref_group_setup">Języki</string>
+    <string name="pref_group_engine">Silnik tłumaczenia</string>
+    <string name="pref_group_ocr">OCR i Rozpoznawanie</string>
+    <string name="novels">Powieści</string>
+    <string name="ext_repo_all">Wszystkie</string>
+    <string name="ext_group_by_repo">Według repozytorium</string>
+    <string name="pref_translation_hub_manga_title">Tłumaczenie Mangi</string>
+    <string name="pref_translation_hub_manga_summary">OCR, dymki, inpainting, języki, automatyczne tłumaczenie pobrań</string>
+    <string name="pref_translation_hub_novel_title">Tłumaczenie Powieści</string>
+    <string name="pref_translation_hub_novel_summary">Niezależny silnik, języki, HTML, słownik, kolejka wsadowa i tryb offline</string>
+    <string name="pref_manga_translation_title">Tłumaczenie Mangi</string>
+    <string name="pref_novel_translation_title">Tłumaczenie Powieści</string>
+    <string name="language_auto">Wykryj automatycznie</string>
+    <string name="dialog_action_close">Zamknij</string>
+    <string name="dialog_action_details">Szczegóły</string>
+    <string name="common_yes">Tak</string>
+    <string name="common_no">Nie</string>
+</resources>

@@ -6,7 +6,7 @@ private const val MARKER_PREFIX = "__YMX_BLOCK_"
 private const val MARKER_SUFFIX = "__"
 private const val MIN_SUSPICIOUS_TRANSLATION_LETTERS = 12
 private const val MIN_SUSPICIOUS_TRANSLATION_WORDS = 2
-private val markerRegex = Regex("${MARKER_PREFIX}(\\d{4})${MARKER_SUFFIX}", RegexOption.IGNORE_CASE)
+private val markerRegex = Regex("${MARKER_PREFIX}\\s*(\\d{4})\\s*${MARKER_SUFFIX}", RegexOption.IGNORE_CASE)
 private val comparisonNoiseRegex = Regex("[^\\p{L}\\p{N}]+")
 
 internal fun buildMachineTranslationChunks(

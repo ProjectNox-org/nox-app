@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_category_translations">Dịch thuật</string>
+    <string name="pref_translation_summary">Dịch tự động</string>
+    <string name="pref_group_setup">Ngôn ngữ</string>
+    <string name="pref_group_engine">Công cụ dịch</string>
+    <string name="pref_group_ocr">OCR &amp; Nhận diện</string>
+    <string name="novels">Tiểu thuyết</string>
+    <string name="ext_repo_all">Tất cả</string>
+    <string name="ext_group_by_repo">Theo kho lưu trữ</string>
+    <string name="pref_translation_hub_manga_title">Dịch Truyện Tranh</string>
+    <string name="pref_translation_hub_manga_summary">OCR, bố cục khung thoại, xóa nền, ngôn ngữ và tự động dịch sau tải xuống</string>
+    <string name="pref_translation_hub_novel_title">Dịch Tiểu Thuyết</string>
+    <string name="pref_translation_hub_novel_summary">Công cụ độc lập, ngôn ngữ, giữ HTML, bảng thuật ngữ, hàng đợi và ngoại tuyến</string>
+    <string name="pref_manga_translation_title">Dịch Truyện Tranh</string>
+    <string name="pref_novel_translation_title">Dịch Tiểu Thuyết</string>
+    <string name="language_auto">Tự động phát hiện</string>
+    <string name="dialog_action_close">Đóng</string>
+    <string name="dialog_action_details">Chi tiết</string>
+    <string name="common_yes">Có</string>
+    <string name="common_no">Không</string>
+</resources>

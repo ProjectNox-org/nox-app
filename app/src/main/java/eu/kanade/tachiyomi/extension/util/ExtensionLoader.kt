@@ -15,10 +15,14 @@ import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.storage.copyAndSetReadOnlyTo
 import eu.kanade.tachiyomi.util.system.ChildFirstPathClassLoader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import mihon.domain.extension.model.ExtensionStore
+import mihon.domain.extension.repository.ExtensionStoreRepository
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.injectLazy
 import java.io.File
@@ -41,8 +45,11 @@ internal object ExtensionLoader {
 
     private val preferences: SourcePreferences by injectLazy()
     private val trustExtension: TrustExtension by injectLazy()
+    private val storeRepository: ExtensionStoreRepository by injectLazy()
     private val loadNsfwSource: Boolean
         get() = preferences.showNsfwSource.get()
+
+    private val extensionLoadDispatcher = Dispatchers.IO.limitedParallelism(4)
 
     private const val EXTENSION_FEATURE = "tachiyomi.extension"
     private const val ANIME_EXTENSION_FEATURE = "tachiyomi.animeextension"
@@ -145,9 +152,17 @@ internal object ExtensionLoader {
 
         val privateDir = getPrivateExtensionDir(context).apply { mkdirs() }
         val target = File(privateDir, "$pkgName.$PRIVATE_EXTENSION_EXTENSION")
+        val staging = File(privateDir, "$pkgName.staging_${System.nanoTime()}")
         return try {
+            file.copyAndSetReadOnlyTo(staging, overwrite = true)
+            if (staging.canWrite()) {
+                staging.setReadOnly()
+            }
             target.delete()
-            file.copyAndSetReadOnlyTo(target, overwrite = true)
+            if (!staging.renameTo(target)) {
+                staging.copyAndSetReadOnlyTo(target, overwrite = true)
+                staging.delete()
+            }
             if (target.canWrite()) {
                 target.setReadOnly()
             }
@@ -161,7 +176,7 @@ internal object ExtensionLoader {
             pkgName
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to copy extension file." }
-            target.delete()
+            staging.delete()
             null
         }
     }
@@ -175,7 +190,7 @@ internal object ExtensionLoader {
      *
      * @param context The application context.
      */
-    fun loadExtensions(context: Context): List<LoadResult> {
+    suspend fun loadExtensions(context: Context): List<LoadResult> {
         val pkgManager = context.packageManager
 
         val installedPkgs = try {
@@ -205,14 +220,12 @@ internal object ExtensionLoader {
         }
 
         val sharedExtPkgs = installedPkgs
-            .asSequence()
             .filter { isPackageAnExtension(it) }
             .map { ExtensionInfo(packageInfo = it, isShared = true) }
 
         val privateExtPkgs = try {
             getPrivateExtensionDir(context)
                 .listFiles()
-                ?.asSequence()
                 ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
                 ?.mapNotNull {
                     // Just in case, since Android 14+ requires them to be read-only
@@ -225,40 +238,48 @@ internal object ExtensionLoader {
                 }
                 ?.filter { isPackageAnExtension(it) }
                 ?.map { ExtensionInfo(packageInfo = it, isShared = false) }
-                ?: emptySequence()
+                .orEmpty()
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e) { "Failed to get private extension packages" }
-            emptySequence()
+            emptyList()
         }
 
-        val extPkgs = (sharedExtPkgs + privateExtPkgs)
-            // Remove duplicates. Shared takes priority than private by default
-            .distinctBy { it.packageInfo.packageName }
-            // Compare version number
-            .mapNotNull { sharedPkg ->
-                val privatePkg = privateExtPkgs
-                    .singleOrNull { it.packageInfo.packageName == sharedPkg.packageInfo.packageName }
-                selectExtensionPackage(sharedPkg, privatePkg)
+        val privateByPkg = privateExtPkgs.associateBy { it.packageInfo.packageName }
+        val seenPkgs = HashSet<String>(sharedExtPkgs.size + privateExtPkgs.size)
+        val extPkgs = ArrayList<ExtensionInfo>(sharedExtPkgs.size + privateExtPkgs.size)
+        for (sharedPkg in sharedExtPkgs) {
+            val pkg = sharedPkg.packageInfo.packageName
+            if (seenPkgs.add(pkg)) {
+                selectExtensionPackage(sharedPkg, privateByPkg[pkg])?.let { extPkgs += it }
             }
-            .toList()
+        }
+        for (privatePkg in privateExtPkgs) {
+            val pkg = privatePkg.packageInfo.packageName
+            if (seenPkgs.add(pkg)) {
+                extPkgs += privatePkg
+            }
+        }
 
         if (extPkgs.isEmpty()) return emptyList()
 
-        // Load each extension concurrently and wait for completion
-        return runBlocking {
-            val deferred = extPkgs.map { extensionInfo ->
-                async {
-                    try {
-                        loadExtension(context, extensionInfo)
-                    } catch (e: Throwable) {
-                        logcat(LogPriority.ERROR, e) {
-                            "Failed to load extension ${extensionInfo.packageInfo.packageName}"
+        // Load each extension concurrently on a bounded IO dispatcher without blocking the caller thread.
+        return withContext(extensionLoadDispatcher) {
+            coroutineScope {
+                val configuredStores = runCatching { storeRepository.getAll() }.getOrDefault(emptyList())
+                val deferred = extPkgs.map { extensionInfo ->
+                    async {
+                        try {
+                            loadExtension(context, extensionInfo, configuredStores)
+                        } catch (e: Throwable) {
+                            logcat(LogPriority.ERROR, e) {
+                                "Failed to load extension ${extensionInfo.packageInfo.packageName}"
+                            }
+                            LoadResult.Error
                         }
-                        LoadResult.Error
                     }
                 }
+                deferred.awaitAll()
             }
-            deferred.awaitAll()
         }
     }
 
@@ -272,7 +293,8 @@ internal object ExtensionLoader {
             logcat(LogPriority.ERROR) { "Extension package is not found ($pkgName)" }
             return LoadResult.Error
         }
-        return loadExtension(context, extensionPackage)
+        val configuredStores = runCatching { storeRepository.getAll() }.getOrDefault(emptyList())
+        return loadExtension(context, extensionPackage, configuredStores)
     }
 
     fun getExtensionPackageInfoFromPkgName(context: Context, pkgName: String): PackageInfo? {
@@ -327,7 +349,11 @@ internal object ExtensionLoader {
      * @param context The application context.
      * @param extensionInfo The extension to load.
      */
-    private suspend fun loadExtension(context: Context, extensionInfo: ExtensionInfo): LoadResult {
+    private suspend fun loadExtension(
+        context: Context,
+        extensionInfo: ExtensionInfo,
+        configuredStores: List<ExtensionStore> = emptyList(),
+    ): LoadResult {
         return try {
             val pkgManager = context.packageManager
             val pkgInfo = extensionInfo.packageInfo
@@ -384,6 +410,12 @@ internal object ExtensionLoader {
             }
 
             val signatures = getSignatures(pkgInfo)
+            val origin = ExtensionOriginStore.resolveInstalledExtensionOrigin(
+                pkgName = pkgName,
+                signatureHashes = signatures.orEmpty(),
+                recordedOrigin = ExtensionOriginStore.getRecordedOrigin(context, pkgName),
+                configuredStores = configuredStores,
+            )
             val isInternalPrivateExt = appInfo.sourceDir?.contains("/files/exts/") == true
             if (signatures.isNullOrEmpty()) {
                 if (!isInternalPrivateExt) {
@@ -399,6 +431,8 @@ internal object ExtensionLoader {
                     libVersion ?: 0.0,
                     signatures.lastOrNull() ?: "",
                     isAnime = isAnime,
+                    storeName = origin?.storeName,
+                    storeIndexUrl = origin?.storeIndexUrl,
                 )
                 logcat(LogPriority.WARN) { "Extension $pkgName isn't trusted" }
                 return LoadResult.Untrusted(extension)
@@ -457,6 +491,10 @@ internal object ExtensionLoader {
                             else -> throw Exception("Unknown source class type: ${obj.javaClass}")
                         }
                     } catch (e: Throwable) {
+                        if (e is LinkageError || e is ClassNotFoundException || e.cause is LinkageError) {
+                            logcat(LogPriority.ERROR, e) { "Extension linkage/class error (no duplicate DEX retry): $extName ($it): ${e.message}" }
+                            return LoadResult.Error
+                        }
                         try {
                             val fallBackClassLoader = dalvik.system.PathClassLoader(
                                 appInfo.sourceDir,
@@ -510,6 +548,10 @@ internal object ExtensionLoader {
                     ?: appInfo.metaData?.getString(METADATA_SOURCE_FACTORY),
                 icon = icon,
                 isShared = extensionInfo.isShared,
+                store = origin?.store,
+                signatureHash = signatures?.lastOrNull().orEmpty(),
+                storeName = origin?.storeName,
+                storeIndexUrl = origin?.storeIndexUrl,
             )
             LoadResult.Success(extension)
         } catch (e: Throwable) {

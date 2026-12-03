@@ -62,41 +62,63 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
         pref = viewModel.preferences.showPageNumber,
     )
 
+    val seekbarPosition by viewModel.preferences.seekbarPosition.collectAsState()
     val verticalNavigatorModes by viewModel.preferences.verticalNavigator.collectAsState()
 
-    SettingsChipRow(MR.strings.pref_vertical_navigator) {
-        ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.forEach { mode ->
+    SettingsChipRow(MR.strings.pref_seekbar_position) {
+        ReaderPreferences.SeekbarPosition.entries.forEach { position ->
             FilterChip(
-                selected = verticalNavigatorModes.contains(mode),
+                selected = seekbarPosition == position,
                 onClick = {
-                    val newModes = if (verticalNavigatorModes.contains(mode)) {
-                        verticalNavigatorModes - mode
-                    } else {
-                        verticalNavigatorModes + mode
+                    viewModel.preferences.seekbarPosition.set(position)
+                    if (position == ReaderPreferences.SeekbarPosition.VERTICAL_RIGHT &&
+                        verticalNavigatorModes.isEmpty()
+                    ) {
+                        viewModel.preferences.verticalNavigator.set(
+                            ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.toSet(),
+                        )
                     }
-                    viewModel.preferences.verticalNavigator.set(newModes)
                 },
-                label = { Text(stringResource(mode.stringRes)) },
+                label = { Text(stringResource(position.stringRes)) },
             )
         }
     }
 
-    if (verticalNavigatorModes.isNotEmpty()) {
-        val verticalNavigatorHeightPref = viewModel.preferences.verticalNavigatorHeight
-        val verticalNavigatorHeight by verticalNavigatorHeightPref.collectAsState()
+    if (seekbarPosition == ReaderPreferences.SeekbarPosition.VERTICAL_RIGHT) {
+        SettingsChipRow(MR.strings.pref_vertical_navigator) {
+            ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.forEach { mode ->
+                FilterChip(
+                    selected = verticalNavigatorModes.contains(mode),
+                    onClick = {
+                        val newModes = if (verticalNavigatorModes.contains(mode)) {
+                            verticalNavigatorModes - mode
+                        } else {
+                            verticalNavigatorModes + mode
+                        }
+                        viewModel.preferences.verticalNavigator.set(newModes)
+                    },
+                    label = { Text(stringResource(mode.stringRes)) },
+                )
+            }
+        }
 
-        CheckboxItem(
-            label = stringResource(MR.strings.pref_webtoon_vertical_navigator_on_left),
-            pref = viewModel.preferences.verticalNavigatorOnLeft,
-        )
+        if (verticalNavigatorModes.isNotEmpty()) {
+            val verticalNavigatorHeightPref = viewModel.preferences.verticalNavigatorHeight
+            val verticalNavigatorHeight by verticalNavigatorHeightPref.collectAsState()
 
-        SliderItem(
-            label = stringResource(MR.strings.pref_vertical_navigator_height),
-            value = verticalNavigatorHeight,
-            valueRange = 65..100,
-            steps = 6,
-            onChange = { verticalNavigatorHeightPref.set(it) },
-        )
+            CheckboxItem(
+                label = stringResource(MR.strings.pref_webtoon_vertical_navigator_on_left),
+                pref = viewModel.preferences.verticalNavigatorOnLeft,
+            )
+
+            SliderItem(
+                label = stringResource(MR.strings.pref_vertical_navigator_height),
+                value = verticalNavigatorHeight,
+                valueRange = 65..100,
+                steps = 6,
+                onChange = { verticalNavigatorHeightPref.set(it) },
+            )
+        }
     }
 
     CheckboxItem(

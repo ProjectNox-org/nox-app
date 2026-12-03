@@ -119,8 +119,11 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
 
         Injekt.importModule(PreferenceModule(this))
-        Injekt.importModule(AppModule(this))
+        Injekt.importModule(AppModule(this, isPrimaryProcess = !isErrorHandlerProcess))
         Injekt.importModule(DomainModule())
+        runCatching {
+            Injekt.get<tachiyomi.domain.translation.TranslationPreferences>().ensureRodada034DefaultsMigrated()
+        }
 
         setAppCompatDelegateThemeMode(Injekt.get<UiPreferences>().themeMode.get())
 
@@ -137,6 +140,13 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         if (isErrorHandlerProcess) {
             return
         }
+
+        // Start IO warmup strictly AFTER PreferenceModule, AppModule, and DomainModule are registered
+        val warmupScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        warmupScope.launch { runCatching { Injekt.get<tachiyomi.data.Database>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup Database failed" } } }
+        warmupScope.launch { runCatching { Injekt.get<NetworkHelper>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup NetworkHelper failed" } } }
+        warmupScope.launch { runCatching { Injekt.get<tachiyomi.domain.source.service.SourceManager>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup SourceManager failed" } } }
+        warmupScope.launch { runCatching { Injekt.get<eu.kanade.tachiyomi.data.download.DownloadManager>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup DownloadManager failed" } } }
 
         setupNotificationChannels()
 
@@ -203,6 +213,65 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 SyncManager(this@App).syncData()
             }
         }
+
+        if (!eu.kanade.translation.detection.DbnetProcess.isWorker(this)) {
+            CoroutineScope(Dispatchers.IO).launch {
+                kotlinx.coroutines.delay(1_500L)
+                eu.kanade.translation.OcrChapterCheckpointStore.pruneStale(this@App)
+                runCatching {
+                    val downloadManager = Injekt.get<eu.kanade.tachiyomi.data.download.DownloadManager>()
+                    downloadManager.awaitQueueRestore()
+                    if (!downloadManager.isPaused &&
+                        downloadManager.queueState.value.isNotEmpty() &&
+                        !eu.kanade.tachiyomi.data.download.DownloadJob.isRunning(this@App)
+                    ) {
+                        downloadManager.startDownloads()
+                    }
+                }
+                runCatching {
+                    val translationManager = Injekt.get<eu.kanade.translation.TranslationManager>()
+                    translationManager.ensureQueueRestored()
+                    if (!translationManager.isPaused && translationManager.hasNonPausedResumableJobs()) {
+                        val now = System.currentTimeMillis()
+                        val runnableNow = translationManager.queueState.value.any { t ->
+                            t.status != eu.kanade.translation.model.Translation.State.TRANSLATED &&
+                                t.status != eu.kanade.translation.model.Translation.State.ERROR &&
+                                t.progress.stage != eu.kanade.translation.model.TranslationStage.PAUSED &&
+                                t.progress.stage != eu.kanade.translation.model.TranslationStage.WAITING_NETWORK &&
+                                (t.progress.stage != eu.kanade.translation.model.TranslationStage.WAITING_TRANSLATOR ||
+                                    (t.progress.resumeAtMs ?: 0L) <= now)
+                        }
+                        if (runnableNow) {
+                            translationManager.startTranslation()
+                        } else {
+                            val waitingNetworkOnly = translationManager.queueState.value.all { t ->
+                                t.progress.stage == eu.kanade.translation.model.TranslationStage.WAITING_NETWORK ||
+                                    t.progress.stage == eu.kanade.translation.model.TranslationStage.PAUSED
+                            }
+                            val nextResume = translationManager.queueState.value
+                                .mapNotNull { it.progress.resumeAtMs }
+                                .minOrNull()
+                            val delayMs = if (nextResume != null) (nextResume - now).coerceAtLeast(2_000L) else 5_000L
+                            eu.kanade.translation.TranslationJob.scheduleDelayedResume(
+                                this@App,
+                                delayMs = delayMs,
+                                requireNetwork = waitingNetworkOnly,
+                            )
+                        }
+                    }
+                }
+                runCatching {
+                    val novelQueue = eu.kanade.tachiyomi.extension.novel.translation.NovelTranslator.batchQueue
+                    val hasPendingNovels = novelQueue.items.value.any {
+                        it.status == eu.kanade.tachiyomi.extension.novel.translation.NovelBatchQueueStatus.PENDING ||
+                            it.status == eu.kanade.tachiyomi.extension.novel.translation.NovelBatchQueueStatus.RUNNING
+                    }
+                    if (hasPendingNovels) {
+                        eu.kanade.tachiyomi.extension.novel.translation.NovelTranslationJob.start(this@App)
+                    }
+                }
+            }
+        }
     }
 
     private fun initializeMigrator() {
@@ -226,11 +295,11 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             components {
                 // NetworkFetcher.Factory
                 add(OkHttpNetworkFetcherFactory(callFactoryLazy::value))
-                // Decoder.Factory
-                add(GifDecoder.Factory())
+                // Decoder.Factory (prefer native AnimatedImageDecoder on API 28+ before software GifDecoder)
                 if (Build.VERSION.SDK_INT >= 28) {
                     add(AnimatedImageDecoder.Factory())
                 }
+                add(GifDecoder.Factory())
                 add(TachiyomiImageDecoder.Factory())
                 // Fetcher.Factory
                 add(BufferedSourceFetcher.Factory())
@@ -241,12 +310,22 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 add(MangaKeyer())
             }
 
-            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-            val isLowRam = activityManager?.isLowRamDevice == true || Runtime.getRuntime().availableProcessors() <= 4
+            val uiPrefs = Injekt.get<UiPreferences>()
+            val profile = uiPrefs.performanceProfile.get()
+            val isLowRam = eu.kanade.domain.ui.model.DevicePerformanceTier.shouldUseReducedImageCache(
+                profile = profile,
+                customReduced = uiPrefs.reducedImageCache.get(),
+                context = context,
+            )
+            val isLowConcurrency = eu.kanade.domain.ui.model.DevicePerformanceTier.shouldUseLowConcurrency(
+                profile = profile,
+                customLowConcurrency = uiPrefs.lowConcurrencyMode.get(),
+                context = context,
+            )
 
             memoryCache(
                 MemoryCache.Builder()
-                    .maxSizePercent(context, if (isLowRam) 0.15 else 0.22)
+                    .maxSizePercent(context, if (isLowRam) 0.12 else 0.20)
                     .build(),
             )
 
@@ -255,7 +334,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             diskCache {
                 coil3.disk.DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache").toOkioPath())
-                    .maxSizeBytes(if (isLowRam) 128L * 1024 * 1024 else 256L * 1024 * 1024)
+                    .maxSizeBytes(if (isLowRam) 96L * 1024 * 1024 else 224L * 1024 * 1024)
                     .build()
             }
 
@@ -265,8 +344,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             if (networkPreferences.verboseLogging.get()) logger(DebugLogger())
 
             // Bound concurrency so cover decoding never starves UI composition on weaker CPUs
-            fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(if (isLowRam) 4 else 8))
-            decoderCoroutineContext(Dispatchers.IO.limitedParallelism(if (isLowRam) 2 else 4))
+            fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(if (isLowConcurrency) 3 else 6))
+            decoderCoroutineContext(Dispatchers.IO.limitedParallelism(if (isLowConcurrency) 2 else 3))
         }
             .build()
     }
@@ -277,22 +356,17 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     override fun onStop(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStopped()
+        if (eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager.hasActiveInstance) {
+            runCatching {
+                Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>().clearPresence()
+            }
+        }
     }
 
-    override fun getPackageName(): String {
-        try {
-            // Override the value passed as X-Requested-With in WebView requests
-            val stackTrace = Thread.currentThread().stackTrace
-            val isChromiumCall = stackTrace.any { trace ->
-                trace.className.lowercase() in setOf("org.chromium.base.buildinfo", "org.chromium.base.apkinfo") &&
-                    trace.methodName.lowercase() in setOf("getall", "getpackagename", "<init>")
-            }
-
-            if (isChromiumCall) return WebViewUtil.spoofedPackageName(applicationContext)
-        } catch (_: Exception) {
-        }
-
-        return super.getPackageName()
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (eu.kanade.translation.detection.DbnetProcess.isWorker(this)) return
+        eu.kanade.translation.TranslationManager.trimMemoryIfInitialized(level)
     }
 
     private fun setupNotificationChannels() {

@@ -1,12 +1,30 @@
 package eu.kanade.tachiyomi.ui.browse.novel
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
@@ -27,6 +45,14 @@ fun novelsTab(
     val navigator = LocalNavigator.currentOrThrow
     val state by viewModel.state.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
+    var initialRefreshTriggered by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (!initialRefreshTriggered && state.available.isEmpty() && !state.isRefreshing) {
+            initialRefreshTriggered = true
+            viewModel.refresh()
+        }
+    }
 
     return TabContent(
         titleRes = MR.strings.label_extensions,
@@ -54,39 +80,77 @@ fun novelsTab(
                 onRefresh = { viewModel.refresh() },
                 enabled = !state.isLoading,
             ) {
-                when {
-                    state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
-                    state.isEmpty -> {
-                        EmptyScreen(
-                            stringRes = MR.strings.empty_screen,
-                            modifier = Modifier.padding(contentPadding),
-                            actions = listOf(
-                                EmptyScreenAction(
-                                    stringRes = MR.strings.extensionStores,
-                                    icon = Icons.Outlined.Settings,
-                                    onClick = { navigator.push(ExtensionStoresScreen()) },
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when {
+                        state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
+                        state.isEmpty && state.selectedRepoUrl == null && !state.groupByRepo -> {
+                            EmptyScreen(
+                                stringRes = MR.strings.empty_screen,
+                                modifier = Modifier.padding(contentPadding),
+                                actions = listOf(
+                                    EmptyScreenAction(
+                                        stringRes = MR.strings.extensionStores,
+                                        icon = Icons.Outlined.Settings,
+                                        onClick = { navigator.push(ExtensionStoresScreen()) },
+                                    ),
                                 ),
-                            ),
-                        )
+                            )
+                        }
+                        else -> {
+                            NovelsScreen(
+                                state = state,
+                                contentPadding = contentPadding,
+                                onInstallExtension = viewModel::installExtension,
+                                onUninstallExtension = viewModel::uninstallExtension,
+                                onUpdateExtension = viewModel::updateExtension,
+                                onSelectRepo = viewModel::selectRepo,
+                                onToggleGroupByRepo = viewModel::toggleGroupByRepo,
+                                onOpenWebView = { plugin ->
+                                    if (plugin.site.isNotBlank()) {
+                                        navigator.push(
+                                            WebViewScreen(
+                                                url = plugin.site,
+                                                initialTitle = plugin.name,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
-                    else -> {
-                        NovelsScreen(
-                            state = state,
-                            contentPadding = contentPadding,
-                            onInstallExtension = viewModel::installExtension,
-                            onUninstallExtension = viewModel::uninstallExtension,
-                            onUpdateExtension = viewModel::updateExtension,
-                            onOpenWebView = { plugin ->
-                                if (plugin.site.isNotBlank()) {
-                                    navigator.push(
-                                        WebViewScreen(
-                                            url = plugin.site,
-                                            initialTitle = plugin.name,
-                                        ),
+
+                    state.syncError?.let { errorMsg ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            tonalElevation = 4.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(contentPadding)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = errorMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(onClick = viewModel::dismissSyncError) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = stringResource(MR.strings.action_cancel),
                                     )
                                 }
-                            },
-                        )
+                            }
+                        }
                     }
                 }
             }

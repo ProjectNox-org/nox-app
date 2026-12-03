@@ -138,6 +138,20 @@ import java.net.URI
 import java.util.Date
 import kotlin.math.roundToInt
 import android.app.Application
+import android.net.Uri
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.automirrored.outlined.List
+import eu.kanade.domain.chapter.model.toSChapter
+import mihon.core.archive.ArchiveEpubEntrySource
+import mihon.core.archive.EpubBook
+import mihon.core.archive.EpubBookParser
+import mihon.core.archive.EpubEntrySource
+import mihon.core.archive.ZipBytesEpubEntrySource
+import mihon.core.archive.epubReader
+import tachiyomi.source.local.LocalSource
+import tachiyomi.source.local.io.Format
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 class NovelReaderActivity : ComponentActivity() {
 
@@ -162,6 +176,10 @@ class NovelReaderActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_EPUB_URI = "external_epub_uri"
+        const val EXTRA_EPUB_TITLE = "external_epub_title"
+        private val EPUB_IMAGE_TOKEN_REGEX = Regex("""\[\[EPUBIMG:(.+?)]]""")
+
         private val NOVEL_HTML_TAG_REGEX = Regex(
             "(?i)<\\s*/?\\s*(p|div|br|span|img|a|b|strong|i|em|u|s|hr|h[1-6]|ul|ol|li|blockquote|" +
                 "table|thead|tbody|tr|td|th|section|article|main|figure|figcaption|script|style|" +
@@ -173,6 +191,16 @@ class NovelReaderActivity : ComponentActivity() {
             return Intent(context, NovelReaderActivity::class.java).apply {
                 putExtra("manga_id", mangaId)
                 putExtra("chapter_id", chapterId)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+        }
+
+        fun newExternalEpubIntent(context: Context, uri: Uri, title: String? = null): Intent {
+            return Intent(context, NovelReaderActivity::class.java).apply {
+                putExtra(EXTRA_EPUB_URI, uri.toString())
+                if (!title.isNullOrBlank()) {
+                    putExtra(EXTRA_EPUB_TITLE, title)
+                }
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
         }
@@ -327,10 +355,109 @@ class NovelReaderActivity : ComponentActivity() {
     }
 
     private var audioPlayer: NovelAudioPlayer? = null
+    private val epubBookCache = ConcurrentHashMap<String, CachedEpubBook>()
+    private val extEpubTempFiles = ConcurrentHashMap<String, File>()
+    private val epubImgCacheDir by lazy {
+        File(cacheDir, "epub_img_cache").apply { mkdirs() }
+    }
+    private val extEpubCacheDir by lazy {
+        File(cacheDir, "ext_epub_cache").apply { mkdirs() }
+    }
+
+    private data class CachedEpubBook(
+        val book: EpubBook,
+        val extractedChapterCache: ConcurrentHashMap<Int, String> = ConcurrentHashMap(),
+    )
+
+    private fun openEpubEntrySource(uri: Uri): EpubEntrySource {
+        val key = uri.toString()
+        val cachedFile = extEpubTempFiles[key]
+        if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 0L) {
+            cachedFile.inputStream().use { stream ->
+                return ZipBytesEpubEntrySource.fromStream(stream)
+            }
+        }
+        val tempFile = File(extEpubCacheDir, "${key.hashCode().toUInt()}.epub")
+        contentResolver.openInputStream(uri)?.use { input ->
+            tempFile.outputStream().use { output -> input.copyTo(output) }
+        } ?: throw IllegalStateException("Não foi possível abrir o arquivo EPUB")
+        extEpubTempFiles[key] = tempFile
+        tempFile.inputStream().use { stream ->
+            return ZipBytesEpubEntrySource.fromStream(stream)
+        }
+    }
+
+    private fun resolveEpubChapterText(
+        cacheKey: String,
+        spineIndex: Int,
+        fallbackTitle: String?,
+        entrySourceFactory: () -> EpubEntrySource,
+    ): String {
+        val cached = epubBookCache[cacheKey]
+        cached?.extractedChapterCache?.get(spineIndex)?.let { return it }
+
+        val book = cached?.book
+        if (book != null) {
+            val chapter = book.chapters.firstOrNull { it.spineIndex == spineIndex }
+                ?: book.chapters.getOrNull(spineIndex)
+            if (chapter != null && !EPUB_IMAGE_TOKEN_REGEX.containsMatchIn(chapter.text)) {
+                cached.extractedChapterCache[spineIndex] = chapter.text
+                return chapter.text
+            }
+        }
+
+        val resultText = entrySourceFactory().use { entrySource ->
+            val holder = cached ?: CachedEpubBook(EpubBookParser.parse(entrySource, fallbackTitle)).also {
+                epubBookCache[cacheKey] = it
+            }
+            val chapter = holder.book.chapters.firstOrNull { it.spineIndex == spineIndex }
+                ?: holder.book.chapters.getOrNull(spineIndex)
+                ?: throw IllegalStateException("Capítulo EPUB não encontrado (#$spineIndex)")
+
+            val resolved = EPUB_IMAGE_TOKEN_REGEX.replace(chapter.text) { match ->
+                val relPath = match.groupValues[1].trim()
+                val outName = "${cacheKey.hashCode()}_${relPath.hashCode().toUInt()}.img"
+                val outFile = File(epubImgCacheDir, outName)
+                val baseCanonical = epubImgCacheDir.canonicalPath + File.separator
+                if (outFile.canonicalPath.startsWith(baseCanonical)) {
+                    if (!outFile.exists()) {
+                        runCatching {
+                            entrySource.openEntry(relPath)?.use { input ->
+                                outFile.outputStream().use { output -> input.copyTo(output) }
+                            }
+                        }
+                    }
+                    if (outFile.exists() && outFile.length() > 0L) {
+                        "[[IMG:${outFile.toURI()}]]"
+                    } else {
+                        ""
+                    }
+                } else {
+                    ""
+                }
+            }
+            holder.extractedChapterCache[spineIndex] = resolved
+            resolved
+        }
+        return resultText
+    }
 
     override fun onDestroy() {
+        runCatching {
+            val isIncognito = Injekt.get<eu.kanade.domain.base.BasePreferences>().incognitoMode.get()
+            Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>()
+                .restoreLastNavigationPresence(isIncognito = isIncognito)
+        }
         audioPlayer?.release()
         audioPlayer = null
+        epubBookCache.clear()
+        extEpubTempFiles.clear()
+        val imgDir = epubImgCacheDir
+        val extDir = extEpubCacheDir
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            runCatching { imgDir.deleteRecursively() }
+            runCatching { extDir.deleteRecursively() }
+        }
         super.onDestroy()
     }
 
@@ -345,6 +472,8 @@ class NovelReaderActivity : ComponentActivity() {
 
         val mangaId = intent.getLongExtra("manga_id", -1L)
         val initialChapterId = intent.getLongExtra("chapter_id", -1L)
+        val externalEpubUri = intent.getStringExtra(EXTRA_EPUB_URI)?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val externalEpubTitle = intent.getStringExtra(EXTRA_EPUB_TITLE)
 
         val getManga: GetManga = Injekt.get()
         val getChapter: GetChapter = Injekt.get()
@@ -372,6 +501,7 @@ class NovelReaderActivity : ComponentActivity() {
             var isTtsPlaying by remember { mutableStateOf(false) }
             var showSettingsDialog by remember { mutableStateOf(false) }
             var showAudioDialog by remember { mutableStateOf(false) }
+            var showTocSheet by remember { mutableStateOf(false) }
             var selectedVoice by remember {
                 mutableStateOf(NovelTtsVoice.fromId(prefs.getString("novel_tts_voice", NovelTtsVoice.EDGE_FRANCISCA.id)))
             }
@@ -497,33 +627,106 @@ class NovelReaderActivity : ComponentActivity() {
             fun loadChapterContent(state: ChapterItemState, autoPlayTtsWhenReady: Boolean = false) {
                 scope.launch(Dispatchers.IO) {
                     try {
-                        val m = mangaById[state.chapter.mangaId]
-                            ?: getManga.await(state.chapter.mangaId)
-                            ?: manga
-                            ?: getManga.await(mangaId)
-                        val novelSource = m?.let { sourceManager.get(it.source) as? NovelSourceWrapper }
-                        val localText = NovelDownloadManager.getDownloadedChapterText(state.chapter.mangaId, state.chapter.id)
-                        val rawText = if (localText != null) {
-                            localText
+                        val rawText: String
+                        val baseUrlForImages: String?
+                        val seriesTitle: String
+                        val sourceLangHint: String?
+                        if (externalEpubUri != null) {
+                            val spineIdx = state.chapter.url
+                                .substringAfter(LocalSource.EPUB_CHAPTER_ANCHOR, "0")
+                                .toIntOrNull() ?: 0
+                            rawText = resolveEpubChapterText(
+                                cacheKey = externalEpubUri.toString(),
+                                spineIndex = spineIdx,
+                                fallbackTitle = externalEpubTitle,
+                            ) { openEpubEntrySource(externalEpubUri) }
+                            baseUrlForImages = null
+                            seriesTitle = manga?.title ?: externalEpubTitle.orEmpty()
+                            sourceLangHint = null
                         } else {
-                            if (m == null || novelSource == null) {
-                                throw Exception("Fonte não é um plugin de novel")
+                            val m = mangaById[state.chapter.mangaId]
+                                ?: getManga.await(state.chapter.mangaId)
+                                ?: manga
+                                ?: getManga.await(mangaId)
+                            val sourceObj = m?.let { sourceManager.get(it.source) }
+                            val novelSource = sourceObj as? NovelSourceWrapper
+                            baseUrlForImages = novelSource?.baseUrl
+                            seriesTitle = m?.title.orEmpty()
+                            sourceLangHint = novelSource?.lang
+
+                            val localText = NovelDownloadManager.getDownloadedChapterText(state.chapter.mangaId, state.chapter.id)
+                            rawText = when {
+                                localText != null -> localText
+                                sourceObj is LocalSource && state.chapter.url.contains(LocalSource.EPUB_CHAPTER_ANCHOR) -> {
+                                    val format = sourceObj.getFormat(state.chapter.toSChapter())
+                                    if (format !is Format.Epub) {
+                                        throw IllegalStateException("Capítulo local não é um EPUB")
+                                    }
+                                    val spineIdx = state.chapter.url
+                                        .substringAfter(LocalSource.EPUB_CHAPTER_ANCHOR, "0")
+                                        .toIntOrNull() ?: 0
+                                    resolveEpubChapterText(
+                                        cacheKey = format.file.uri.toString(),
+                                        spineIndex = spineIdx,
+                                        fallbackTitle = m?.title,
+                                    ) {
+                                        ArchiveEpubEntrySource(
+                                            format.file.epubReader(this@NovelReaderActivity).getArchiveReader(),
+                                            closeReaderOnClose = true,
+                                        )
+                                    }
+                                }
+                                sourceObj is eu.kanade.tachiyomi.source.TelegramSource && state.chapter.url.contains(LocalSource.EPUB_CHAPTER_ANCHOR) -> {
+                                    val epubFile = sourceObj.openEpubUniFile(state.chapter.url)
+                                        ?: throw IllegalStateException("EPUB do Telegram não disponível")
+                                    val spineIdx = state.chapter.url
+                                        .substringAfter(LocalSource.EPUB_CHAPTER_ANCHOR, "0")
+                                        .toIntOrNull() ?: 0
+                                    resolveEpubChapterText(
+                                        cacheKey = epubFile.uri.toString(),
+                                        spineIndex = spineIdx,
+                                        fallbackTitle = m?.title,
+                                    ) {
+                                        ArchiveEpubEntrySource(
+                                            epubFile.epubReader(this@NovelReaderActivity).getArchiveReader(),
+                                            closeReaderOnClose = true,
+                                        )
+                                    }
+                                }
+                                novelSource != null && m != null -> {
+                                    novelSource.getChapterText(m.url, state.chapter.url)
+                                }
+                                else -> throw Exception("Fonte não é um plugin de novel ou EPUB local")
                             }
-                            novelSource.getChapterText(m.url, state.chapter.url)
                         }
 
-                        val cleanText = formatNovelText(rawText, novelSource?.baseUrl)
+                        val cleanText = formatNovelText(rawText, baseUrlForImages)
                         val origBlocks = splitNovelBlocks(cleanText)
-                        val seriesTitle = m?.title.orEmpty()
+                        val resolvedTargetLang = NovelTranslator.resolveTargetLanguageCode(
+                            defaultLang = "pt",
+                            targetContext = this@NovelReaderActivity,
+                        )
+                        val skipSameLang = NovelTranslator.shouldSkipTranslationForSameLanguage(
+                            chapterId = state.chapter.id,
+                            rawText = cleanText,
+                            sourceLangHint = sourceLangHint,
+                            targetContext = this@NovelReaderActivity,
+                            targetLangOverride = resolvedTargetLang,
+                        )
 
                         // Check cached translation BEFORE clearing isLoading so translated chapters never flash original text or reset scroll
-                        val cached = NovelTranslator.getCached(
-                            chapterId = state.chapter.id,
-                            seriesTitle = seriesTitle,
-                            originalText = cleanText,
-                        )
+                        val cached = if (skipSameLang) {
+                            null
+                        } else {
+                            NovelTranslator.getCached(
+                                chapterId = state.chapter.id,
+                                targetLang = resolvedTargetLang,
+                                seriesTitle = seriesTitle,
+                                originalText = cleanText,
+                            )
+                        }
                         if (cached != null) {
-                            val cleanTranslated = formatNovelText(cached, novelSource?.baseUrl)
+                            val cleanTranslated = formatNovelText(cached, baseUrlForImages)
                             val transBlocks = splitNovelBlocks(cleanTranslated)
                             withContext(Dispatchers.Main) {
                                 state.originalText = cleanText
@@ -532,7 +735,7 @@ class NovelReaderActivity : ComponentActivity() {
                                 state.translatedBlocks = transBlocks
                                 state.isLoading = false
                             }
-                        } else if (isTranslated) {
+                        } else if (isTranslated && !skipSameLang) {
                             withContext(Dispatchers.Main) {
                                 state.originalText = cleanText
                                 state.originalBlocks = origBlocks
@@ -543,9 +746,13 @@ class NovelReaderActivity : ComponentActivity() {
                                 val translated = NovelTranslator.translate(
                                     chapterId = state.chapter.id,
                                     text = cleanText,
+                                    sourceLang = NovelTranslator.resolveSourceLanguageCode(),
+                                    targetLang = resolvedTargetLang,
                                     seriesTitle = seriesTitle,
+                                    sourceLangHint = sourceLangHint,
+                                    targetContext = this@NovelReaderActivity,
                                 )
-                                val cleanTranslated = formatNovelText(translated, novelSource?.baseUrl)
+                                val cleanTranslated = formatNovelText(translated, baseUrlForImages)
                                 val transBlocks = splitNovelBlocks(cleanTranslated)
                                 withContext(Dispatchers.Main) {
                                     state.translatedText = cleanTranslated
@@ -687,8 +894,48 @@ class NovelReaderActivity : ComponentActivity() {
             }
 
             // Initial load of chapters and target chapter
-            LaunchedEffect(mangaId, initialChapterId) {
+            LaunchedEffect(mangaId, initialChapterId, externalEpubUri) {
                 val initial = withContext(Dispatchers.IO) {
+                    if (externalEpubUri != null) {
+                        val book = runCatching {
+                            openEpubEntrySource(externalEpubUri).use { source ->
+                                EpubBookParser.parse(source, externalEpubTitle)
+                            }
+                        }.onFailure { err ->
+                            withContext(Dispatchers.Main) { toast(err.message ?: "EPUB inválido ou corrompido") }
+                        }.getOrNull() ?: return@withContext null
+
+                        epubBookCache[externalEpubUri.toString()] = CachedEpubBook(book)
+                        val bookTitle = book.metadata.title?.takeIf { it.isNotBlank() }
+                            ?: externalEpubTitle?.takeIf { it.isNotBlank() }
+                            ?: "EPUB Local"
+                        manga = Manga.create().copy(
+                            id = -1L,
+                            title = bookTitle,
+                            author = book.metadata.author,
+                            description = book.metadata.description,
+                        )
+
+                        val chapters = book.chapters.mapIndexed { idx, epubCh ->
+                            Chapter.create().copy(
+                                id = -(idx + 1L),
+                                mangaId = -1L,
+                                url = "external${LocalSource.EPUB_CHAPTER_ANCHOR}${epubCh.spineIndex}",
+                                name = epubCh.title,
+                                chapterNumber = (epubCh.spineIndex + 1).toDouble(),
+                                sourceOrder = idx.toLong(),
+                            )
+                        }
+                        allChapters = chapters
+                        val savedIdx = prefs.getInt("ext_last_ch_${externalEpubUri.toString().hashCode()}", 0)
+                            .coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
+                        val target = chapters.getOrNull(savedIdx) ?: chapters.firstOrNull()
+                        if (target != null) {
+                            pendingScrollRestoreChapterId = target.id
+                        }
+                        return@withContext target
+                    }
+
                     val loadedManga = getManga.await(mangaId)
                     manga = loadedManga
                     val chapters = if (loadedManga != null) {
@@ -722,14 +969,19 @@ class NovelReaderActivity : ComponentActivity() {
                             }
                         }
                     } else {
-                        getChaptersByMangaId.await(mangaId).sortedBy { it.sourceOrder }
+                        val rawChapters = getChaptersByMangaId.await(mangaId)
+                        if (rawChapters.any { ChapterReaderRouter.isLocalReflowableEpub(it.url) }) {
+                            rawChapters.sortedBy { it.chapterNumber }
+                        } else {
+                            rawChapters.sortedBy { it.sourceOrder }
+                        }
                     }
                     allChapters = chapters
 
                     val target = chapters.firstOrNull { it.id == initialChapterId }
                         ?: getChapter.await(initialChapterId)
 
-                    if (target != null) {
+                    if (target != null && target.id > 0L) {
                         upsertHistory.await(HistoryUpdate(target.id, Date(), 0L))
                     }
                     target
@@ -784,7 +1036,12 @@ class NovelReaderActivity : ComponentActivity() {
                 }
 
                 val firstBlock = renderEntries[firstBlockEntryIdx] as NovelRenderEntry.Block
-                val savedRaw = prefs.getString("pos_$restoreChapterId", null)
+                val prefKey = if (externalEpubUri != null) {
+                    "ext_${externalEpubUri.toString().hashCode()}_${targetItem.chapter.sourceOrder}"
+                } else {
+                    "$restoreChapterId"
+                }
+                val savedRaw = prefs.getString("pos_$prefKey", null)
                 val nowWallMs = System.currentTimeMillis()
                 var restoreRatio: Float? = null
                 var restoreOffsetPx = 0
@@ -795,11 +1052,11 @@ class NovelReaderActivity : ComponentActivity() {
                     val parsedOffset = parts.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
                     val savedAtMs = parts.getOrNull(2)?.toLongOrNull() ?: 0L
                     val recentlySaved = savedAtMs > 0L && (nowWallMs - savedAtMs) in 0L..10_000L
-                    if (parsedRatio != null && (!targetItem.chapter.read && targetItem.chapter.lastPageRead > 0L || recentlySaved)) {
+                    if (parsedRatio != null && (externalEpubUri != null || (!targetItem.chapter.read && targetItem.chapter.lastPageRead > 0L) || recentlySaved)) {
                         restoreRatio = parsedRatio
                         restoreOffsetPx = parsedOffset
                     } else if (targetItem.chapter.read || targetItem.chapter.lastPageRead <= 0L) {
-                        prefs.edit().remove("pos_$restoreChapterId").apply()
+                        prefs.edit().remove("pos_$prefKey").apply()
                     }
                 } else if (!targetItem.chapter.read && targetItem.chapter.lastPageRead > 0L) {
                     restoreRatio = if (targetItem.chapter.lastPageRead in 1L..99L) {
@@ -888,21 +1145,21 @@ class NovelReaderActivity : ComponentActivity() {
                 snapshotFlow {
                     val visible = lazyListState.layoutInfo.visibleItemsInfo
                     val lastVisibleIdx = visible.lastOrNull()?.index ?: lazyListState.firstVisibleItemIndex
-                    listOf(
-                        lazyListState.firstVisibleItemIndex,
-                        lazyListState.firstVisibleItemScrollOffset,
-                        lastVisibleIdx,
-                        if (!lazyListState.canScrollForward) 1 else 0,
-                        renderEntries.size,
+                    NovelScrollSnapshot(
+                        firstVisible = lazyListState.firstVisibleItemIndex,
+                        scrollOffset = lazyListState.firstVisibleItemScrollOffset.coerceAtLeast(0),
+                        lastVisible = lastVisibleIdx,
+                        reachedEnd = !lazyListState.canScrollForward,
+                        entryCount = renderEntries.size,
                     )
                 }
                 .distinctUntilChanged()
                 .debounce(250L)
                 .collectLatest { snapshot ->
-                    val firstVisibleEntryIdx = snapshot[0]
-                    val scrollOffset = snapshot[1].coerceAtLeast(0)
-                    val lastVisibleEntryIdx = snapshot[2]
-                    val reachedEnd = snapshot[3] == 1
+                    val firstVisibleEntryIdx = snapshot.firstVisible
+                    val scrollOffset = snapshot.scrollOffset
+                    val lastVisibleEntryIdx = snapshot.lastVisible
+                    val reachedEnd = snapshot.reachedEnd
                     val nowMs = android.os.SystemClock.elapsedRealtime()
                     val elapsedDeltaMs = (nowMs - lastHistoryTickMs).coerceIn(0L, 60_000L)
                     lastHistoryTickMs = nowMs
@@ -964,6 +1221,33 @@ class NovelReaderActivity : ComponentActivity() {
                         lastEntry is NovelRenderEntry.Block &&
                         lastEntry.blockIndex >= (lastEntry.totalBlocks - 1).coerceAtLeast(0)
 
+                    runCatching {
+                        val activeManga = manga ?: return@runCatching
+                        val pct = eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager.computeSmoothNovelProgressPercent(
+                            isAtBottom = isCurrentAtBottom,
+                            blockIndex = (firstEntry as? NovelRenderEntry.Block)?.blockIndex ?: 0,
+                            totalBlocks = (firstEntry as? NovelRenderEntry.Block)?.totalBlocks ?: 0,
+                            scrollOffset = scrollOffset,
+                        )
+                        val isNsfw = activeManga.genre.orEmpty().any {
+                            it.contains("nsfw", ignoreCase = true) ||
+                                it.contains("hentai", ignoreCase = true) ||
+                                it.contains("ecchi", ignoreCase = true) ||
+                                it.contains("+18", ignoreCase = true)
+                        }
+                        val isIncognito = Injekt.get<eu.kanade.domain.base.BasePreferences>().incognitoMode.get()
+                        Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>()
+                            .updateNovelPresence(
+                                title = activeManga.title,
+                                chapterName = currentItem.chapter.name,
+                                progressPercent = pct,
+                                coverUrl = activeManga.thumbnailUrl,
+                                isLocalOrPrivate = activeManga.source == 0L,
+                                isNsfw = isNsfw,
+                                isIncognito = isIncognito,
+                            )
+                    }
+
                     val (currentRatio, progressPercent) = when {
                         isCurrentAtBottom || currentItem.chapter.read -> 0f to 0L
                         firstEntry is NovelRenderEntry.Block -> {
@@ -981,11 +1265,19 @@ class NovelReaderActivity : ComponentActivity() {
 
                     if (!currentItem.chapter.read && newlyFinishedItems.none { it.chapter.id == currentItem.chapter.id }) {
                         currentItem.chapter = currentItem.chapter.copy(lastPageRead = progressPercent)
+                        val prefKey = if (externalEpubUri != null) {
+                            "ext_${externalEpubUri.toString().hashCode()}_${currentItem.chapter.sourceOrder}"
+                        } else {
+                            "${currentItem.chapter.id}"
+                        }
+                        if (externalEpubUri != null) {
+                            prefs.edit().putInt("ext_last_ch_${externalEpubUri.toString().hashCode()}", currentItem.chapter.sourceOrder.toInt()).apply()
+                        }
                         if (progressPercent == 0L) {
-                            prefs.edit().remove("pos_${currentItem.chapter.id}").apply()
+                            prefs.edit().remove("pos_$prefKey").apply()
                         } else {
                             prefs.edit()
-                                .putString("pos_${currentItem.chapter.id}", "$currentRatio|$scrollOffset|${System.currentTimeMillis()}")
+                                .putString("pos_$prefKey", "$currentRatio|$scrollOffset|${System.currentTimeMillis()}")
                                 .apply()
                         }
                     }
@@ -993,6 +1285,7 @@ class NovelReaderActivity : ComponentActivity() {
                     withContext(Dispatchers.IO) {
                         newlyFinishedItems.forEach { finished ->
                             val finishedChapter = finished.chapter
+                            if (finishedChapter.id <= 0L) return@forEach
                             updateChapter.await(
                                 ChapterUpdate(
                                     id = finishedChapter.id,
@@ -1000,6 +1293,11 @@ class NovelReaderActivity : ComponentActivity() {
                                     lastPageRead = 0L,
                                 ),
                             )
+                            runCatching {
+                                Injekt.get<eu.kanade.domain.gamification.NoxGamificationManager>().onChaptersMarkedRead(
+                                    listOf(finishedChapter.copy(read = true)),
+                                )
+                            }
                             if (currentStitch.isNotEmpty()) {
                                 val siblingIds = eu.kanade.domain.merge.expandToUnits(setOf(finishedChapter.id), currentStitch) - finishedChapter.id
                                 if (siblingIds.isNotEmpty()) {
@@ -1032,17 +1330,19 @@ class NovelReaderActivity : ComponentActivity() {
                         if (newlyFinishedItems.isNotEmpty()) {
                         }
 
-                        if (newlyFinishedItems.none { it.chapter.id == currentItem.chapter.id }) {
-                            updateChapter.await(
-                                ChapterUpdate(
-                                    id = currentItem.chapter.id,
-                                    read = currentItem.chapter.read,
-                                    lastPageRead = progressPercent,
-                                ),
-                            )
-                        }
+                        if (currentItem.chapter.id > 0L) {
+                            if (newlyFinishedItems.none { it.chapter.id == currentItem.chapter.id }) {
+                                updateChapter.await(
+                                    ChapterUpdate(
+                                        id = currentItem.chapter.id,
+                                        read = currentItem.chapter.read,
+                                        lastPageRead = progressPercent,
+                                    ),
+                                )
+                            }
 
-                        upsertHistory.await(HistoryUpdate(currentItem.chapter.id, Date(), elapsedDeltaMs))
+                            upsertHistory.await(HistoryUpdate(currentItem.chapter.id, Date(), elapsedDeltaMs))
+                        }
 
                         val downloadAheadAmount = downloadPreferences.autoDownloadWhileReading.get()
                         if (downloadAheadAmount > 0 && allChapters.isNotEmpty()) {
@@ -1101,24 +1401,34 @@ class NovelReaderActivity : ComponentActivity() {
                         }
                         else -> 0f to 0L
                     }
+                    val prefKey = if (externalEpubUri != null) {
+                        "ext_${externalEpubUri.toString().hashCode()}_${item.chapter.sourceOrder}"
+                    } else {
+                        "${item.chapter.id}"
+                    }
+                    if (externalEpubUri != null) {
+                        prefs.edit().putInt("ext_last_ch_${externalEpubUri.toString().hashCode()}", item.chapter.sourceOrder.toInt()).apply()
+                    }
                     if (percent == 0L) {
-                        prefs.edit().remove("pos_${item.chapter.id}").apply()
+                        prefs.edit().remove("pos_$prefKey").apply()
                     } else {
                         prefs.edit()
-                            .putString("pos_${item.chapter.id}", "$ratio|$scrollOffset|${System.currentTimeMillis()}")
+                            .putString("pos_$prefKey", "$ratio|$scrollOffset|${System.currentTimeMillis()}")
                             .apply()
                     }
                     val chapterId = item.chapter.id
                     val isRead = item.chapter.read
-                    exitSaveScope.launch {
-                        runCatching {
-                            updateChapter.await(
-                                ChapterUpdate(
-                                    id = chapterId,
-                                    read = isRead,
-                                    lastPageRead = percent,
-                                ),
-                            )
+                    if (chapterId > 0L) {
+                        exitSaveScope.launch {
+                            runCatching {
+                                updateChapter.await(
+                                    ChapterUpdate(
+                                        id = chapterId,
+                                        read = isRead,
+                                        lastPageRead = percent,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -1213,6 +1523,7 @@ class NovelReaderActivity : ComponentActivity() {
                         if (isTtsPlaying && activeTtsSnippet.length >= 12) activeTtsSnippet.take(28) else ""
                     }
 
+                    SelectionContainer {
                     LazyColumn(
                         state = lazyListState,
                         modifier = Modifier
@@ -1224,7 +1535,7 @@ class NovelReaderActivity : ComponentActivity() {
                                 menuVisible = !menuVisible
                             },
                         contentPadding = PaddingValues(
-                            top = 48.dp,
+                            top = 112.dp,
                             bottom = 96.dp,
                         ),
                     ) {
@@ -1355,6 +1666,7 @@ class NovelReaderActivity : ComponentActivity() {
                             }
                         }
                     }
+                    }
                 }
 
                 // Manhwa-style Top App Bar (Slides in/out on tap)
@@ -1365,7 +1677,8 @@ class NovelReaderActivity : ComponentActivity() {
                     modifier = Modifier.align(Alignment.TopCenter),
                 ) {
                     TopAppBar(
-                        modifier = Modifier.statusBarsPadding(),
+                        modifier = Modifier.background(uiBgColor).statusBarsPadding(),
+                        windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
                         title = {
                             Column {
                                 Text(
@@ -1396,6 +1709,16 @@ class NovelReaderActivity : ComponentActivity() {
                             }
                         },
                         actions = {
+                            if (allChapters.size > 1) {
+                                IconButton(onClick = { showTocSheet = true }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.List,
+                                        contentDescription = stringResource(MR.strings.chapters),
+                                        tint = uiIconTint,
+                                    )
+                                }
+                            }
+
                             // Font / Theme Settings Button
                             IconButton(onClick = { showSettingsDialog = true }) {
                                 Icon(
@@ -1428,46 +1751,64 @@ class NovelReaderActivity : ComponentActivity() {
                                     }
                                     isTranslated = !isTranslated
                                     if (isTranslated) {
+                                        val resolvedTarget = NovelTranslator.resolveTargetLanguageCode(
+                                            defaultLang = "pt",
+                                            targetContext = this@NovelReaderActivity,
+                                        )
                                         loadedChapters.forEach { item ->
                                             if (item.translatedBlocks.isEmpty() && item.originalText != null && !item.isTranslating) {
                                                 val itemManga = mangaById[item.chapter.mangaId] ?: manga
                                                 val seriesTitle = itemManga?.title.orEmpty()
                                                 val novelSource = itemManga?.let { sourceManager.get(it.source) as? NovelSourceWrapper }
                                                 val orig = item.originalText!!
-                                                scope.launch(Dispatchers.IO) {
-                                                    val cached = NovelTranslator.getCached(
+                                                if (!NovelTranslator.shouldSkipTranslationForSameLanguage(
                                                         chapterId = item.chapter.id,
-                                                        seriesTitle = seriesTitle,
-                                                        originalText = orig,
+                                                        rawText = orig,
+                                                        sourceLangHint = novelSource?.lang,
+                                                        targetContext = this@NovelReaderActivity,
+                                                        targetLangOverride = resolvedTarget,
                                                     )
-                                                    if (cached != null) {
-                                                        val cleanTranslated = formatNovelText(cached, novelSource?.baseUrl)
-                                                        val transBlocks = splitNovelBlocks(cleanTranslated)
-                                                        withContext(Dispatchers.Main) {
-                                                            item.translatedText = cleanTranslated
-                                                            item.translatedBlocks = transBlocks
-                                                        }
-                                                    } else {
-                                                        withContext(Dispatchers.Main) {
-                                                            item.isTranslating = true
-                                                        }
-                                                        try {
-                                                            val translated = NovelTranslator.translate(
-                                                                chapterId = item.chapter.id,
-                                                                text = orig,
-                                                                seriesTitle = seriesTitle,
-                                                            )
-                                                            val cleanTranslated = formatNovelText(translated, novelSource?.baseUrl)
+                                                ) {
+                                                    scope.launch(Dispatchers.IO) {
+                                                        val cached = NovelTranslator.getCached(
+                                                            chapterId = item.chapter.id,
+                                                            targetLang = resolvedTarget,
+                                                            seriesTitle = seriesTitle,
+                                                            originalText = orig,
+                                                        )
+                                                        if (cached != null) {
+                                                            val cleanTranslated = formatNovelText(cached, novelSource?.baseUrl)
                                                             val transBlocks = splitNovelBlocks(cleanTranslated)
                                                             withContext(Dispatchers.Main) {
                                                                 item.translatedText = cleanTranslated
                                                                 item.translatedBlocks = transBlocks
-                                                                item.isTranslating = false
                                                             }
-                                                        } catch (e: Exception) {
+                                                        } else {
                                                             withContext(Dispatchers.Main) {
-                                                                item.isTranslating = false
-                                                                toast(e.message ?: "Erro ao traduzir capítulo")
+                                                                item.isTranslating = true
+                                                            }
+                                                            try {
+                                                                val translated = NovelTranslator.translate(
+                                                                    chapterId = item.chapter.id,
+                                                                    text = orig,
+                                                                    sourceLang = NovelTranslator.resolveSourceLanguageCode(),
+                                                                    targetLang = resolvedTarget,
+                                                                    seriesTitle = seriesTitle,
+                                                                    sourceLangHint = novelSource?.lang,
+                                                                    targetContext = this@NovelReaderActivity,
+                                                                )
+                                                                val cleanTranslated = formatNovelText(translated, novelSource?.baseUrl)
+                                                                val transBlocks = splitNovelBlocks(cleanTranslated)
+                                                                withContext(Dispatchers.Main) {
+                                                                    item.translatedText = cleanTranslated
+                                                                    item.translatedBlocks = transBlocks
+                                                                    item.isTranslating = false
+                                                                }
+                                                            } catch (e: Exception) {
+                                                                withContext(Dispatchers.Main) {
+                                                                    item.isTranslating = false
+                                                                    toast(e.message ?: "Erro ao traduzir capítulo")
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -1482,8 +1823,13 @@ class NovelReaderActivity : ComponentActivity() {
                                         tint = if (isTranslated) MaterialTheme.colorScheme.primary else uiSubtextColor,
                                     )
                                 }
+                                val targetBadge = remember(isTranslated) {
+                                    NovelTranslator.resolveTargetLanguageCode("pt", this@NovelReaderActivity)
+                                        .substringBefore('-')
+                                        .uppercase()
+                                }
                                 Text(
-                                    text = if (isTranslated) "PT" else "ORIG",
+                                    text = if (isTranslated) targetBadge else "ORIG",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isTranslated) MaterialTheme.colorScheme.primary else uiSubtextColor,
@@ -1924,7 +2270,7 @@ class NovelReaderActivity : ComponentActivity() {
                                             fallbackChaptersContent = fallbackMap,
                                         )
                                         result.onSuccess { epubFile ->
-                                            toast("EPUB salvo na pasta novels do Nox!")
+                                            toast("EPUB salvo na pasta novels do Project Nox!")
                                             eu.kanade.tachiyomi.extension.novel.epub.NovelEpubExporter.shareEpub(this@NovelReaderActivity, epubFile)
                                         }.onFailure { err ->
                                             toast(err.message ?: "Erro ao exportar EPUB")
@@ -2151,6 +2497,88 @@ class NovelReaderActivity : ComponentActivity() {
                     }
                 }
             }
+
+            if (showTocSheet) {
+                val tocSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { showTocSheet = false },
+                    sheetState = tocSheetState,
+                    containerColor = uiBgColor,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 24.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(MR.strings.chapters),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = uiTextColor,
+                            )
+                            IconButton(onClick = { showTocSheet = false }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = stringResource(MR.strings.action_cancel),
+                                    tint = uiIconTint,
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(360.dp),
+                        ) {
+                            items(
+                                items = allChapters,
+                                key = { it.id },
+                                contentType = { "toc_chapter" },
+                            ) { chapter ->
+                                val isCurrent = currentVisibleChapter?.id == chapter.id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                            else Color.Transparent,
+                                        )
+                                        .clickable {
+                                            showTocSheet = false
+                                            navigateToChapter(chapter)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = chapter.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else uiTextColor,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
+
+private data class NovelScrollSnapshot(
+    val firstVisible: Int,
+    val scrollOffset: Int,
+    val lastVisible: Int,
+    val reachedEnd: Boolean,
+    val entryCount: Int,
+)

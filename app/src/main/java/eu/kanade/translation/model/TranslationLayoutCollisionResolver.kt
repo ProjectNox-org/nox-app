@@ -4,6 +4,12 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+data class ResolvedBlockLayout(
+    val region: TranslationRegion,
+    val contourLeftFractions: List<Float>,
+    val contourRightFractions: List<Float>,
+)
+
 object TranslationLayoutCollisionResolver {
 
     fun resolveInPlace(
@@ -12,17 +18,71 @@ object TranslationLayoutCollisionResolver {
         pageHeight: Float,
     ) {
         if (blocks.size <= 1 || pageWidth <= 0f || pageHeight <= 0f) return
-        val resolved = computeNonOverlappingLayouts(blocks, pageWidth, pageHeight)
+        val resolved = resolveLayoutsAndContours(blocks, pageWidth, pageHeight)
         blocks.forEachIndexed { index, block ->
             if (block.translation.isNotBlank() && !isCustomSized(block)) {
                 val target = resolved[index]
                 val current = block.resolvedLayoutRegion(pageWidth, pageHeight)
-                if (target != current) {
-                    block.layoutRegion = target
+                if (target.region != current) {
+                    block.layoutRegion = target.region
+                    block.contourLeftFractions = target.contourLeftFractions
+                    block.contourRightFractions = target.contourRightFractions
                     block.geometryVersion = max(block.geometryVersion, CURRENT_TRANSLATION_GEOMETRY_VERSION)
                 }
             }
         }
+    }
+
+    fun resolveLayoutsAndContours(
+        blocks: List<TranslationBlock>,
+        pageWidth: Float,
+        pageHeight: Float,
+    ): List<ResolvedBlockLayout> {
+        val originals = blocks.map { it.resolvedLayoutRegion(pageWidth, pageHeight) }
+        val resolvedRegions = computeNonOverlappingLayouts(blocks, pageWidth, pageHeight)
+        return blocks.mapIndexed { index, block ->
+            val orig = originals[index]
+            val target = resolvedRegions[index]
+            val (leftF, rightF) = remapContourForTrimmedRegion(
+                leftFracs = block.contourLeftFractions,
+                rightFracs = block.contourRightFractions,
+                original = orig,
+                trimmed = target,
+            )
+            ResolvedBlockLayout(target, leftF, rightF)
+        }
+    }
+
+    fun remapContourForTrimmedRegion(
+        leftFracs: List<Float>,
+        rightFracs: List<Float>,
+        original: TranslationRegion,
+        trimmed: TranslationRegion,
+    ): Pair<List<Float>, List<Float>> {
+        val n = leftFracs.size
+        if (n < 3 || n != rightFracs.size || original == trimmed || original.width <= 1f || original.height <= 1f || trimmed.width <= 1f || trimmed.height <= 1f) {
+            return leftFracs to rightFracs
+        }
+        val outLeft = MutableList(n) { 0.05f }
+        val outRight = MutableList(n) { 0.95f }
+        for (i in 0 until n) {
+            val yTrimFrac = (i + 0.5f) / n
+            val pageY = trimmed.y + yTrimFrac * trimmed.height
+            val yOrigFrac = ((pageY - original.y) / original.height).coerceIn(0f, 1f)
+            val scaled = yOrigFrac * (n - 1)
+            val idx0 = scaled.toInt().coerceIn(0, n - 1)
+            val idx1 = (idx0 + 1).coerceIn(0, n - 1)
+            val t = scaled - idx0
+            val origLeftF = leftFracs[idx0] + (leftFracs[idx1] - leftFracs[idx0]) * t
+            val origRightF = rightFracs[idx0] + (rightFracs[idx1] - rightFracs[idx0]) * t
+            val pageLeft = original.x + origLeftF * original.width
+            val pageRight = original.x + origRightF * original.width
+            val newLeft = ((pageLeft - trimmed.x) / trimmed.width).coerceIn(0.02f, 0.84f)
+            val newRight = ((pageRight - trimmed.x) / trimmed.width).coerceIn((newLeft + 0.14f).coerceAtMost(0.98f), 0.98f)
+            outLeft[i] = newLeft
+            outRight[i] = newRight
+        }
+        return outLeft to outRight
     }
 
     fun computeNonOverlappingLayouts(

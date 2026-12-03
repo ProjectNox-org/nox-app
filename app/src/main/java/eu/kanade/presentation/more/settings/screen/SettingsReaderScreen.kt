@@ -388,9 +388,11 @@ object SettingsReaderScreen : SearchableSettings {
         val readWithVolumeKeysPref = readerPreferences.readWithVolumeKeys
         val readWithVolumeKeys by readWithVolumeKeysPref.collectAsState()
 
+        val seekbarPosition by readerPreferences.seekbarPosition.collectAsState()
         val verticalNavigator by readerPreferences.verticalNavigator.collectAsState()
         val verticalNavigatorHeightPref = readerPreferences.verticalNavigatorHeight
         val verticalNavigatorHeight by verticalNavigatorHeightPref.collectAsState()
+        val isVerticalSeekbar = seekbarPosition == ReaderPreferences.SeekbarPosition.VERTICAL_RIGHT
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_reader_navigation),
@@ -404,16 +406,33 @@ object SettingsReaderScreen : SearchableSettings {
                     title = stringResource(MR.strings.pref_read_with_volume_keys_inverted),
                     enabled = readWithVolumeKeys,
                 ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = readerPreferences.seekbarPosition,
+                    entries = ReaderPreferences.SeekbarPosition.entries
+                        .associateWith { stringResource(it.stringRes) },
+                    title = stringResource(MR.strings.pref_seekbar_position),
+                    onValueChanged = { selected ->
+                        if (selected == ReaderPreferences.SeekbarPosition.VERTICAL_RIGHT &&
+                            readerPreferences.verticalNavigator.get().isEmpty()
+                        ) {
+                            readerPreferences.verticalNavigator.set(
+                                ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.toSet(),
+                            )
+                        }
+                        true
+                    },
+                ),
                 Preference.PreferenceItem.MultiSelectListPreference(
                     preference = readerPreferences.verticalNavigator,
                     entries = ReadingMode.entries.filter { it != ReadingMode.DEFAULT }
                         .associate { it to stringResource(it.stringRes) },
                     title = stringResource(MR.strings.pref_vertical_navigator),
+                    enabled = isVerticalSeekbar,
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.verticalNavigatorOnLeft,
                     title = stringResource(MR.strings.pref_webtoon_vertical_navigator_on_left),
-                    enabled = verticalNavigator.isNotEmpty(),
+                    enabled = isVerticalSeekbar && verticalNavigator.isNotEmpty(),
                 ),
                 Preference.PreferenceItem.SliderPreference(
                     value = verticalNavigatorHeight,
@@ -421,7 +440,7 @@ object SettingsReaderScreen : SearchableSettings {
                     steps = 6,
                     title = stringResource(MR.strings.pref_vertical_navigator_height),
                     onValueChanged = { verticalNavigatorHeightPref.set(it) },
-                    enabled = verticalNavigator.isNotEmpty(),
+                    enabled = isVerticalSeekbar && verticalNavigator.isNotEmpty(),
                 ),
             ),
         )

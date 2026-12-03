@@ -11,3 +11,10 @@ import uy.kohesive.injekt.api.get
 fun ifSourcesLoaded(): Boolean {
     return remember { Injekt.get<SourceManager>().isInitialized }.collectAsState().value
 }
+
+@Composable
+fun ifSourceReady(sourceId: Long): Boolean {
+    val sourceManager = remember { Injekt.get<SourceManager>() }
+    if (sourceManager.get(sourceId) != null) return true
+    return remember { sourceManager.isInitialized }.collectAsState().value
+}

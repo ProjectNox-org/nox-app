@@ -9,16 +9,19 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GetApp
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Translate
@@ -53,6 +56,8 @@ import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.i18n.at.ATMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import cafe.adriel.voyager.core.screen.Screen as VoyagerScreen
 
 object SettingsMainScreen : Screen() {
@@ -84,6 +89,17 @@ object SettingsMainScreen : Screen() {
         val backPress = LocalBackPress.currentOrThrow
         val containerColor = if (twoPane) getPalerSurface() else MaterialTheme.colorScheme.surface
         val topBarState = rememberTopAppBarState()
+
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            runCatching {
+                val isIncognito = Injekt.get<eu.kanade.domain.base.BasePreferences>().incognitoMode.get()
+                Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>()
+                    .updateAppNavigationPresence(
+                        eu.kanade.tachiyomi.data.discord.DiscordAppScreen.SETTINGS,
+                        isIncognito = isIncognito,
+                    )
+            }
+        }
 
         Scaffold(
             topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(topBarState),
@@ -184,6 +200,18 @@ object SettingsMainScreen : Screen() {
             screen = SettingsAppearanceScreen,
         ),
         Item(
+            titleRes = MR.strings.pref_category_performance,
+            subtitleRes = MR.strings.pref_performance_summary,
+            icon = Icons.Outlined.Speed,
+            screen = SettingsPerformanceScreen,
+        ),
+        Item(
+            titleRes = MR.strings.label_showcase,
+            subtitleRes = MR.strings.showcase_summary,
+            icon = Icons.Outlined.AccountCircle,
+            screen = eu.kanade.tachiyomi.ui.profile.NoxShowcaseScreen(),
+        ),
+        Item(
             titleRes = MR.strings.pref_category_library,
             subtitleRes = MR.strings.pref_library_summary,
             icon = Icons.Outlined.CollectionsBookmark,
@@ -208,10 +236,10 @@ object SettingsMainScreen : Screen() {
             screen = SettingsDownloadScreen,
         ),
         Item(
-            titleRes = MR.strings.pref_telegram_cloud,
-            subtitleRes = MR.strings.pref_telegram_cloud, // Can reuse the same string for subtitle for now
+            titleRes = MR.strings.pref_telegram,
+            subtitleRes = MR.strings.pref_telegram_summary,
             icon = Icons.Outlined.CloudUpload,
-            screen = SettingsTelegramCloudScreen,
+            screen = SettingsTelegramScreen,
         ),
         Item(
             titleRes = ATMR.strings.pref_category_translations,
@@ -224,6 +252,12 @@ object SettingsMainScreen : Screen() {
             subtitleRes = MR.strings.pref_tracking_summary,
             icon = Icons.Outlined.Sync,
             screen = SettingsTrackingScreen,
+        ),
+        Item(
+            titleRes = MR.strings.pref_category_discord,
+            subtitleRes = MR.strings.pref_discord_summary,
+            icon = Icons.Outlined.Forum,
+            screen = SettingsDiscordScreen,
         ),
         Item(
             titleRes = MR.strings.browse,

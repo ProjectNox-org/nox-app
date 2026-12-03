@@ -80,4 +80,30 @@ internal object TranslationNetworkHelper {
             .addInterceptor(retryInterceptor)
             .build()
     }
+
+    /**
+     * Dedicated HTTP client for Google Translate without manga-scraping cookies, Cloudflare WebView
+     * challenge interceptors, or automatic redirect following (so HTTP 302 -> /sorry/ is caught
+     * immediately without hammering the challenge endpoint).
+     */
+    val googleClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", GOOGLE_TRANSLATE_USER_AGENT)
+                    .header("Accept", "application/json")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+    }
+
+    internal const val GOOGLE_TRANSLATE_USER_AGENT =
+        "AndroidTranslate/5.3.0.RC02.130475354-53000263 5.1 phone"
 }

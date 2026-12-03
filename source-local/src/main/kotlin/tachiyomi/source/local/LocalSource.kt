@@ -17,8 +17,10 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import logcat.LogPriority
+import mihon.core.archive.EpubBookParser
 import mihon.core.archive.archiveReader
 import mihon.core.archive.epubReader
+import tachiyomi.source.local.io.PdfCoverHelper
 import nl.adaptivity.xmlutil.core.AndroidXmlReader
 import nl.adaptivity.xmlutil.serialization.XML
 import tachiyomi.core.common.i18n.stringResource
@@ -78,15 +80,22 @@ class LocalSource(
     override suspend fun getLatestUpdates(page: Int) = getSearchManga(page, "", LatestFilters)
 
     override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage = withIOContext {
+        val t0 = System.nanoTime()
         val lastModifiedLimit = if (filters === LatestFilters) {
             System.currentTimeMillis() - LATEST_THRESHOLD
         } else {
             0L
         }
 
-        var mangaDirs = fileSystem.getFilesInBaseDirectory()
-            // Filter out files that are hidden and is not a folder
-            .filter { it.isDirectory && !it.name.orEmpty().startsWith('.') }
+        val baseFiles = fileSystem.getFilesInBaseDirectory()
+        val tListMs = (System.nanoTime() - t0) / 1_000_000L
+
+        var mangaDirs = baseFiles
+            // Filter out hidden files and unsupported standalone root files
+            .filter {
+                !it.name.orEmpty().startsWith('.') &&
+                    (it.isDirectory || Archive.isSupported(it) || it.extension.equals("pdf", true) || it.extension.equals("epub", true))
+            }
             .distinctBy { it.name }
             .filter {
                 if (lastModifiedLimit == 0L && query.isBlank()) {
@@ -120,15 +129,28 @@ class LocalSource(
             }
         }
 
-        val mangas = mangaDirs
+        val pageSize = 30
+        val fromIndex = (page - 1).coerceAtLeast(0) * pageSize
+        if (fromIndex >= mangaDirs.size) {
+            return@withIOContext MangasPage(emptyList(), false)
+        }
+        val toIndex = minOf(fromIndex + pageSize, mangaDirs.size)
+        val pageEntries = mangaDirs.subList(fromIndex, toIndex)
+        val coversIndex = coverManager.buildCoversIndex(baseFiles)
+
+        val mangas = pageEntries
             .map { mangaDir ->
                 async {
                     SManga.create().apply {
-                        title = mangaDir.name.orEmpty()
+                        title = if (mangaDir.isDirectory) {
+                            mangaDir.name.orEmpty()
+                        } else {
+                            mangaDir.nameWithoutExtension.orEmpty().ifBlank { mangaDir.name.orEmpty() }
+                        }
                         url = mangaDir.name.orEmpty()
 
-                        // Try to find the cover
-                        coverManager.find(mangaDir.name.orEmpty())?.let {
+                        // Try to find the cover without scanning baseDirectory per item
+                        coverManager.findInEntry(mangaDir, coversIndex)?.let {
                             thumbnail_url = it.uri.toString()
                         }
                     }
@@ -136,7 +158,11 @@ class LocalSource(
             }
             .awaitAll()
 
-        MangasPage(mangas, false)
+        val totalMs = (System.nanoTime() - t0) / 1_000_000L
+        logcat(LogPriority.INFO) {
+            "[NoxPerf][LocalSource] page=$page slice=${mangas.size}/${mangaDirs.size} list=${tListMs}ms total=${totalMs}ms"
+        }
+        MangasPage(mangas, toIndex < mangaDirs.size)
     }
 
     override suspend fun getMangaUpdate(
@@ -158,7 +184,32 @@ class LocalSource(
 
         // Augment manga details based on metadata files
         try {
-            val mangaDir = fileSystem.getMangaDirectory(manga.url) ?: error("${manga.url} is not a valid directory")
+            val baseEntry = fileSystem.getBaseDirectory()?.findFile(manga.url)
+                ?: error("${manga.url} is not a valid local entry")
+
+            if (!baseEntry.isDirectory) {
+                when {
+                    baseEntry.extension.equals("epub", true) -> {
+                        baseEntry.epubReader(context).use { epub ->
+                            val book = runCatching { EpubBookParser.parse(epub, manga.title) }.getOrNull()
+                            if (book != null) {
+                                book.metadata.title?.takeIf { it.isNotBlank() }?.let { manga.title = it }
+                                book.metadata.author?.let { manga.author = it }
+                                book.metadata.description?.let { manga.description = it }
+                            }
+                        }
+                    }
+                    baseEntry.extension.equals("pdf", true) -> {
+                        val pageCount = PdfCoverHelper.getPageCount(context, baseEntry.uri)
+                        if (pageCount != null && manga.description.isNullOrBlank()) {
+                            manga.description = "$pageCount págs. (PDF)"
+                        }
+                    }
+                }
+                return@withIOContext manga
+            }
+
+            val mangaDir = baseEntry
             val mangaDirFiles = mangaDir.listFiles().orEmpty()
 
             val comicInfoFile = mangaDirFiles
@@ -266,37 +317,114 @@ class LocalSource(
 
     // Chapters
     private suspend fun getChapterList(manga: SManga): List<SChapter> = withIOContext {
-        val chapters = fileSystem.getFilesInMangaDirectory(manga.url)
-            // Only keep supported formats
-            .filterNot { it.name.orEmpty().startsWith('.') }
-            .filter { it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true) }
-            .map { chapterFile ->
-                SChapter.create().apply {
-                    url = "${manga.url}/${chapterFile.name}"
-                    name = if (chapterFile.isDirectory) {
-                        chapterFile.name
-                    } else {
-                        chapterFile.nameWithoutExtension
-                    }.orEmpty()
-                    date_upload = chapterFile.lastModified()
-                    chapter_number = ChapterRecognition
-                        .parseChapterNumber(manga.title, this.name, this.chapter_number.toDouble())
-                        .toFloat()
+        val rootEntry = fileSystem.getBaseDirectory()?.findFile(manga.url)
+        val rawEntries: List<Pair<String, UniFile>> = when {
+            rootEntry == null -> emptyList()
+            rootEntry.isDirectory -> fileSystem.getChapterEntriesInMangaDirectory(manga.url)
+            else -> listOf((rootEntry.name.orEmpty()) to rootEntry)
+        }
 
-                    val format = Format.valueOf(chapterFile)
-                    if (format is Format.Epub) {
-                        format.file.epubReader(context).use { epub ->
-                            epub.fillMetadata(manga, this)
-                        }
-                    } else {
-                        getComicInfoForChapter(chapterFile) { stream ->
-                            setChapterDetailsFromComicInfoFile(stream, this)
+        val supportedFiles = rawEntries
+            // Only keep supported formats
+            .filterNot { (_, file) -> file.name.orEmpty().startsWith('.') }
+            .filter { (_, file) ->
+                file.isDirectory ||
+                    Archive.isSupported(file) ||
+                    file.extension.equals("epub", true) ||
+                    file.extension.equals("pdf", true)
+            }
+
+        var isReflowableEpubSeries = false
+        val chapters = supportedFiles.flatMap { (relPath, chapterFile) ->
+            val baseChapterUrl = if (rootEntry?.isDirectory == true) {
+                "${manga.url}/$relPath"
+            } else {
+                chapterFile.name.orEmpty()
+            }
+            val baseName = if (chapterFile.isDirectory) {
+                chapterFile.name
+            } else {
+                chapterFile.nameWithoutExtension
+            }.orEmpty()
+
+            val format = Format.valueOf(chapterFile)
+            if (format is Format.Epub) {
+                val epubBook = runCatching {
+                    format.file.epubReader(context).use { epub ->
+                        EpubBookParser.parse(epub, baseName)
+                    }
+                }.getOrNull()
+
+                if (epubBook != null && epubBook.hasReflowableText && epubBook.chapters.isNotEmpty()) {
+                    isReflowableEpubSeries = true
+                    epubBook.metadata.author?.let { if (manga.author.isNullOrBlank()) manga.author = it }
+                    epubBook.metadata.description?.let { if (manga.description.isNullOrBlank()) manga.description = it }
+                    epubBook.chapters.map { epubChapter ->
+                        SChapter.create().apply {
+                            url = "$baseChapterUrl$EPUB_CHAPTER_ANCHOR${epubChapter.spineIndex}"
+                            name = if (supportedFiles.size > 1) {
+                                "$baseName — ${epubChapter.title}"
+                            } else {
+                                epubChapter.title
+                            }
+                            date_upload = chapterFile.lastModified()
+                            chapter_number = (epubChapter.spineIndex + 1).toFloat()
+                            scanlator = epubBook.metadata.author
                         }
                     }
+                } else {
+                    listOf(
+                        SChapter.create().apply {
+                            url = baseChapterUrl
+                            name = baseName
+                            date_upload = chapterFile.lastModified()
+                            chapter_number = ChapterRecognition
+                                .parseChapterNumber(manga.title, this.name, this.chapter_number.toDouble())
+                                .toFloat()
+                            runCatching {
+                                format.file.epubReader(context).use { epub ->
+                                    epub.fillMetadata(manga, this)
+                                }
+                            }
+                        },
+                    )
                 }
+            } else {
+                listOf(
+                    SChapter.create().apply {
+                        url = baseChapterUrl
+                        name = when {
+                            format is Format.Pdf && supportedFiles.size == 1 && baseName.startsWith(manga.title, ignoreCase = true) -> "Documento PDF"
+                            baseName.equals(manga.title, ignoreCase = true) -> "Capítulo 1"
+                            else -> baseName
+                        }
+                        date_upload = chapterFile.lastModified()
+                        chapter_number = if (format is Format.Pdf && supportedFiles.size == 1) {
+                            1f
+                        } else {
+                            ChapterRecognition
+                                .parseChapterNumber(manga.title, this.name, this.chapter_number.toDouble())
+                                .toFloat()
+                        }
+
+                        if (format !is Format.Pdf) {
+                            getComicInfoForChapter(chapterFile) { stream ->
+                                setChapterDetailsFromComicInfoFile(stream, this)
+                            }
+                        }
+                    },
+                )
             }
-            .sortedWith { c1, c2 ->
-                c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
+        }
+            .let { list ->
+                if (isReflowableEpubSeries && list.all { it.url.contains(EPUB_CHAPTER_ANCHOR) }) {
+                    // Emit newest/highest chapter first to match LocalSource & MangaViewModel chapter gap expectations
+                    list.reversed()
+                } else {
+                    list.sortedWith { c1, c2 ->
+                        c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
+                    }
+                }
             }
 
         // Copy the cover from the first chapter found if not available
@@ -317,11 +445,9 @@ class LocalSource(
 
     fun getFormat(chapter: SChapter): Format {
         try {
-            val (mangaDirName, chapterName) = chapter.url.split('/', limit = 2)
-            return fileSystem.getBaseDirectory()
-                ?.findFile(mangaDirName)
-                ?.findFile(chapterName)
-                ?.let(Format.Companion::valueOf)
+            val cleanUrl = chapter.url.substringBefore(EPUB_CHAPTER_ANCHOR)
+            val targetFile = fileSystem.resolveRelativeFile(cleanUrl)
+            return targetFile?.let(Format.Companion::valueOf)
                 ?: throw Exception(context.stringResource(MR.strings.chapter_not_found))
         } catch (e: Format.UnknownFormatException) {
             throw Exception(context.stringResource(MR.strings.local_invalid_format))
@@ -359,9 +485,17 @@ class LocalSource(
                 }
                 is Format.Epub -> {
                     format.file.epubReader(context).use { epub ->
-                        val entry = epub.getImagesFromPages().firstOrNull()
+                        val metadataCover = runCatching {
+                            EpubBookParser.parse(epub).metadata.coverEntryPath
+                        }.getOrNull()
+                        val entry = metadataCover ?: epub.getImagesFromPages().firstOrNull()
 
-                        entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
+                        entry?.let { epub.getInputStream(it) }?.let { coverManager.update(manga, it) }
+                    }
+                }
+                is Format.Pdf -> {
+                    PdfCoverHelper.renderCoverStream(context, format.file.uri)?.use { stream ->
+                        coverManager.update(manga, stream)
                     }
                 }
             }
@@ -374,6 +508,7 @@ class LocalSource(
     companion object {
         const val ID = 0L
         const val HELP_URL = "https://mihon.app/docs/guides/local-source/"
+        const val EPUB_CHAPTER_ANCHOR = "#epub_ch="
 
         private val LATEST_THRESHOLD = 7.days.inWholeMilliseconds
     }

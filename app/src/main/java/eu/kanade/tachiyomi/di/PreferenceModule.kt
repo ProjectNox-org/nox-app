@@ -82,6 +82,9 @@ class PreferenceModule(val app: Application) : InjektModule {
             tachiyomi.domain.telegram.TelegramPreferences(get())
         }
         addSingletonFactory {
+            tachiyomi.domain.discord.DiscordPreferences(get())
+        }
+        addSingletonFactory {
             BackupPreferences(get())
         }
         addSingletonFactory {

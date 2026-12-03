@@ -42,10 +42,13 @@ class ExtensionInstallActivity : Activity() {
             // Either install package can't be found (probably bots) or there's a security exception
             // with the download manager. Nothing we can workaround.
             toast(error.message)
+            finish()
         }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
         if (ignoreResult && System.nanoTime() < ignoreUntil) {
             hasIgnoredResult = true
             return
@@ -66,11 +69,14 @@ class ExtensionInstallActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        intent.data?.let { contentResolver.delete(it, null, null) }
+        runCatching {
+            intent?.data?.let { contentResolver.delete(it, null, null) }
+        }
     }
 
     private fun checkInstallationResult(resultCode: Int) {
-        val downloadId = intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)
+        val downloadId = intent?.extras?.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+        if (downloadId < 0L) return
         val extensionManager = Injekt.get<ExtensionManager>()
         val newStep = when (resultCode) {
             RESULT_OK -> InstallStep.Installed

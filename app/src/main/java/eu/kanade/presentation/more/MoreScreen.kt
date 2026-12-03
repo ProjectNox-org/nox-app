@@ -1,36 +1,27 @@
 package eu.kanade.presentation.more
 
-import android.net.Uri
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.GetApp
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,20 +29,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
+import eu.kanade.domain.ui.model.AppLayoutStyle
+import eu.kanade.presentation.layout.LocalAppLayoutStyle
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.presentation.theme.background.LocalNoxBackgroundActive
+import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.more.DownloadQueueState
 import tachiyomi.i18n.MR
@@ -59,7 +49,7 @@ import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
-import java.io.File
+import tachiyomi.presentation.core.util.plus
 
 @Composable
 fun MoreScreen(
@@ -72,96 +62,290 @@ fun MoreScreen(
     animeDownloadQueueStateProvider: () -> DownloadQueueState,
     onClickAnimeDownloadQueue: () -> Unit,
     onClickCategories: () -> Unit,
+    onClickShowcase: () -> Unit = {},
     onClickStats: () -> Unit,
     onClickDataAndStorage: () -> Unit,
     onClickSettings: () -> Unit,
     onClickAbout: () -> Unit,
 ) {
-    Scaffold { contentPadding ->
-        ScrollbarLazyColumn(contentPadding = contentPadding) {
-            item {
-                SwitchPreferenceWidget(
-                    title = stringResource(MR.strings.label_downloaded_only),
-                    subtitle = stringResource(MR.strings.downloaded_only_summary),
-                    icon = Icons.Outlined.CloudOff,
-                    checked = downloadedOnly,
-                    onCheckedChanged = onDownloadedOnlyChange,
-                )
+    val layoutStyle = LocalAppLayoutStyle.current
+    val bgActive = LocalNoxBackgroundActive.current
+    val downloadQueueState = downloadQueueStateProvider()
+    val downloadQueueSubtitle = when (downloadQueueState) {
+        DownloadQueueState.Stopped -> null
+        is DownloadQueueState.Paused -> {
+            val pending = downloadQueueState.pending
+            if (pending == 0) {
+                stringResource(MR.strings.paused)
+            } else {
+                "${stringResource(MR.strings.paused)} • ${
+                    pluralStringResource(
+                        MR.plurals.download_queue_summary,
+                        count = pending,
+                        pending,
+                    )
+                }"
             }
-            item {
-                SwitchPreferenceWidget(
-                    title = stringResource(MR.strings.pref_incognito_mode),
-                    subtitle = stringResource(MR.strings.pref_incognito_mode_summary),
-                    icon = ImageVector.vectorResource(R.drawable.ic_glasses_24dp),
-                    checked = incognitoMode,
-                    onCheckedChanged = onIncognitoModeChange,
-                )
+        }
+        is DownloadQueueState.Downloading -> {
+            val pending = downloadQueueState.pending
+            pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)
+        }
+    }
+
+    Scaffold(
+        containerColor = if (bgActive) Color.Transparent else MaterialTheme.colorScheme.background,
+    ) { contentPadding ->
+        val extraBottomPadding = PaddingValues(bottom = 88.dp)
+        ScrollbarLazyColumn(
+            contentPadding = contentPadding + extraBottomPadding,
+        ) {
+            if (layoutStyle != AppLayoutStyle.MIHON) {
+                item {
+                    NoxMoreLogoHeader(
+                        compact = layoutStyle == AppLayoutStyle.TADAMI,
+                    )
+                }
             }
 
-            item {
-                val downloadQueueState = downloadQueueStateProvider()
-                TextPreferenceWidget(
-                    title = stringResource(MR.strings.label_download_queue),
-                    subtitle = when (downloadQueueState) {
-                        DownloadQueueState.Stopped -> null
-                        is DownloadQueueState.Paused -> {
-                            val pending = downloadQueueState.pending
-                            if (pending == 0) {
-                                stringResource(MR.strings.paused)
-                            } else {
-                                "${stringResource(MR.strings.paused)} • ${
-                                    pluralStringResource(
-                                        MR.plurals.download_queue_summary,
-                                        count = pending,
-                                        pending,
-                                    )
-                                }"
-                            }
+            when (layoutStyle) {
+                AppLayoutStyle.TADAMI -> {
+                    item {
+                        TadamiMoreGroupCard(title = stringResource(MR.strings.more_quick_modes)) {
+                            SwitchPreferenceWidget(
+                                title = stringResource(MR.strings.label_downloaded_only),
+                                subtitle = stringResource(MR.strings.downloaded_only_summary),
+                                icon = Icons.Outlined.CloudOff,
+                                checked = downloadedOnly,
+                                onCheckedChanged = onDownloadedOnlyChange,
+                            )
+                            SwitchPreferenceWidget(
+                                title = stringResource(MR.strings.pref_incognito_mode),
+                                subtitle = stringResource(MR.strings.pref_incognito_mode_summary),
+                                icon = ImageVector.vectorResource(R.drawable.ic_glasses_24dp),
+                                checked = incognitoMode,
+                                onCheckedChanged = onIncognitoModeChange,
+                            )
                         }
-                        is DownloadQueueState.Downloading -> {
-                            val pending = downloadQueueState.pending
-                            pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)
+                    }
+                    item {
+                        TadamiMoreGroupCard(title = stringResource(MR.strings.more_management)) {
+                            TextPreferenceWidget(
+                                title = stringResource(MR.strings.label_showcase),
+                                subtitle = stringResource(MR.strings.showcase_summary),
+                                icon = Icons.Outlined.AccountCircle,
+                                onPreferenceClick = onClickShowcase,
+                            )
+                            TextPreferenceWidget(
+                                title = stringResource(MR.strings.label_download_queue),
+                                subtitle = downloadQueueSubtitle,
+                                icon = Icons.Outlined.GetApp,
+                                onPreferenceClick = onClickDownloadQueue,
+                            )
+                            TextPreferenceWidget(
+                                title = stringResource(MR.strings.categories),
+                                icon = Icons.AutoMirrored.Outlined.Label,
+                                onPreferenceClick = onClickCategories,
+                            )
+                            TextPreferenceWidget(
+                                title = stringResource(MR.strings.label_stats),
+                                icon = Icons.Outlined.QueryStats,
+                                onPreferenceClick = onClickStats,
+                            )
+                            TextPreferenceWidget(
+                                title = stringResource(MR.strings.label_data_storage),
+                                icon = Icons.Outlined.Storage,
+                                onPreferenceClick = onClickDataAndStorage,
+                            )
                         }
-                    },
-                    icon = Icons.Outlined.GetApp,
-                    onPreferenceClick = onClickDownloadQueue,
-                )
-            }
-            item {
-                TextPreferenceWidget(
-                    title = stringResource(MR.strings.categories),
-                    icon = Icons.AutoMirrored.Outlined.Label,
-                    onPreferenceClick = onClickCategories,
-                )
-            }
-            item {
-                TextPreferenceWidget(
-                    title = stringResource(MR.strings.label_stats),
-                    icon = Icons.Outlined.QueryStats,
-                    onPreferenceClick = onClickStats,
-                )
-            }
-            item {
-                TextPreferenceWidget(
-                    title = stringResource(MR.strings.label_data_storage),
-                    icon = Icons.Outlined.Storage,
-                    onPreferenceClick = onClickDataAndStorage,
-                )
-            }
+                    }
+                    item {
+                        TadamiMoreGroupCard(title = stringResource(MR.strings.more_settings_info)) {
+                            TextPreferenceWidget(
+                                title = stringResource(MR.strings.label_settings),
+                                icon = Icons.Outlined.Settings,
+                                onPreferenceClick = onClickSettings,
+                            )
+                            TextPreferenceWidget(
+                                title = stringResource(MR.strings.pref_category_about),
+                                icon = Icons.Outlined.Info,
+                                onPreferenceClick = onClickAbout,
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    // Nox (Default), Komikku, Mihon, and Yōkai full More screen
+                    item {
+                        SwitchPreferenceWidget(
+                            title = stringResource(MR.strings.label_downloaded_only),
+                            subtitle = stringResource(MR.strings.downloaded_only_summary),
+                            icon = Icons.Outlined.CloudOff,
+                            checked = downloadedOnly,
+                            onCheckedChanged = onDownloadedOnlyChange,
+                        )
+                    }
+                    item {
+                        SwitchPreferenceWidget(
+                            title = stringResource(MR.strings.pref_incognito_mode),
+                            subtitle = stringResource(MR.strings.pref_incognito_mode_summary),
+                            icon = ImageVector.vectorResource(R.drawable.ic_glasses_24dp),
+                            checked = incognitoMode,
+                            onCheckedChanged = onIncognitoModeChange,
+                        )
+                    }
 
-            item {
-                TextPreferenceWidget(
-                    title = stringResource(MR.strings.label_settings),
-                    icon = Icons.Outlined.Settings,
-                    onPreferenceClick = onClickSettings,
-                )
+                    if (layoutStyle != AppLayoutStyle.MIHON) {
+                        item {
+                            MoreGroupDivider(fullWidth = layoutStyle == AppLayoutStyle.KOMIKKU)
+                        }
+                    }
+
+                    item {
+                        TextPreferenceWidget(
+                            title = stringResource(MR.strings.label_showcase),
+                            subtitle = stringResource(MR.strings.showcase_summary),
+                            icon = Icons.Outlined.AccountCircle,
+                            onPreferenceClick = onClickShowcase,
+                        )
+                    }
+                    item {
+                        TextPreferenceWidget(
+                            title = stringResource(MR.strings.label_download_queue),
+                            subtitle = downloadQueueSubtitle,
+                            icon = Icons.Outlined.GetApp,
+                            onPreferenceClick = onClickDownloadQueue,
+                        )
+                    }
+                    item {
+                        TextPreferenceWidget(
+                            title = stringResource(MR.strings.categories),
+                            icon = Icons.AutoMirrored.Outlined.Label,
+                            onPreferenceClick = onClickCategories,
+                        )
+                    }
+                    item {
+                        TextPreferenceWidget(
+                            title = stringResource(MR.strings.label_stats),
+                            icon = Icons.Outlined.QueryStats,
+                            onPreferenceClick = onClickStats,
+                        )
+                    }
+                    item {
+                        TextPreferenceWidget(
+                            title = stringResource(MR.strings.label_data_storage),
+                            icon = Icons.Outlined.Storage,
+                            onPreferenceClick = onClickDataAndStorage,
+                        )
+                    }
+
+                    if (layoutStyle != AppLayoutStyle.MIHON) {
+                        item {
+                            MoreGroupDivider(fullWidth = layoutStyle == AppLayoutStyle.KOMIKKU)
+                        }
+                    }
+
+                    item {
+                        TextPreferenceWidget(
+                            title = stringResource(MR.strings.label_settings),
+                            icon = Icons.Outlined.Settings,
+                            onPreferenceClick = onClickSettings,
+                        )
+                    }
+                    item {
+                        TextPreferenceWidget(
+                            title = stringResource(MR.strings.pref_category_about),
+                            icon = Icons.Outlined.Info,
+                            onPreferenceClick = onClickAbout,
+                        )
+                    }
+                }
             }
-            item {
-                TextPreferenceWidget(
-                    title = stringResource(MR.strings.pref_category_about),
-                    icon = Icons.Outlined.Info,
-                    onPreferenceClick = onClickAbout,
-                )
+        }
+    }
+}
+
+@Composable
+private fun NoxMoreLogoHeader(compact: Boolean = false) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = if (compact) 16.dp else 24.dp, bottom = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(if (compact) 68.dp else 80.dp)
+                .clip(CircleShape)
+                .border(
+                    width = 1.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                    shape = CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_nox_large),
+                contentDescription = stringResource(MR.strings.app_name),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        Text(
+            text = stringResource(MR.strings.app_name),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            text = "v${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(top = 6.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
+    }
+}
+
+@Composable
+private fun MoreGroupDivider(fullWidth: Boolean) {
+    HorizontalDivider(
+        modifier = Modifier.padding(
+            horizontal = if (fullWidth) 0.dp else 16.dp,
+            vertical = 4.dp,
+        ),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    )
+}
+
+@Composable
+private fun TadamiMoreGroupCard(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+        )
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column {
+                content()
             }
         }
     }

@@ -69,6 +69,18 @@ object NovelDownloadManager {
     private fun getMangaDir(mangaId: Long): File = File(baseDir, mangaId.toString()).apply { mkdirs() }
     private fun getChapterFile(mangaId: Long, chapterId: Long): File = File(getMangaDir(mangaId), "$chapterId.txt")
 
+    fun readDownloadedChapterRaw(mangaId: Long, chapterId: Long): String? {
+        val f = getChapterFile(mangaId, chapterId)
+        return if (f.isFile && f.length() > 0L) runCatching { f.readText() }.getOrNull() else null
+    }
+
+    internal fun cleanHtmlToPlainTextPublic(html: String): String = cleanHtmlToPlainText(html)
+
+    internal fun stageTestChapterRawText(mangaId: Long, chapterId: Long, rawHtmlOrText: String) {
+        getChapterFile(mangaId, chapterId).writeText(rawHtmlOrText)
+        _downloadedChapters.update { it + chapterId }
+    }
+
     fun getDownloadCount(mangaId: Long): Int {
         val dir = File(baseDir, mangaId.toString())
         if (!dir.exists() || !dir.isDirectory) return 0
@@ -162,7 +174,7 @@ object NovelDownloadManager {
         return sourceDir.createDirectory(mangaDirName)
     }
 
-    private fun saveToYomotsuFolder(
+    internal fun saveToYomotsuFolder(
         source: NovelSourceWrapper,
         manga: Manga,
         chapter: Chapter,
@@ -221,19 +233,75 @@ object NovelDownloadManager {
 
             val cleanText = cleanHtmlToPlainText(rawContent)
 
-            var translatedText: String? = NovelTranslator.getCached(
+            val sourceLangHint = (source as? NovelSourceWrapper)?.lang
+            val targetLang = NovelTranslator.resolveTargetLanguageCode("pt", app)
+            val skipSameLang = NovelTranslator.shouldSkipTranslationForSameLanguage(
                 chapterId = chapter.id,
-                seriesTitle = manga.title,
-                originalText = cleanText,
+                rawText = cleanText,
+                sourceLangHint = sourceLangHint,
+                targetContext = app,
             )
-            if (translationPreferences.autoTranslateNovels().get() && translatedText.isNullOrBlank() &&
+            var translatedText: String? = if (skipSameLang) {
+                null
+            } else {
+                NovelTranslator.getCached(
+                    chapterId = chapter.id,
+                    targetLang = targetLang,
+                    seriesTitle = manga.title,
+                    originalText = cleanText,
+                )
+            }
+            if (!skipSameLang &&
+                translationPreferences.autoTranslateNovels().get() &&
+                translatedText.isNullOrBlank() &&
                 cleanText.isNotBlank()
             ) {
+                val sourceLang = NovelTranslator.resolveSourceLanguageCode("auto")
+                val engineIdx = runCatching { translationPreferences.novelTranslationEngine().get() }.getOrDefault(1)
+                val engineName = eu.kanade.translation.translator.TextTranslators.entries
+                    .getOrNull(engineIdx)?.name ?: "GOOGLE"
+                val queueItem = eu.kanade.tachiyomi.extension.novel.translation.NovelBatchQueueItem(
+                    chapterId = chapter.id,
+                    mangaId = manga.id,
+                    chapterName = chapter.name,
+                    seriesTitle = manga.title,
+                    targetLang = targetLang,
+                    engineName = engineName,
+                )
+                NovelTranslator.batchQueue.enqueue(queueItem)
+                NovelTranslator.batchQueue.markStatus(
+                    chapter.id,
+                    eu.kanade.tachiyomi.extension.novel.translation.NovelBatchQueueStatus.RUNNING,
+                    progressPercent = 0,
+                )
+                val sourceForTranslation = if (translationPreferences.novelTranslationPreserveHtml().get() &&
+                    eu.kanade.tachiyomi.extension.novel.translation.NovelTranslationFragmentPlanner.containsHtmlMarkup(rawContent)
+                ) {
+                    rawContent
+                } else {
+                    cleanText
+                }
                 translatedText = runCatching {
-                    NovelTranslator.translate(
+                    val out = NovelTranslator.translate(
                         chapterId = chapter.id,
-                        text = cleanText,
+                        text = sourceForTranslation,
+                        sourceLang = sourceLang,
+                        targetLang = targetLang,
                         seriesTitle = manga.title,
+                        sourceLangHint = sourceLangHint,
+                        onProgress = { pct -> NovelTranslator.batchQueue.updateProgress(chapter.id, pct) },
+                    )
+                    NovelTranslator.batchQueue.markStatus(
+                        chapter.id,
+                        eu.kanade.tachiyomi.extension.novel.translation.NovelBatchQueueStatus.COMPLETED,
+                        progressPercent = 100,
+                    )
+                    out
+                }.onFailure { err ->
+                    NovelTranslator.batchQueue.markStatus(
+                        chapter.id,
+                        eu.kanade.tachiyomi.extension.novel.translation.NovelBatchQueueStatus.FAILED,
+                        errorMessage = err.message,
                     )
                 }.getOrNull()
             }

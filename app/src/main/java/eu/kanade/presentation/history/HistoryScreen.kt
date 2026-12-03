@@ -1,11 +1,18 @@
 package eu.kanade.presentation.history
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -15,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import eu.kanade.core.util.insertSeparators
@@ -25,7 +34,9 @@ import eu.kanade.presentation.components.MediaFilterChips
 import eu.kanade.presentation.components.SearchToolbar
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.history.components.HistoryItem
+import eu.kanade.presentation.layout.LocalOpenYokaiOverflow
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import eu.kanade.presentation.theme.background.LocalNoxBackgroundActive
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.ui.history.HistoryViewModel
 import eu.kanade.tachiyomi.util.lang.toLocalDate
@@ -61,16 +72,24 @@ fun HistoryScreen(
         } else {
             val items = list.mapNotNull { if (it is HistoryUiModel.Item) it.item else null }
             val filtered = items.filter { history ->
-                val source = sourceManager.get(history.coverData.sourceId)
-                val mediaType = when {
-                    source is AnimeSource || source?.javaClass?.name?.contains(
-                        "anime",
-                        ignoreCase = true,
-                    ) == true -> "ANIME"
-                    source is eu.kanade.tachiyomi.novelsource.NovelSource ||
-                        source is eu.kanade.tachiyomi.source.INovelSource ||
-                        source?.javaClass?.name?.contains("novel", ignoreCase = true) == true -> "NOVEL"
-                    else -> "MANGA"
+                val fastBucket = sourceManager.getFastSourceBucket(history.coverData.sourceId)
+                val mediaType = when (fastBucket) {
+                    "Anime" -> "ANIME"
+                    "Novel" -> "NOVEL"
+                    "Manga" -> "MANGA"
+                    else -> {
+                        val source = sourceManager.get(history.coverData.sourceId)
+                        when {
+                            source is AnimeSource || source?.javaClass?.name?.contains(
+                                "anime",
+                                ignoreCase = true,
+                            ) == true -> "ANIME"
+                            source is eu.kanade.tachiyomi.novelsource.NovelSource ||
+                                source is eu.kanade.tachiyomi.source.INovelSource ||
+                                source?.javaClass?.name?.contains("novel", ignoreCase = true) == true -> "NOVEL"
+                            else -> "MANGA"
+                        }
+                    }
                 }
                 mediaType == selectedMediaFilter
             }
@@ -87,60 +106,93 @@ fun HistoryScreen(
         }
     }
 
+    val openYokaiOverflow = LocalOpenYokaiOverflow.current
     Scaffold(
+        containerColor = if (LocalNoxBackgroundActive.current) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = { scrollBehavior ->
-            Column {
-                SearchToolbar(
-                    titleContent = { AppBarTitle(stringResource(MR.strings.history)) },
-                    searchQuery = state.searchQuery,
-                    onChangeSearchQuery = onSearchQueryChange,
-                    actions = {
-                        AppBarActions(
-                            listOf(
-                                AppBar.Action(
-                                    title = stringResource(MR.strings.pref_clear_history),
-                                    icon = Icons.Outlined.DeleteSweep,
-                                    onClick = {
-                                        onDialogChange(HistoryViewModel.Dialog.DeleteAll)
-                                    },
-                                ),
+            SearchToolbar(
+                titleContent = { AppBarTitle(stringResource(MR.strings.history)) },
+                backgroundColor = if (LocalNoxBackgroundActive.current) Color.Transparent else null,
+                searchQuery = state.searchQuery,
+                onChangeSearchQuery = onSearchQueryChange,
+                actions = {
+                    val actionList = buildList {
+                        add(
+                            AppBar.Action(
+                                title = stringResource(MR.strings.pref_clear_history),
+                                icon = Icons.Outlined.DeleteSweep,
+                                onClick = {
+                                    onDialogChange(HistoryViewModel.Dialog.DeleteAll)
+                                },
                             ),
                         )
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
-                if (state.searchQuery == null) {
-                    MediaFilterChips(
-                        selectedMedia = selectedMediaFilter,
-                        onSelectMedia = { selectedMediaFilter = it },
-                    )
-                }
-            }
+                        if (openYokaiOverflow != null) {
+                            add(
+                                AppBar.Action(
+                                    title = stringResource(MR.strings.label_more),
+                                    icon = Icons.Outlined.MoreVert,
+                                    onClick = openYokaiOverflow,
+                                ),
+                            )
+                        }
+                    }
+                    AppBarActions(actionList)
+                },
+                scrollBehavior = scrollBehavior,
+            )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = {
+            eu.kanade.presentation.components.NoxSnackbarHost(hostState = snackbarHostState)
+        },
     ) { contentPadding ->
-        filteredList.let {
-            if (it == null) {
-                LoadingScreen(Modifier.padding(contentPadding))
-            } else if (it.isEmpty()) {
-                val msg = if (!state.searchQuery.isNullOrEmpty() || selectedMediaFilter != "ALL") {
-                    MR.strings.no_results_found
-                } else {
-                    MR.strings.information_no_recent_manga
+        val layoutDirection = LocalLayoutDirection.current
+        val listContentPadding = PaddingValues(
+            bottom = contentPadding.calculateBottomPadding(),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    top = contentPadding.calculateTopPadding(),
+                    start = contentPadding.calculateStartPadding(layoutDirection),
+                    end = contentPadding.calculateEndPadding(layoutDirection),
+                ),
+        ) {
+            if (state.searchQuery == null) {
+                MediaFilterChips(
+                    selectedMedia = selectedMediaFilter,
+                    onSelectMedia = { selectedMediaFilter = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                filteredList.let {
+                    if (it == null) {
+                        LoadingScreen()
+                    } else if (it.isEmpty()) {
+                        val msg = if (!state.searchQuery.isNullOrEmpty() || selectedMediaFilter != "ALL") {
+                            MR.strings.no_results_found
+                        } else {
+                            MR.strings.information_no_recent_manga
+                        }
+                        EmptyScreen(
+                            stringRes = msg,
+                        )
+                    } else {
+                        HistoryScreenContent(
+                            history = it,
+                            contentPadding = listContentPadding,
+                            onClickCover = { history -> onClickCover(history.mangaId) },
+                            onClickResume = { history -> onClickResume(history.mangaId, history.chapterId) },
+                            onClickDelete = { item -> onDialogChange(HistoryViewModel.Dialog.Delete(item)) },
+                            onClickFavorite = { history -> onClickFavorite(history.mangaId) },
+                        )
+                    }
                 }
-                EmptyScreen(
-                    stringRes = msg,
-                    modifier = Modifier.padding(contentPadding),
-                )
-            } else {
-                HistoryScreenContent(
-                    history = it,
-                    contentPadding = contentPadding,
-                    onClickCover = { history -> onClickCover(history.mangaId) },
-                    onClickResume = { history -> onClickResume(history.mangaId, history.chapterId) },
-                    onClickDelete = { item -> onDialogChange(HistoryViewModel.Dialog.Delete(item)) },
-                    onClickFavorite = { history -> onClickFavorite(history.mangaId) },
-                )
             }
         }
     }
@@ -160,7 +212,12 @@ private fun HistoryScreenContent(
     ) {
         items(
             items = history,
-            key = { "history-${it.hashCode()}" },
+            key = {
+                when (it) {
+                    is HistoryUiModel.Header -> "header-${it.date}"
+                    is HistoryUiModel.Item -> "item-${it.item.id}"
+                }
+            },
             contentType = {
                 when (it) {
                     is HistoryUiModel.Header -> "header"

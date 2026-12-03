@@ -674,6 +674,12 @@ class ReaderViewModel @JvmOverloads constructor(
         readerChapter.chapter.read = true
         updateTrackChapterRead(readerChapter)
         deleteChapterIfNeeded(readerChapter)
+        runCatching {
+            val domainCh = readerChapter.chapter.toDomainChapter()?.copy(read = true)
+            if (domainCh != null) {
+                Injekt.get<eu.kanade.domain.gamification.NoxGamificationManager>().onChaptersMarkedRead(listOf(domainCh))
+            }
+        }
 
         val currentChapterId = readerChapter.chapter.id
         if (currentChapterId != null && mergedGroup.isMerged) {

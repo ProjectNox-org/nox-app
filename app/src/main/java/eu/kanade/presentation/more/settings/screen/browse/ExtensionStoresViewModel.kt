@@ -3,9 +3,11 @@ package eu.kanade.presentation.more.settings.screen.browse
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.viewModelScope
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.extension.novel.NovelExtensionManager
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import mihon.core.viewmodel.StateViewModel
 import mihon.domain.extension.interactor.AddExtensionStore
 import mihon.domain.extension.interactor.GetExtensionStores
@@ -22,6 +24,7 @@ class ExtensionStoresViewModel(
     private val removeExtensionStore: RemoveExtensionStore = Injekt.get(),
     private val updateExtensionStores: UpdateExtensionStores = Injekt.get(),
     private val extensionManager: ExtensionManager = Injekt.get(),
+    private val novelExtensionManager: NovelExtensionManager = Injekt.get(),
 ) : StateViewModel<ExtensionStoreScreenState>(ExtensionStoreScreenState.Loading) {
 
     private inline fun updateSuccessState(
@@ -49,44 +52,50 @@ class ExtensionStoresViewModel(
         }
     }
 
+    private val repoOpMutex = Mutex()
+
     /**
-     * Creates and adds a new repo to the database.
+     * Creates and adds a new repo to the database on Dispatchers.IO.
      *
      * @param baseUrl The baseUrl of the repo to create.
      */
     fun createRepo(baseUrl: String) {
-        viewModelScope.launch {
-            updateSuccessState {
-                it.copy(
-                    dialog = when (it.dialog) {
-                        is ExtensionStoreDialog.Create -> it.dialog.copy(processing = true)
-                        is ExtensionStoreDialog.Confirm -> it.dialog.copy(processing = true)
-                        else -> it.dialog
-                    },
-                )
-            }
-            addExtensionStore(baseUrl)
-                .onSuccess {
-                    extensionManager.findAvailableExtensions()
-                    dismissDialog()
+        viewModelScope.launchIO {
+            repoOpMutex.withLock {
+                updateSuccessState {
+                    it.copy(
+                        dialog = when (it.dialog) {
+                            is ExtensionStoreDialog.Create -> it.dialog.copy(processing = true)
+                            is ExtensionStoreDialog.Confirm -> it.dialog.copy(processing = true)
+                            else -> it.dialog
+                        },
+                    )
                 }
-                .onFailure { throwable ->
-                    updateSuccessState {
-                        it.copy(
-                            dialog = when (it.dialog) {
-                                is ExtensionStoreDialog.Create -> it.dialog.copy(
-                                    processing = false,
-                                    errorMessage = throwable.message ?: "unknown error",
-                                )
-                                is ExtensionStoreDialog.Confirm -> it.dialog.copy(
-                                    processing = false,
-                                    errorMessage = throwable.message ?: "unknown error",
-                                )
-                                else -> it.dialog
-                            },
-                        )
+                addExtensionStore(baseUrl)
+                    .onSuccess {
+                        extensionManager.reloadUntrustedExtensions()
+                        extensionManager.findAvailableExtensions()
+                        novelExtensionManager.refreshAvailablePlugins()
+                        dismissDialog()
                     }
-                }
+                    .onFailure { throwable ->
+                        updateSuccessState {
+                            it.copy(
+                                dialog = when (it.dialog) {
+                                    is ExtensionStoreDialog.Create -> it.dialog.copy(
+                                        processing = false,
+                                        errorMessage = throwable.message ?: "unknown error",
+                                    )
+                                    is ExtensionStoreDialog.Confirm -> it.dialog.copy(
+                                        processing = false,
+                                        errorMessage = throwable.message ?: "unknown error",
+                                    )
+                                    else -> it.dialog
+                                },
+                            )
+                        }
+                    }
+            }
         }
     }
 
@@ -98,7 +107,12 @@ class ExtensionStoresViewModel(
 
         if (status is ExtensionStoreScreenState.Success) {
             viewModelScope.launchIO {
-                updateExtensionStores()
+                if (repoOpMutex.isLocked) return@launchIO
+                repoOpMutex.withLock {
+                    updateExtensionStores()
+                    extensionManager.reloadUntrustedExtensions()
+                    novelExtensionManager.refreshAvailablePlugins()
+                }
             }
         }
     }
@@ -110,6 +124,7 @@ class ExtensionStoresViewModel(
         viewModelScope.launchIO {
             removeExtensionStore(baseUrl)
             extensionManager.findAvailableExtensions()
+            novelExtensionManager.refreshAvailablePlugins()
         }
     }
 

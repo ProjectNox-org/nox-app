@@ -23,11 +23,12 @@ abstract class BaseOAuthLoginActivity : BaseActivity() {
             LoadingScreen()
         }
 
-        val data = intent.data
+        val data = intent?.data
         if (data == null) {
             returnToSettings()
         } else {
-            handleResult(data)
+            runCatching { handleResult(data) }
+                .onFailure { returnToSettings() }
         }
     }
 

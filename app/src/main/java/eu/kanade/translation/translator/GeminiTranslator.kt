@@ -112,30 +112,55 @@ class GeminiTranslator(
         val preparedTexts = normalizedTexts.map { TranslationGlossary.prepare(it, context) }
         val cached = normalizedTexts.map { TranslationCache.get(context, fromLang, toLang, it) }
 
-        if (cached.all { it != null }) {
-            val remembered = ArrayList<Pair<String, String>>(blocks.size)
-            blocks.forEachIndexed { index, block ->
-                val cachedTranslation = cached[index].orEmpty()
-                if (cachedTranslation.contains("RTMTH", ignoreCase = true) ||
-                    TranslationRecoveryPolicy.isWatermarkOrCredit(block.text) ||
-                    TranslationRecoveryPolicy.isWatermarkOrCredit(cachedTranslation)
-                ) {
-                    block.translation = ""
+        val uncachedPages = linkedMapOf<String, PageTranslation>()
+        val uncachedPrepared = mutableListOf<eu.kanade.translation.memory.PreparedGlossaryText>()
+        val uncachedNormalized = mutableListOf<String>()
+        val uncachedBlocks = mutableListOf<eu.kanade.translation.model.TranslationBlock>()
+        val cachedRemembered = ArrayList<Pair<String, String>>(blocks.size)
+
+        var idxCursor = 0
+        chunkPages.forEach { (pageKey, page) ->
+            val pageUncached = mutableListOf<eu.kanade.translation.model.TranslationBlock>()
+            page.blocks.forEach { b ->
+                val norm = normalizedTexts[idxCursor]
+                val prep = preparedTexts[idxCursor]
+                val cachedStr = cached[idxCursor]
+                idxCursor++
+                if (cachedStr != null) {
+                    if (cachedStr.contains("RTMTH", ignoreCase = true) ||
+                        TranslationRecoveryPolicy.isWatermarkOrCredit(b.text) ||
+                        TranslationRecoveryPolicy.isWatermarkOrCredit(cachedStr)
+                    ) {
+                        b.translation = ""
+                    } else {
+                        b.translation = TranslationGlossary.apply(b.text, cachedStr, context)
+                    }
+                    if (b.translation.isNotBlank()) {
+                        cachedRemembered += b.text to b.translation
+                    }
+                } else if (norm.none(Char::isLetter)) {
+                    b.translation = norm
                 } else {
-                    block.translation = TranslationGlossary.apply(block.text, cachedTranslation, context)
-                }
-                if (block.translation.isNotBlank()) {
-                    remembered += block.text to block.translation
+                    pageUncached += b
+                    uncachedBlocks += b
+                    uncachedNormalized += norm
+                    uncachedPrepared += prep
                 }
             }
-            return remembered
+            if (pageUncached.isNotEmpty()) {
+                uncachedPages[pageKey] = PageTranslation(pageUncached, page.imgWidth, page.imgHeight)
+            }
         }
 
-        val preparedIterator = preparedTexts.iterator()
-        val inputJson = buildComicInputJson(chunkPages) {
+        if (uncachedPages.isEmpty()) {
+            return cachedRemembered
+        }
+
+        val preparedIterator = uncachedPrepared.iterator()
+        val inputJson = buildComicInputJson(uncachedPages) {
             preparedIterator.next().textForTranslation
         }
-        val relevantGlossaryText = normalizedTexts.joinToString("\n") + "\n" + inputJson
+        val relevantGlossaryText = uncachedNormalized.joinToString("\n") + "\n" + inputJson
         val systemInstruction = buildComicTranslationPrompt(fromLang, toLang)
         val requestText = continuityPrefix + buildComicTranslationRequest(
             context = context,
@@ -206,20 +231,21 @@ class GeminiTranslator(
             )
         }
 
-        val remembered = ArrayList<Pair<String, String>>(blocks.size)
-        val pageEntries = chunkPages.entries.toList()
+        val remembered = ArrayList<Pair<String, String>>(cachedRemembered.size + uncachedBlocks.size).apply {
+            addAll(cachedRemembered)
+        }
+        val pageEntries = uncachedPages.entries.toList()
         var globalIndex = 0
         pageEntries.forEachIndexed { pageIdx, (k, v) ->
             val hasSubsequent = pageEntries.drop(pageIdx + 1).any { (nextKey, _) -> resJson.has(nextKey) }
             val aligned = extractAlignedPageTranslations(resJson, k, v.blocks.size, hasSubsequent)
             v.blocks.forEachIndexed { i, b ->
-                val cachedTranslation = cached.getOrNull(globalIndex)
                 val raw = aligned.getOrElse(i) { "" }.trim()
                 val postEdited = if (raw.isNotBlank()) postEditMachineTranslation(b.text, raw, toLang) else ""
-                val finalTranslation = when {
-                    !cachedTranslation.isNullOrBlank() -> TranslationGlossary.apply(b.text, cachedTranslation, context)
-                    postEdited.isNotBlank() -> TranslationGlossary.resolve(preparedTexts[globalIndex], postEdited, context)
-                    else -> ""
+                val finalTranslation = if (postEdited.isNotBlank()) {
+                    TranslationGlossary.resolve(uncachedPrepared[globalIndex], postEdited, context)
+                } else {
+                    ""
                 }
 
                 if (finalTranslation.contains("RTMTH", ignoreCase = true) ||
@@ -231,10 +257,8 @@ class GeminiTranslator(
                     b.translation = finalTranslation
                 }
 
-                if (b.translation.isNotBlank() && cachedTranslation == null) {
-                    TranslationCache.put(context, fromLang, toLang, normalizedTexts[globalIndex], b.translation)
-                }
                 if (b.translation.isNotBlank()) {
+                    TranslationCache.put(context, fromLang, toLang, uncachedNormalized[globalIndex], b.translation)
                     remembered += b.text to b.translation
                 }
                 globalIndex++

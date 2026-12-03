@@ -1,17 +1,22 @@
 package eu.kanade.presentation.manga.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,13 +27,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.translation.model.Translation
+import eu.kanade.translation.model.TranslationProgress
+import eu.kanade.translation.model.TranslationStage
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.at.ATMR
 import tachiyomi.presentation.core.components.material.IconButtonTokens
@@ -37,6 +47,7 @@ import tachiyomi.presentation.core.util.secondaryItemAlpha
 
 enum class ChapterTranslationAction {
     START,
+    RESUME,
     CANCEL,
     DELETE,
 }
@@ -45,30 +56,46 @@ enum class ChapterTranslationAction {
 fun ChapterTranslationIndicator(
     enabled: Boolean,
     translationStateProvider: () -> Translation.State,
+    translationProgressProvider: () -> TranslationProgress = { TranslationProgress() },
     onClick: (ChapterTranslationAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    when (val translationState = translationStateProvider()) {
-        Translation.State.NOT_TRANSLATED -> NotTranslatedIndicator(
-            enabled = enabled,
-            modifier = modifier,
-            onClick = onClick,
-        )
-        Translation.State.QUEUE, Translation.State.TRANSLATING -> TranslatingIndicator(
-            enabled = enabled,
-            modifier = modifier,
-            onClick = onClick,
-        )
-        Translation.State.TRANSLATED -> TranslatedIndicator(
-            enabled = enabled,
-            modifier = modifier,
-            onClick = onClick,
-        )
-        Translation.State.ERROR -> ErrorIndicator(
-            enabled = enabled,
-            modifier = modifier,
-            onClick = onClick,
-        )
+    val translationState = translationStateProvider()
+    val progress = translationProgressProvider()
+
+    when {
+        translationState == Translation.State.TRANSLATED || progress.stage == TranslationStage.COMPLETED -> {
+            TranslatedIndicator(
+                enabled = enabled,
+                modifier = modifier,
+                onClick = onClick,
+            )
+        }
+        translationState == Translation.State.ERROR || progress.stage == TranslationStage.FAILED -> {
+            ErrorIndicator(
+                enabled = enabled,
+                modifier = modifier,
+                onClick = onClick,
+            )
+        }
+        translationState == Translation.State.QUEUE ||
+            translationState == Translation.State.TRANSLATING ||
+            progress.stage != TranslationStage.IDLE -> {
+            TranslatingIndicator(
+                enabled = enabled,
+                translationState = translationState,
+                progress = progress,
+                modifier = modifier,
+                onClick = onClick,
+            )
+        }
+        else -> {
+            NotTranslatedIndicator(
+                enabled = enabled,
+                modifier = modifier,
+                onClick = onClick,
+            )
+        }
     }
 }
 
@@ -102,10 +129,17 @@ private fun NotTranslatedIndicator(
 @Composable
 private fun TranslatingIndicator(
     enabled: Boolean,
+    translationState: Translation.State,
+    progress: TranslationProgress,
     onClick: (ChapterTranslationAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var isMenuExpanded by remember { mutableStateOf(false) }
+    val stage = progress.stage
+    val isWaitingOrPaused = stage == TranslationStage.WAITING_TRANSLATOR ||
+        stage == TranslationStage.WAITING_NETWORK ||
+        stage == TranslationStage.PAUSED
+
     Box(
         modifier = modifier
             .size(IconButtonTokens.StateLayerSize)
@@ -117,17 +151,88 @@ private fun TranslatingIndicator(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        val strokeColor = MaterialTheme.colorScheme.onSurfaceVariant
-
-        CircularProgressIndicator(
-            modifier = IndicatorModifier,
-            color = strokeColor,
-            strokeWidth = IndicatorStrokeWidth,
-            trackColor = Color.Transparent,
-            strokeCap = StrokeCap.Butt,
+        val ringColor = when (stage) {
+            TranslationStage.WAITING_TRANSLATOR -> MaterialTheme.colorScheme.tertiary
+            TranslationStage.WAITING_NETWORK -> MaterialTheme.colorScheme.secondary
+            TranslationStage.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
+            TranslationStage.RECOGNIZING_TEXT,
+            TranslationStage.TRANSLATING,
+            TranslationStage.APPLYING_TRANSLATION,
+            TranslationStage.FINALIZING,
+            -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        val trackColor = ringColor.copy(alpha = TRACK_ALPHA)
+        val stroke = Stroke(
+            width = with(LocalDensity.current) { IndicatorStrokeWidth.toPx() },
+            cap = StrokeCap.Round,
         )
+        val percent = progress.progressPercent
+        val isActiveWave = translationState == Translation.State.TRANSLATING && !isWaitingOrPaused
+        val showDeterminate = percent != null && percent > 0 &&
+            (progress.isMeasurable || isWaitingOrPaused)
+
+        if (showDeterminate) {
+            val animatedProgress by animateFloatAsState(
+                targetValue = (percent.coerceIn(1, 99)) / 100f,
+                animationSpec = WavyProgressIndicatorDefaults.ProgressAnimationSpec,
+                label = "translationProgress",
+            )
+            CircularWavyProgressIndicator(
+                progress = { animatedProgress },
+                modifier = IndicatorModifier,
+                color = ringColor,
+                trackColor = trackColor,
+                stroke = stroke,
+                trackStroke = stroke,
+                amplitude = { p ->
+                    if (isActiveWave) {
+                        WavyProgressIndicatorDefaults.indicatorAmplitude(p) * INDICATOR_AMPLITUDE
+                    } else {
+                        0f
+                    }
+                },
+                wavelength = IndicatorWavelength,
+            )
+        } else {
+            CircularWavyProgressIndicator(
+                modifier = IndicatorModifier,
+                color = ringColor,
+                trackColor = Color.Transparent,
+                stroke = stroke,
+                trackStroke = stroke,
+                amplitude = if (isActiveWave) INDICATOR_AMPLITUDE else 0f,
+                wavelength = IndicatorWavelength,
+            )
+        }
+
+        val centerIcon: ImageVector = when (stage) {
+            TranslationStage.WAITING_TRANSLATOR -> Icons.Outlined.Schedule
+            TranslationStage.WAITING_NETWORK -> Icons.Outlined.WifiOff
+            TranslationStage.PAUSED -> Icons.Outlined.Pause
+            else -> Icons.Outlined.Translate
+        }
 
         DropdownMenu(expanded = isMenuExpanded, onDismissRequest = { isMenuExpanded = false }) {
+            if (isWaitingOrPaused) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = stringResource(
+                                if (stage == TranslationStage.PAUSED) {
+                                    ATMR.strings.translation_action_resume
+                                } else {
+                                    ATMR.strings.translation_action_retry_now
+                                },
+                            ),
+                        )
+                    },
+                    onClick = {
+                        onClick(ChapterTranslationAction.RESUME)
+                        isMenuExpanded = false
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(text = stringResource(MR.strings.action_cancel)) },
                 onClick = {
@@ -137,10 +242,10 @@ private fun TranslatingIndicator(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.Translate,
+            imageVector = centerIcon,
             contentDescription = null,
             modifier = TranslatingModifier,
-            tint = strokeColor,
+            tint = ringColor,
         )
     }
 }
@@ -167,7 +272,7 @@ private fun TranslatedIndicator(
             imageVector = Icons.Outlined.Translate,
             contentDescription = null,
             modifier = Modifier.size(IndicatorSize),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.primary,
         )
         DropdownMenu(expanded = isMenuExpanded, onDismissRequest = { isMenuExpanded = false }) {
             DropdownMenuItem(
@@ -227,11 +332,13 @@ private fun Modifier.commonClickable(
     ),
 )
 
-private val IndicatorSize = 23.dp
-private val IndicatorPadding = 2.dp
+private val IndicatorSize = 26.dp
+private val IndicatorPadding = 1.dp
+private val IndicatorWavelength = 7.dp
+private const val INDICATOR_AMPLITUDE = 0.6f
+private const val TRACK_ALPHA = 0.25f
 
-// To match composable parameter name when used later
-private val IndicatorStrokeWidth = IndicatorPadding
+private val IndicatorStrokeWidth = 2.dp
 
 private val IndicatorModifier = Modifier
     .size(IndicatorSize)

@@ -287,10 +287,18 @@ private fun getLocalizedBreadcrumb(path: String, node: String?, isLtr: Boolean):
 
 private val settingScreens = listOf(
     SettingsAppearanceScreen,
+    SettingsPerformanceScreen,
     SettingsLibraryScreen,
     SettingsReaderScreen,
     SettingsDownloadScreen,
+    SettingsTelegramScreen,
+    SettingsTelegramCloudScreen,
+    SettingsTelegramExtensionScreen,
     SettingsTranslationScreen,
+    SettingsMangaTranslationScreen,
+    SettingsMangaAdvancedTranslationScreen,
+    SettingsNovelTranslationScreen,
+    SettingsNovelAdvancedTranslationScreen,
     SettingsTrackingScreen,
     SettingsBrowseScreen,
     SettingsDataScreen,

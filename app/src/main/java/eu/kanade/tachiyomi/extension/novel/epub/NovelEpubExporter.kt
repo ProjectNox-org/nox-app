@@ -40,7 +40,11 @@ object NovelEpubExporter {
 
         val availableChapters = mutableListOf<Pair<Chapter, List<String>>>()
         for (chapter in sortedChapters) {
-            val cachedTranslation = if (preferTranslated) NovelTranslator.getCached(chapter.id) else null
+            val cachedTranslation = if (preferTranslated) {
+                NovelTranslator.getCached(chapterId = chapter.id, seriesTitle = manga.title)
+            } else {
+                null
+            }
             if (!cachedTranslation.isNullOrBlank()) {
                 val cleanParagraphs = cleanTextToParagraphs(cachedTranslation)
                 if (cleanParagraphs.isNotEmpty()) {

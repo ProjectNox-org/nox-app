@@ -17,6 +17,7 @@ import tachiyomi.core.common.util.system.logcat
 class PaddleOcrEngine(
     context: Context,
     override val language: TextRecognizerLanguage,
+    private val detLimitSideLen: Int = 960,
 ) : OcrEngine {
     override val type = OcrEngineType.PADDLE_OCR
 
@@ -37,18 +38,20 @@ class PaddleOcrEngine(
                 PaddleOcrRuntime.requireOpenCv { OpenCVUtils.init(appContext) }
                 val langDir = java.io.File(appContext.filesDir, "models/paddle/${language.name.lowercase()}")
                 val customRecModel = java.io.File(langDir, "inference.onnx")
-                val customRecConfig = java.io.File(langDir, "inference.yml")
+                val customRecConfig = java.io.File(langDir, "inference.yml").takeIf { it.exists() }
+                    ?: java.io.File(langDir, "dict.txt")
+                val ocrConfig = com.paddle.ocr.PaddleOCRConfig(detLimitSideLen = detLimitSideLen)
                 val instance = if (customRecModel.exists() && customRecConfig.exists()) {
                     PaddleOCR.create(
                         appContext,
-                        com.paddle.ocr.PaddleOCRConfig(),
+                        ocrConfig,
                         com.paddle.ocr.EngineConfig(),
                         detModelAssetPath = "models/det/inference.onnx",
                         recModelAssetPath = customRecModel.absolutePath,
                         recConfigAssetPath = customRecConfig.absolutePath,
                     )
                 } else {
-                    PaddleOCR.create(appContext)
+                    PaddleOCR.create(appContext, ocrConfig)
                 }
                 instance.also {
                     paddleOcr = it
@@ -77,6 +80,7 @@ class PaddleOcrEngine(
                         confidence = block.confidence,
                         points = block.box.points.map { point -> OcrPoint(point.x, point.y) },
                         pageWidth = result.imageWidth,
+                        sourceLanguage = language,
                     )
                 }
                 val totalTimeMs = elapsedMs(pageStart)
@@ -287,6 +291,7 @@ class PaddleOcrEngine(
                 confidence = item.confidence,
                 points = pagePoints,
                 pageWidth = pageWidth,
+                sourceLanguage = language,
             )
             if (mapped != null) {
                 out += mapped

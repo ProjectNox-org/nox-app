@@ -35,12 +35,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -76,7 +78,9 @@ import eu.kanade.presentation.components.IncognitoModeBannerBackgroundColor
 import eu.kanade.presentation.components.IndexingBannerBackgroundColor
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
+import eu.kanade.presentation.more.settings.screen.localizedTranslatorLabel
 import eu.kanade.presentation.util.AssistContentScreen
+import eu.kanade.translation.translator.TextTranslators
 import eu.kanade.presentation.util.DefaultNavigatorScreenTransition
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.download.DownloadCache
@@ -113,7 +117,9 @@ import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.release.interactor.GetApplicationRelease
+import tachiyomi.domain.translation.TranslationPreferences
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.at.ATMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -130,6 +136,7 @@ class MainActivity : BaseActivity() {
 
     private val libraryPreferences: LibraryPreferences by injectLazy()
     private val preferences: BasePreferences by injectLazy()
+    private val translationPreferences: TranslationPreferences by injectLazy()
 
     private val downloadCache: DownloadCache by injectLazy()
     private val chapterCache: ChapterCache by injectLazy()
@@ -228,6 +235,10 @@ class MainActivity : BaseActivity() {
                                 .consumeWindowInsets(contentPadding),
                         )
 
+                        eu.kanade.tachiyomi.ui.profile.AchievementUnlockBannerHost(
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+
                         // Draw navigation bar scrim when needed
                         if (remember { isNavigationBarNeedsScrim() }) {
                             Spacer(
@@ -263,6 +274,7 @@ class MainActivity : BaseActivity() {
                 if (!isBenchmarkBuildType) {
                     CheckForUpdates()
                     ShowOnboarding()
+                    ShowInitialOnlineTranslationConsent(navigator = navigator)
                     ShowDonationCampaign()
                 }
             }
@@ -362,6 +374,63 @@ class MainActivity : BaseActivity() {
             if (!preferences.shownOnboardingFlow.get() && navigator.lastItem !is OnboardingScreen) {
                 navigator.push(OnboardingScreen())
             }
+        }
+    }
+
+    @Composable
+    private fun ShowInitialOnlineTranslationConsent(navigator: Navigator) {
+        val onboardingShown by preferences.shownOnboardingFlow.collectAsState()
+        val consentGranted by translationPreferences.onlineTranslationConsentGranted().collectAsState()
+        val wasPrompted by translationPreferences.onlineTranslationConsentPrompted().collectAsState()
+        val strictOffline by translationPreferences.translationStrictOfflineMode().collectAsState()
+        val engineIdx by translationPreferences.translationEngine().collectAsState()
+        val selectedEngine = TextTranslators.entries.getOrNull(engineIdx) ?: TextTranslators.GOOGLE
+        val isConsentExplicitlySet = translationPreferences.onlineTranslationConsentGranted().isSet()
+
+        if (shouldPromptInitialOnlineConsent(
+                onboardingShown = onboardingShown,
+                isOnOnboardingScreen = navigator.lastItem is OnboardingScreen,
+                isConsentGranted = consentGranted,
+                isConsentExplicitlySet = isConsentExplicitlySet,
+                wasPrompted = wasPrompted,
+                strictOffline = strictOffline,
+                isEngineLocalOffline = selectedEngine.isLocalOffline,
+            )
+        ) {
+            AlertDialog(
+                onDismissRequest = {
+                    translationPreferences.onlineTranslationConsentPrompted().set(true)
+                },
+                title = { Text(stringResource(ATMR.strings.dialog_online_consent_title)) },
+                text = {
+                    Text(
+                        stringResource(
+                            ATMR.strings.dialog_online_consent_body,
+                            localizedTranslatorLabel(selectedEngine),
+                        ),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            translationPreferences.onlineTranslationConsentGranted().set(true)
+                            translationPreferences.onlineTranslationConsentPrompted().set(true)
+                        },
+                    ) {
+                        Text(stringResource(ATMR.strings.dialog_online_consent_accept))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            translationPreferences.onlineTranslationConsentGranted().set(false)
+                            translationPreferences.onlineTranslationConsentPrompted().set(true)
+                        },
+                    ) {
+                        Text(stringResource(ATMR.strings.dialog_online_consent_use_offline))
+                    }
+                },
+            )
         }
     }
 
@@ -550,6 +619,185 @@ class MainActivity : BaseActivity() {
                 navigator.popUntilRoot()
                 HomeScreen.Tab.More(toDownloads = true)
             }
+            "org.projectnox.nox.RUN_OCR_BENCHMARK" -> {
+                val corpusDir = intent.getStringExtra("corpus_dir")
+                val authenticDir = intent.getStringExtra("authentic_dir")
+                val outDir = intent.getStringExtra("out_dir")
+                val transBenchJson = intent.getStringExtra("trans_bench_json")
+                val strictOfflineOnly = intent.getBooleanExtra("strict_offline_only", false)
+                val skipOcr = intent.getBooleanExtra("skip_ocr", false)
+                val runTransBench = intent.getBooleanExtra("run_translation_bench", true)
+                val exportCovers = intent.getBooleanExtra("export_discord_covers", true)
+                val runMemoryStress = intent.getBooleanExtra("run_memory_stress", false)
+                val runOcrSpaceCheck = intent.getBooleanExtra("run_ocr_space_check", false)
+                val runE2eDownloadAutoTranslate = intent.getBooleanExtra("run_e2e_download_autotranslate", false)
+                val openReaderOnE2e = intent.getBooleanExtra("open_reader_on_e2e", false)
+                val cleanupE2eAutoTranslate = intent.getBooleanExtra("cleanup_e2e_autotranslate", false)
+                lifecycleScope.launchIO {
+                    if (!skipOcr) {
+                        runCatching {
+                            eu.kanade.translation.benchmark.OcrCorpusBenchmarkRunner.runCorpus(
+                                context = applicationContext,
+                                corpusDirPath = corpusDir,
+                                outDirPath = outDir,
+                            )
+                        }.onFailure { err ->
+                            logcat(LogPriority.ERROR, err) { "[NoxOcrBench] Benchmark failed" }
+                        }
+                    }
+                    if (!authenticDir.isNullOrBlank()) {
+                        runCatching {
+                            eu.kanade.translation.benchmark.OcrCorpusBenchmarkRunner.runCorpus(
+                                context = applicationContext,
+                                corpusDirPath = authenticDir,
+                                outDirPath = outDir,
+                            )
+                        }.onFailure { err ->
+                            logcat(LogPriority.ERROR, err) { "[NoxOcrBench] Authentic benchmark failed" }
+                        }
+                    }
+                    if (runMemoryStress) {
+                        runCatching {
+                            eu.kanade.translation.benchmark.OcrCorpusBenchmarkRunner.runProlongedMemoryStressTest(
+                                context = applicationContext,
+                                corpusDirPath = corpusDir,
+                                authenticDirPath = authenticDir,
+                                outDirPath = outDir,
+                            )
+                        }.onFailure { err ->
+                            logcat(LogPriority.ERROR, err) { "[NoxOcrBench] Memory stress test failed" }
+                        }
+                    }
+                    if (runOcrSpaceCheck) {
+                        runCatching {
+                            eu.kanade.translation.benchmark.OcrCorpusBenchmarkRunner.runLiveOcrSpaceCheck(
+                                context = applicationContext,
+                                sampleImagePath = null,
+                                outDirPath = outDir,
+                            )
+                        }.onFailure { err ->
+                            logcat(LogPriority.ERROR, err) { "[NoxOcrBench] Live OCR.space check failed" }
+                        }
+                    }
+                    if (runTransBench) {
+                        runCatching {
+                            eu.kanade.translation.benchmark.OcrCorpusBenchmarkRunner.runTranslationBenchmark(
+                                context = applicationContext,
+                                benchJsonPath = transBenchJson,
+                                outDirPath = outDir,
+                                strictOfflineOnly = strictOfflineOnly,
+                            )
+                        }.onFailure { err ->
+                            logcat(LogPriority.ERROR, err) { "[NoxTransBench] Translation benchmark failed" }
+                        }
+                    }
+                    if (exportCovers) {
+                        runCatching {
+                            eu.kanade.translation.benchmark.OcrCorpusBenchmarkRunner.exportDiscordCoverSamples(
+                                outDirPath = outDir,
+                                context = applicationContext,
+                            )
+                        }.onFailure { err ->
+                            logcat(LogPriority.ERROR, err) { "[NoxOcrBench] Discord cover export failed" }
+                        }
+                    }
+                    if (runE2eDownloadAutoTranslate) {
+                        runCatching {
+                            eu.kanade.translation.benchmark.E2eDownloadAutoTranslateHarness.run(
+                                context = applicationContext,
+                                outDirPath = outDir,
+                                openReader = openReaderOnE2e,
+                            )
+                        }.onFailure { err ->
+                            logcat(LogPriority.ERROR, err) { "[NoxE2eHarness] E2E test failed" }
+                        }
+                    }
+                    if (cleanupE2eAutoTranslate) {
+                        runCatching {
+                            eu.kanade.translation.benchmark.E2eDownloadAutoTranslateHarness.cleanup(applicationContext)
+                        }
+                    }
+                }
+                null
+            }
+            "org.projectnox.nox.RUN_CHAPTER_SPEED_BENCHMARK" -> {
+                val corpusDir = intent.getStringExtra("corpus_dir")
+                val authenticDir = intent.getStringExtra("authentic_dir")
+                val outDir = intent.getStringExtra("out_dir")
+                val outFile = intent.getStringExtra("out_file") ?: "chapter_speed_benchmark.json"
+                lifecycleScope.launchIO {
+                    runCatching {
+                        eu.kanade.translation.benchmark.ChapterSpeedBenchmarkRunner.run(
+                            context = applicationContext,
+                            corpusDirPath = corpusDir,
+                            authenticDirPath = authenticDir,
+                            outDirPath = outDir,
+                            outFileName = outFile,
+                        )
+                    }.onFailure { err ->
+                        logcat(LogPriority.ERROR, err) { "[NoxSpeedBench] Benchmark failed" }
+                    }
+                }
+                null
+            }
+            "org.projectnox.nox.RUN_NOVEL_TRANSLATION_BENCHMARK" -> {
+                val corpusDir = intent.getStringExtra("corpus_dir")
+                val outDir = intent.getStringExtra("out_dir")
+                val mode = intent.getStringExtra("mode") ?: "online"
+                lifecycleScope.launchIO {
+                    runCatching {
+                        eu.kanade.tachiyomi.extension.novel.translation.NovelTranslationBenchmarkRunner.run(
+                            context = applicationContext,
+                            corpusDirPath = corpusDir,
+                            outDirPath = outDir,
+                            mode = mode,
+                        )
+                    }.onFailure { err ->
+                        logcat(LogPriority.ERROR, err) { "[NoxNovelBench] Benchmark failed" }
+                    }
+                }
+                null
+            }
+            "org.projectnox.nox.RUN_GOOGLE_E2E_VALIDATION" -> {
+                val mode = intent.getStringExtra("mode") ?: "5chapters"
+                val outDir = intent.getStringExtra("out_dir")
+                val openUi = intent.getBooleanExtra("open_ui", false)
+                lifecycleScope.launchIO {
+                    runCatching {
+                        if (mode == "cleanup") {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                navigator.popUntilRoot()
+                            }
+                        }
+                        val targetMangaId = eu.kanade.translation.benchmark.GoogleTranslateE2eHarness.run(
+                            context = applicationContext,
+                            mode = mode,
+                            outDirPath = outDir,
+                            openUi = openUi,
+                        )
+                        if (targetMangaId != null && openUi) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                if (mode == "novel_e2e") {
+                                    val chId = eu.kanade.translation.benchmark.GoogleTranslateE2eHarness.lastLaunchedNovelChapterId ?: -1L
+                                    startActivity(
+                                        Intent(applicationContext, eu.kanade.tachiyomi.ui.reader.NovelReaderActivity::class.java).apply {
+                                            putExtra("manga_id", targetMangaId)
+                                            putExtra("chapter_id", chId)
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        },
+                                    )
+                                } else {
+                                    navigator.popUntilRoot()
+                                    navigator.push(MangaScreen(targetMangaId))
+                                }
+                            }
+                        }
+                    }.onFailure { err ->
+                        logcat(LogPriority.ERROR, err) { "[NoxGoogleE2E] Harness failed" }
+                    }
+                }
+                null
+            }
             Intent.ACTION_APPLICATION_PREFERENCES -> {
                 navigator.popUntilRoot()
                 navigator.push(SettingsScreen())
@@ -587,6 +835,39 @@ class MainActivity : BaseActivity() {
                     intent.data?.getQueryParameter("url")?.let { repoUrl ->
                         navigator.popUntilRoot()
                         navigator.push(ExtensionStoresScreen(repoUrl))
+                    }
+                } else if (intent.data?.scheme == "nox-discord") {
+                    val session = eu.kanade.tachiyomi.data.discord.DiscordOAuthClient.pendingSession
+                    val code = eu.kanade.tachiyomi.data.discord.DiscordOAuthClient.extractCallbackCode(
+                        uri = intent.data,
+                        expectedState = session?.state,
+                    )
+                    if (session != null && code != null) {
+                        val discordPrefs = uy.kohesive.injekt.Injekt.get<tachiyomi.domain.discord.DiscordPreferences>()
+                        val appId = eu.kanade.tachiyomi.data.discord.DiscordOAuthClient.resolveApplicationId(
+                            configuredOverride = discordPrefs.applicationId().get(),
+                        )
+                        if (appId.isNotEmpty()) {
+                            lifecycleScope.launchIO {
+                                val token = eu.kanade.tachiyomi.data.discord.DiscordOAuthClient.exchangeCodeForToken(
+                                    applicationId = appId,
+                                    code = code,
+                                    codeVerifier = session.codeVerifier,
+                                )
+                                if (!token.isNullOrBlank()) {
+                                    discordPrefs.oauthAccessToken().set(
+                                        eu.kanade.tachiyomi.data.discord.DiscordOAuthClient.encryptToken(token),
+                                    )
+                                    eu.kanade.tachiyomi.data.discord.DiscordOAuthClient.fetchCurrentUser(token)?.let { user ->
+                                        discordPrefs.discordUsername().set(user.username)
+                                        discordPrefs.discordAvatarUrl().set(user.avatarUrl.orEmpty())
+                                    }
+                                }
+                                eu.kanade.tachiyomi.data.discord.DiscordOAuthClient.pendingSession = null
+                            }
+                        } else {
+                            eu.kanade.tachiyomi.data.discord.DiscordOAuthClient.pendingSession = null
+                        }
                     }
                 }
                 null
@@ -626,3 +907,19 @@ class MainActivity : BaseActivity() {
 private const val SPLASH_MIN_DURATION = 150 // ms
 private const val SPLASH_MAX_DURATION = 4000 // ms
 private const val SPLASH_EXIT_ANIM_DURATION = 220L // ms
+
+internal fun shouldPromptInitialOnlineConsent(
+    onboardingShown: Boolean,
+    isOnOnboardingScreen: Boolean,
+    isConsentGranted: Boolean,
+    isConsentExplicitlySet: Boolean,
+    wasPrompted: Boolean,
+    strictOffline: Boolean,
+    isEngineLocalOffline: Boolean,
+): Boolean = onboardingShown &&
+    !isOnOnboardingScreen &&
+    !isConsentGranted &&
+    !isConsentExplicitlySet &&
+    !wasPrompted &&
+    !strictOffline &&
+    !isEngineLocalOffline

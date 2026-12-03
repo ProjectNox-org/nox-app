@@ -1,0 +1,1099 @@
+package eu.kanade.tachiyomi.ui.profile
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import eu.kanade.domain.gamification.AchievementCategory
+import eu.kanade.domain.gamification.AchievementDef
+import eu.kanade.domain.gamification.NoxGamificationManager
+import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.launch
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+class NoxShowcaseScreen : Screen() {
+
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val manager = remember { Injekt.get<NoxGamificationManager>() }
+
+        val state by manager.state.collectAsState()
+        val profile by manager.profile.collectAsState()
+        val gamificationEnabled by manager.enabledPref.collectAsState()
+
+        var selectedCategory by remember { mutableStateOf<AchievementCategory?>(null) }
+        var detailAchievement by remember { mutableStateOf<AchievementDef?>(null) }
+        var showMenu by remember { mutableStateOf(false) }
+        var showEditDialog by remember { mutableStateOf(false) }
+        var showPrivacyDialog by remember { mutableStateOf(false) }
+
+        var draftName by remember { mutableStateOf(profile.displayName) }
+        var draftBio by remember { mutableStateOf(profile.bio) }
+        var draftAvatarPath by remember { mutableStateOf(profile.avatarPath) }
+        var draftBannerPath by remember { mutableStateOf(profile.bannerPath) }
+        val invalidImageMsg = stringResource(MR.strings.showcase_invalid_image)
+
+        val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    val draft = manager.saveProfileImageDraft(uri, isBanner = false)
+                    if (draft != null) {
+                        val oldDraft = draftAvatarPath
+                        draftAvatarPath = draft
+                        if (oldDraft != profile.avatarPath) {
+                            manager.discardDraftFile(oldDraft)
+                        }
+                    } else {
+                        context.toast(invalidImageMsg)
+                    }
+                }
+            }
+        }
+        val bannerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    val draft = manager.saveProfileImageDraft(uri, isBanner = true)
+                    if (draft != null) {
+                        val oldDraft = draftBannerPath
+                        draftBannerPath = draft
+                        if (oldDraft != profile.bannerPath) {
+                            manager.discardDraftFile(oldDraft)
+                        }
+                    } else {
+                        context.toast(invalidImageMsg)
+                    }
+                }
+            }
+        }
+
+        val openEditDialog = {
+            draftName = profile.displayName
+            draftBio = profile.bio
+            draftAvatarPath = profile.avatarPath
+            draftBannerPath = profile.bannerPath
+            showEditDialog = true
+        }
+
+        LaunchedEffect(Unit) {
+            manager.syncLibraryStats()
+        }
+
+        val exportSuccessMsg = stringResource(MR.strings.showcase_export_success)
+        val exportErrorMsg = stringResource(MR.strings.showcase_export_error)
+        val shareTitle = stringResource(MR.strings.showcase_share)
+
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(MR.strings.label_showcase)) },
+                    navigationIcon = {
+                        IconButton(onClick = { navigator.pop() }) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
+                        }
+                    },
+                    actions = {
+                        Box {
+                            IconButton(onClick = { showMenu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = null)
+                            }
+                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(MR.strings.showcase_edit_profile)) },
+                                    onClick = {
+                                        showMenu = false
+                                        openEditDialog()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(MR.strings.showcase_privacy_settings)) },
+                                    onClick = {
+                                        showMenu = false
+                                        showPrivacyDialog = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(MR.strings.showcase_export_png)) },
+                                    onClick = {
+                                        showMenu = false
+                                        scope.launch {
+                                            val bmp = NoxShowcasePngExporter.renderBitmap(
+                                                context = context,
+                                                profile = profile,
+                                                state = state,
+                                                gamificationEnabled = gamificationEnabled,
+                                            )
+                                            val saved = NoxShowcasePngExporter.saveToGallery(context, bmp)
+                                            bmp.recycle()
+                                            context.toast(if (saved != null) exportSuccessMsg else exportErrorMsg)
+                                        }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(shareTitle) },
+                                    onClick = {
+                                        showMenu = false
+                                        scope.launch {
+                                            runCatching {
+                                                val bmp = NoxShowcasePngExporter.renderBitmap(
+                                                    context = context,
+                                                    profile = profile,
+                                                    state = state,
+                                                    gamificationEnabled = gamificationEnabled,
+                                                )
+                                                val uri = NoxShowcasePngExporter.prepareShareUri(context, bmp)
+                                                bmp.recycle()
+                                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "image/png"
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(Intent.createChooser(intent, shareTitle))
+                                            }.onFailure {
+                                                context.toast(exportErrorMsg)
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+            },
+        ) { contentPadding ->
+            val filteredAchievements = remember(selectedCategory, state.unlockedAt) {
+                when (selectedCategory) {
+                    null -> NoxGamificationManager.ACHIEVEMENTS.filter {
+                        it.category != AchievementCategory.SECRET || state.unlockedAt.containsKey(it.id)
+                    }
+                    AchievementCategory.SECRET -> NoxGamificationManager.ACHIEVEMENTS.filter {
+                        it.category == AchievementCategory.SECRET || it.isSecret
+                    }
+                    else -> NoxGamificationManager.ACHIEVEMENTS.filter { it.category == selectedCategory }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding),
+                contentPadding = PaddingValues(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "header") {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        val bannerFile = remember(profile.bannerPath) {
+                            profile.bannerPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clickable { openEditDialog() },
+                        ) {
+                            key(profile.bannerPath) {
+                                if (bannerFile != null) {
+                                    val bannerReq = remember(bannerFile, context) {
+                                        ImageRequest.Builder(context)
+                                            .data(bannerFile)
+                                            .crossfade(false)
+                                            .memoryCacheKey("showcase_banner_${bannerFile.name}")
+                                            .build()
+                                    }
+                                    AsyncImage(
+                                        model = bannerReq,
+                                        contentDescription = stringResource(MR.strings.showcase_pick_banner),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(
+                                                        Color(0xFF2E1065),
+                                                        Color(0xFF4C1D95),
+                                                        Color(0xFF1E1038),
+                                                    ),
+                                                ),
+                                            ),
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.Black.copy(alpha = 0.55f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PhotoCamera,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(MR.strings.showcase_pick_banner),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 108.dp, start = 16.dp, end = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            if (profile.showAvatar) {
+                                val avatarFile = remember(profile.avatarPath) {
+                                    profile.avatarPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(96.dp)
+                                        .clickable { openEditDialog() },
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .border(3.dp, MaterialTheme.colorScheme.tertiary, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        key(profile.avatarPath) {
+                                            if (avatarFile != null) {
+                                                val avatarReq = remember(avatarFile, context) {
+                                                    ImageRequest.Builder(context)
+                                                        .data(avatarFile)
+                                                        .crossfade(false)
+                                                        .memoryCacheKey("showcase_avatar_${avatarFile.name}")
+                                                        .build()
+                                                }
+                                                AsyncImage(
+                                                    model = avatarReq,
+                                                    contentDescription = stringResource(MR.strings.showcase_pick_avatar),
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } else {
+                                                val initial = profile.displayName.ifBlank { "N" }.take(1).uppercase()
+                                                Text(
+                                                    text = initial,
+                                                    style = MaterialTheme.typography.headlineLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(28.dp),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = stringResource(MR.strings.showcase_pick_avatar),
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (profile.showName) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = profile.displayName.ifBlank { stringResource(MR.strings.showcase_default_name) },
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            if (profile.showBio) {
+                                Text(
+                                    text = profile.bio.ifBlank { stringResource(MR.strings.showcase_default_bio) },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!gamificationEnabled) {
+                    item(key = "gamification_paused") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Text(
+                                text = stringResource(MR.strings.gamification_disabled_notice),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                    }
+                } else if (profile.showLevelXp) {
+                    item(key = "xp_card") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .clickable { manager.onPersistentClick() },
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${stringResource(MR.strings.gamification_level, state.level)} • ${stringResource(state.levelNameRes)}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                    )
+                                    Text(
+                                        text = stringResource(MR.strings.gamification_xp_progress, state.currentLevelXp, state.xpToNextLevel),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                val progress = (state.currentLevelXp.toFloat() / state.xpToNextLevel.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    drawStopIndicator = {},
+                                    gapSize = 0.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(CircleShape),
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "streak_card") {
+                        val today = remember { LocalDate.now() }
+                        val activeSet = remember(state.activeDates) { state.activeDates.toHashSet() }
+                        val days = remember(today) { (-4L..0L).map { today.plusDays(it) } }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, Color(0xFFF97316).copy(alpha = 0.35f)),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFF97316).copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.LocalFireDepartment,
+                                            contentDescription = null,
+                                            tint = Color(0xFFF97316),
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "${stringResource(MR.strings.streak_title)}: ${stringResource(MR.strings.streak_days, state.currentStreak)}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = stringResource(MR.strings.streak_best, state.longestStreak),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    days.forEach { d ->
+                                        val isDone = d.format(DateTimeFormatter.ISO_LOCAL_DATE) in activeSet
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isDone) Color(0xFFF97316) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (isDone) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (profile.showStats) {
+                    item(key = "stats") {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            Text(
+                                text = stringResource(MR.strings.showcase_stats_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                            val statItems = listOf(
+                                stringResource(MR.strings.showcase_stat_library) to state.libraryCount.toString(),
+                                stringResource(MR.strings.showcase_stat_completed) to (state.mangaCompleted + state.animeCompleted + state.novelCompleted).toString(),
+                                stringResource(MR.strings.showcase_stat_chapters) to state.chaptersRead.toString(),
+                                stringResource(MR.strings.showcase_stat_episodes) to state.episodesWatched.toString(),
+                                stringResource(MR.strings.showcase_stat_novels) to state.novelChaptersRead.toString(),
+                                stringResource(MR.strings.showcase_stat_achievements) to "${state.unlockedAt.size}/${NoxGamificationManager.ACHIEVEMENTS.size}",
+                            )
+                            statItems.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    pair.forEach { (label, value) ->
+                                        Surface(
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                            ) {
+                                                Text(
+                                                    value,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                                Text(
+                                                    label,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (gamificationEnabled && profile.showAchievements) {
+                    item(key = "ach_filter") {
+                        // Exact 5 Tadami tabs: Todas | Mangá | Anime | Novels | Secretas (no Geral tab)
+                        val visibleTabs = remember {
+                            listOf(
+                                null to MR.strings.ach_cat_all,
+                                AchievementCategory.MANGA to MR.strings.ach_cat_manga,
+                                AchievementCategory.ANIME to MR.strings.ach_cat_anime,
+                                AchievementCategory.NOVEL to MR.strings.ach_cat_novel,
+                                AchievementCategory.SECRET to MR.strings.ach_cat_secret,
+                            )
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(visibleTabs, key = { it.second.toString() }) { (cat, labelRes) ->
+                                FilterChip(
+                                    selected = selectedCategory == cat,
+                                    onClick = {
+                                        selectedCategory = cat
+                                        if (cat == AchievementCategory.SECRET) {
+                                            manager.onSecretTabOpened()
+                                        }
+                                    },
+                                    label = { Text(stringResource(labelRes)) },
+                                )
+                            }
+                        }
+                    }
+
+                    val grayscaleFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+
+                    items(filteredAchievements, key = { it.id }) { def ->
+                        val unlocked = state.unlockedAt.containsKey(def.id)
+                        val hideSecret = def.isHidden && !unlocked
+                        val prog = manager.progressFor(def, state).coerceIn(0, def.threshold.coerceAtLeast(1))
+                        val frac = (prog.toFloat() / def.threshold.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val rarityColor = Color(def.rarity.colorArgb)
+                        val badgeRes = remember(def.badgeIcon, unlocked) {
+                            NoxGamificationManager.resolveBadgeDrawableRes(context, def.badgeIcon)
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .clickable { detailAchievement = def },
+                            shape = RoundedCornerShape(14.dp),
+                            border = if (unlocked) BorderStroke(1.dp, rarityColor.copy(alpha = 0.55f)) else null,
+                            color = if (unlocked) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(44.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Image(
+                                        painter = painterResource(badgeRes),
+                                        contentDescription = null,
+                                        colorFilter = if (unlocked) null else grayscaleFilter,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .alpha(if (unlocked) 1f else 0.45f),
+                                    )
+                                    if (!unlocked) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = if (hideSecret) stringResource(MR.strings.ach_secret_hidden_title) else stringResource(def.titleRes),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = rarityColor.copy(alpha = 0.16f),
+                                        ) {
+                                            Text(
+                                                text = stringResource(def.rarity.titleRes),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = rarityColor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (hideSecret) stringResource(MR.strings.ach_secret_hidden_desc) else stringResource(def.descRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { frac },
+                                        drawStopIndicator = {},
+                                        gapSize = 0.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp)
+                                            .height(5.dp)
+                                            .clip(CircleShape),
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    if (def.xpReward > 0) {
+                                        Text(
+                                            text = "+${def.xpReward} XP",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = rarityColor,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    Text(
+                                        text = "$prog/${def.threshold}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showEditDialog) {
+            val dismissEditDialog: () -> Unit = {
+                val pendingAvatar = draftAvatarPath
+                val pendingBanner = draftBannerPath
+                showEditDialog = false
+                scope.launch {
+                    if (pendingAvatar != profile.avatarPath) manager.discardDraftFile(pendingAvatar)
+                    if (pendingBanner != profile.bannerPath) manager.discardDraftFile(pendingBanner)
+                }
+            }
+            AlertDialog(
+                onDismissRequest = dismissEditDialog,
+                title = { Text(stringResource(MR.strings.showcase_edit_profile)) },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = draftName,
+                            onValueChange = { draftName = it.take(40) },
+                            label = { Text(stringResource(MR.strings.showcase_display_name)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = draftBio,
+                            onValueChange = { draftBio = it.take(120) },
+                            label = { Text(stringResource(MR.strings.showcase_bio)) },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        // Avatar preview + explicit Alterar / Remover controls
+                        val draftAvatarFile = draftAvatarPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .border(2.dp, MaterialTheme.colorScheme.tertiary, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                key(draftAvatarPath) {
+                                    if (draftAvatarFile != null) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(draftAvatarFile)
+                                                .crossfade(false)
+                                                .memoryCacheKey("draft_avatar_${draftAvatarFile.name}")
+                                                .build(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Text(
+                                            text = draftName.ifBlank { "N" }.take(1).uppercase(),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { avatarPicker.launch(arrayOf("image/*")) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(stringResource(MR.strings.showcase_pick_avatar))
+                                }
+                                if (draftAvatarFile != null) {
+                                    TextButton(
+                                        onClick = {
+                                            val oldDraft = draftAvatarPath
+                                            draftAvatarPath = ""
+                                            if (oldDraft != profile.avatarPath) {
+                                                scope.launch { manager.discardDraftFile(oldDraft) }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(stringResource(MR.strings.showcase_remove_avatar))
+                                    }
+                                }
+                            }
+                        }
+
+                        // Banner preview + explicit Alterar / Remover controls
+                        val draftBannerFile = draftBannerPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(78.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                            ) {
+                                key(draftBannerPath) {
+                                    if (draftBannerFile != null) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(draftBannerFile)
+                                                .crossfade(false)
+                                                .memoryCacheKey("draft_banner_${draftBannerFile.name}")
+                                                .build(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(
+                                                            Color(0xFF2E1065),
+                                                            Color(0xFF4C1D95),
+                                                            Color(0xFF1E1038),
+                                                        ),
+                                                    ),
+                                                ),
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { bannerPicker.launch(arrayOf("image/*")) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(MR.strings.showcase_pick_banner))
+                            }
+                            if (draftBannerFile != null) {
+                                TextButton(
+                                    onClick = {
+                                        val oldDraft = draftBannerPath
+                                        draftBannerPath = ""
+                                        if (oldDraft != profile.bannerPath) {
+                                            scope.launch { manager.discardDraftFile(oldDraft) }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(stringResource(MR.strings.showcase_remove_banner))
+                                }
+                            }
+                        }
+
+                        TextButton(
+                            onClick = {
+                                val pendingAvatar = draftAvatarPath
+                                val pendingBanner = draftBannerPath
+                                showEditDialog = false
+                                scope.launch {
+                                    if (pendingAvatar != profile.avatarPath) manager.discardDraftFile(pendingAvatar)
+                                    if (pendingBanner != profile.bannerPath) manager.discardDraftFile(pendingBanner)
+                                    manager.resetProfile()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(MR.strings.showcase_reset_profile))
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val name = draftName.trim()
+                            val bio = draftBio.trim()
+                            val av = draftAvatarPath
+                            val bn = draftBannerPath
+                            showEditDialog = false
+                            scope.launch {
+                                manager.commitProfileChanges(
+                                    displayName = name,
+                                    bio = bio,
+                                    newAvatarPath = av,
+                                    newBannerPath = bn,
+                                )
+                            }
+                        },
+                    ) {
+                        Text(stringResource(MR.strings.action_save))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = dismissEditDialog) {
+                        Text(stringResource(MR.strings.action_cancel))
+                    }
+                },
+            )
+        }
+
+        val selectedDetail = detailAchievement
+        if (selectedDetail != null) {
+            val unlocked = state.unlockedAt.containsKey(selectedDetail.id)
+            val hideSecret = selectedDetail.isHidden && !unlocked
+            val prog = manager.progressFor(selectedDetail, state).coerceIn(0, selectedDetail.threshold.coerceAtLeast(1))
+            val rarityColor = Color(selectedDetail.rarity.colorArgb)
+            val badgeRes = remember(selectedDetail.badgeIcon) {
+                NoxGamificationManager.resolveBadgeDrawableRes(context, selectedDetail.badgeIcon)
+            }
+            AlertDialog(
+                onDismissRequest = { detailAchievement = null },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(badgeRes),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .alpha(if (unlocked) 1f else 0.5f),
+                        )
+                        Column {
+                            Text(
+                                text = if (hideSecret) stringResource(MR.strings.ach_secret_hidden_title) else stringResource(selectedDetail.titleRes),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "${stringResource(selectedDetail.rarity.titleRes)} • +${selectedDetail.xpReward} XP",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = rarityColor,
+                            )
+                        }
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (hideSecret) stringResource(MR.strings.ach_secret_hidden_desc) else stringResource(selectedDetail.descRes),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = "$prog / ${selectedDetail.threshold}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { detailAchievement = null }) {
+                        Text(stringResource(MR.strings.action_close))
+                    }
+                },
+            )
+        }
+
+        if (showPrivacyDialog) {
+            AlertDialog(
+                onDismissRequest = { showPrivacyDialog = false },
+                title = { Text(stringResource(MR.strings.showcase_privacy_settings)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PrivacyToggleRow(
+                            label = stringResource(MR.strings.gamification_enable),
+                            checked = gamificationEnabled,
+                            onCheckedChange = { manager.enabledPref.set(it) },
+                        )
+                        PrivacyToggleRow(
+                            label = stringResource(MR.strings.showcase_privacy_name),
+                            checked = profile.showName,
+                            onCheckedChange = { v -> scope.launch { manager.updateProfile { it.copy(showName = v) } } },
+                        )
+                        PrivacyToggleRow(
+                            label = stringResource(MR.strings.showcase_privacy_bio),
+                            checked = profile.showBio,
+                            onCheckedChange = { v -> scope.launch { manager.updateProfile { it.copy(showBio = v) } } },
+                        )
+                        PrivacyToggleRow(
+                            label = stringResource(MR.strings.showcase_privacy_avatar),
+                            checked = profile.showAvatar,
+                            onCheckedChange = { v -> scope.launch { manager.updateProfile { it.copy(showAvatar = v) } } },
+                        )
+                        PrivacyToggleRow(
+                            label = stringResource(MR.strings.showcase_privacy_level),
+                            checked = profile.showLevelXp,
+                            onCheckedChange = { v -> scope.launch { manager.updateProfile { it.copy(showLevelXp = v) } } },
+                        )
+                        PrivacyToggleRow(
+                            label = stringResource(MR.strings.showcase_privacy_stats),
+                            checked = profile.showStats,
+                            onCheckedChange = { v -> scope.launch { manager.updateProfile { it.copy(showStats = v) } } },
+                        )
+                        PrivacyToggleRow(
+                            label = stringResource(MR.strings.showcase_privacy_achievements),
+                            checked = profile.showAchievements,
+                            onCheckedChange = { v -> scope.launch { manager.updateProfile { it.copy(showAchievements = v) } } },
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showPrivacyDialog = false }) {
+                        Text(stringResource(MR.strings.action_ok))
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrivacyToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

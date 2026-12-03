@@ -46,6 +46,15 @@ internal class AotInpaintClient(
     @Volatile
     private var modelsReady = false
 
+    fun hasLocalModels(): Boolean {
+        if (modelsReady) return true
+        val dir = File(context.filesDir, AotInpaintService.MODEL_RELATIVE_DIR)
+        return DbnetModelStore.INPAINTER_ASSETS.all { asset ->
+            val file = File(dir, asset.name)
+            file.isFile && file.length() == asset.size
+        }
+    }
+
     private var connection: ServiceConnection? = null
     private var connected: CompletableDeferred<Messenger>? = null
     private var remote: Messenger? = null

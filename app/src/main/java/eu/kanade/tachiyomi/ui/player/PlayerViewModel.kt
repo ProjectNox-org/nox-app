@@ -2377,6 +2377,12 @@ class PlayerViewModel @JvmOverloads constructor(
         if (!wasAlreadySeen) {
             updateTrackEpisodeSeen(updatedEp)
             deleteEpisodeIfNeeded(updatedEp)
+            runCatching {
+                val domainEp = updatedEp.toDomainEpisode()?.copy(read = true)
+                if (domainEp != null) {
+                    Injekt.get<eu.kanade.domain.gamification.NoxGamificationManager>().onChaptersMarkedRead(listOf(domainEp))
+                }
+            }
         }
 
         val currentEpId = updatedEp.id

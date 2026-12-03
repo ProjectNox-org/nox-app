@@ -2,7 +2,6 @@ package eu.kanade.presentation.browse
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +44,8 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.browse.components.BaseBrowseItem
 import eu.kanade.presentation.browse.components.ExtensionIcon
+import eu.kanade.presentation.browse.components.ExtensionRepoFilterBar
+import eu.kanade.presentation.browse.components.formatCompactRepoOriginLabel
 import eu.kanade.presentation.components.WarningBanner
 import eu.kanade.presentation.manga.components.DotSeparatorNoSpaceText
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
@@ -61,12 +62,18 @@ import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.components.material.topSmallPaddingValues
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.icons.FlagEmoji
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.header
 import tachiyomi.presentation.core.util.plus
 import tachiyomi.presentation.core.util.secondaryItemAlpha
+
+private val EXTENSION_SUFFIX_REGEX = Regex(
+    " \\((Anikku|Aniyomi|Anime|Novel)\\)$",
+    RegexOption.IGNORE_CASE,
+)
 
 @Composable
 fun ExtensionScreen(
@@ -83,6 +90,8 @@ fun ExtensionScreen(
     onOpenExtension: (Extension.Installed) -> Unit,
     onClickUpdateAll: () -> Unit,
     onRefresh: () -> Unit,
+    onSelectRepo: (String?) -> Unit = {},
+    onToggleGroupByRepo: () -> Unit = {},
 ) {
     val navigator = LocalNavigator.currentOrThrow
 
@@ -93,7 +102,7 @@ fun ExtensionScreen(
     ) {
         when {
             state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
-            state.isEmpty -> {
+            state.isEmpty && state.selectedRepoUrl == null && !state.groupByRepo -> {
                 val msg = if (!searchQuery.isNullOrEmpty()) {
                     MR.strings.no_results_found
                 } else {
@@ -124,6 +133,8 @@ fun ExtensionScreen(
                     onTrustExtension = onTrustExtension,
                     onOpenExtension = onOpenExtension,
                     onClickUpdateAll = onClickUpdateAll,
+                    onSelectRepo = onSelectRepo,
+                    onToggleGroupByRepo = onToggleGroupByRepo,
                 )
             }
         }
@@ -143,10 +154,47 @@ private fun ExtensionContent(
     onTrustExtension: (Extension.Untrusted) -> Unit,
     onOpenExtension: (Extension.Installed) -> Unit,
     onClickUpdateAll: () -> Unit,
+    onSelectRepo: (String?) -> Unit,
+    onToggleGroupByRepo: () -> Unit,
 ) {
     val context = LocalContext.current
     var trustState by remember { mutableStateOf<Extension.Untrusted?>(null) }
     val installGranted = rememberRequestPackageInstallsPermissionState(initialValue = true)
+    val useAnimations = remember(state.items) {
+        var total = 0
+        for (list in state.items.values) {
+            total += list.size
+            if (total > 80) break
+        }
+        total <= 80
+    }
+    val keyedSections = remember(state.items) {
+        state.items.entries.mapIndexed { sectionIndex, (header, items) ->
+            val headerKey = when (header) {
+                is ExtensionUiModel.Header.Resource -> "res-${header.textRes}"
+                is ExtensionUiModel.Header.Text -> "txt-${header.text}-$sectionIndex"
+            }
+            val seenCounts = HashMap<String, Int>(items.size)
+            val keyedItems = items.map { item ->
+                val prefix = when (item.extension) {
+                    is Extension.Untrusted -> "untrusted"
+                    is Extension.Installed -> "installed"
+                    is Extension.Available -> "available"
+                }
+                val repoPart = when (val ext = item.extension) {
+                    is Extension.Available -> ext.store.indexUrl
+                    is Extension.Installed -> ext.resolvedStoreIndexUrl.orEmpty()
+                    is Extension.Untrusted -> ext.storeIndexUrl.orEmpty()
+                }
+                val base = "ext-$headerKey-$prefix-${item.extension.pkgName}-${item.extension.versionCode}-$repoPart"
+                val count = (seenCounts[base] ?: 0) + 1
+                seenCounts[base] = count
+                val uniqueKey = if (count == 1) base else "$base#$count"
+                uniqueKey to item
+            }
+            Triple(header, headerKey, keyedItems)
+        }
+    }
 
     FastScrollLazyColumn(
         contentPadding = contentPadding + topSmallPaddingValues,
@@ -162,10 +210,22 @@ private fun ExtensionContent(
             }
         }
 
-        state.items.forEach { (header, items) ->
+        if (state.availableRepos.isNotEmpty()) {
+            item(key = "extension-repo-filter-bar", contentType = "repoFilterBar") {
+                ExtensionRepoFilterBar(
+                    repos = state.availableRepos,
+                    selectedRepoUrl = state.selectedRepoUrl,
+                    groupByRepo = state.groupByRepo,
+                    onSelectRepo = onSelectRepo,
+                    onToggleGroupByRepo = onToggleGroupByRepo,
+                )
+            }
+        }
+
+        keyedSections.forEach { (header, headerKey, keyedItems) ->
             item(
                 contentType = "header",
-                key = "extensionHeader-${header.hashCode()}",
+                key = "extensionHeader-$headerKey",
             ) {
                 when (header) {
                     is ExtensionUiModel.Header.Resource -> {
@@ -186,32 +246,26 @@ private fun ExtensionContent(
                             }
                         ExtensionHeader(
                             textRes = header.textRes,
-                            modifier = Modifier.animateItem(),
+                            modifier = if (useAnimations) Modifier.animateItem() else Modifier,
                             action = action,
                         )
                     }
                     is ExtensionUiModel.Header.Text -> {
                         ExtensionHeader(
                             text = header.text,
-                            modifier = Modifier.animateItem(),
+                            modifier = if (useAnimations) Modifier.animateItem() else Modifier,
                         )
                     }
                 }
             }
 
             items(
-                items = items,
+                items = keyedItems,
                 contentType = { "item" },
-                key = { item ->
-                    when (item.extension) {
-                        is Extension.Untrusted -> "extension-untrusted-${item.hashCode()}"
-                        is Extension.Installed -> "extension-installed-${item.hashCode()}"
-                        is Extension.Available -> "extension-available-${item.hashCode()}"
-                    }
-                },
-            ) { item ->
+                key = { (uniqueKey, _) -> uniqueKey },
+            ) { (_, item) ->
                 ExtensionItem(
-                    modifier = Modifier.animateItem(),
+                    modifier = if (useAnimations) Modifier.animateItem() else Modifier,
                     item = item,
                     onClickItem = {
                         when (it) {
@@ -279,11 +333,7 @@ private fun ExtensionItem(
 ) {
     val (extension, installStep) = item
     BaseBrowseItem(
-        modifier = modifier
-            .combinedClickable(
-                onClick = { onClickItem(extension) },
-                onLongClick = { onLongClickItem(extension) },
-            ),
+        modifier = modifier,
         onClickItem = { onClickItem(extension) },
         onLongClickItem = { onLongClickItem(extension) },
         icon = {
@@ -339,12 +389,9 @@ private fun ExtensionItemContent(
     Column(
         modifier = modifier.padding(start = MaterialTheme.padding.medium),
     ) {
-        val displayName = extension.name
-            .replace(Regex(" \\(Anikku\\)$", RegexOption.IGNORE_CASE), "")
-            .replace(Regex(" \\(Aniyomi\\)$", RegexOption.IGNORE_CASE), "")
-            .replace(Regex(" \\(Anime\\)$", RegexOption.IGNORE_CASE), "")
-            .replace(Regex(" \\(Novel\\)$", RegexOption.IGNORE_CASE), "")
-            .trim()
+        val displayName = remember(extension.name) {
+            extension.name.replace(EXTENSION_SUFFIX_REGEX, "").trim()
+        }
 
         Text(
             text = displayName,
@@ -352,17 +399,27 @@ private fun ExtensionItemContent(
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,
         )
+        val repoOriginLabel = when (extension) {
+            is Extension.Available -> formatCompactRepoOriginLabel(extension.resolvedStoreName)
+            is Extension.Installed -> formatCompactRepoOriginLabel(
+                originRepoName = extension.resolvedStoreName,
+                updateRepoName = extension.updateStoreName,
+            )
+            is Extension.Untrusted -> formatCompactRepoOriginLabel(extension.storeName)
+        }
         // Won't look good but it's not like we can ellipsize overflowing content
         FlowRow(
             modifier = Modifier.secondaryItemAlpha(),
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
         ) {
             ProvideTextStyle(value = MaterialTheme.typography.bodySmall) {
-                var hasAlreadyShownAnElement by remember { mutableStateOf(false) }
-                if (extension is Extension.Installed && extension.lang.isNotEmpty()) {
+                var hasAlreadyShownAnElement = false
+                val lang = extension.lang
+                if (!lang.isNullOrEmpty()) {
                     hasAlreadyShownAnElement = true
                     Text(
-                        text = LocaleHelper.getSourceDisplayName(extension.lang, LocalContext.current),
+                        text = FlagEmoji.getEmojiLangFlag(lang) + " " +
+                            LocaleHelper.getSourceDisplayName(lang, LocalContext.current),
                     )
                 }
 
@@ -371,6 +428,16 @@ private fun ExtensionItemContent(
                     hasAlreadyShownAnElement = true
                     Text(
                         text = extension.versionName,
+                    )
+                }
+
+                if (repoOriginLabel != null) {
+                    if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
+                    hasAlreadyShownAnElement = true
+                    Text(
+                        text = repoOriginLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -391,8 +458,16 @@ private fun ExtensionItemContent(
                     )
                 }
 
+                if (extension is Extension.Installed && !extension.isShared) {
+                    if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
+                    hasAlreadyShownAnElement = true
+                    Text(
+                        text = stringResource(MR.strings.ext_installer_private),
+                    )
+                }
+
                 if (!installStep.isCompleted()) {
-                    DotSeparatorNoSpaceText()
+                    if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
                     Text(
                         text = when (installStep) {
                             InstallStep.Pending -> stringResource(MR.strings.ext_pending)

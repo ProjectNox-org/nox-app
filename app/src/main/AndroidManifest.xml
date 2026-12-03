@@ -51,6 +51,9 @@
         <package android:name="dev.anilbeesetti.nextplayer" />
         <package android:name="com.mxtech.videoplayer.ad" />
         <package android:name="com.mxtech.videoplayer.pro" />
+        <package android:name="com.discord" />
+        <package android:name="com.discord.ptb" />
+        <package android:name="com.discord.canary" />
     </queries>
 
     <application
@@ -123,6 +126,17 @@
 
                 <data android:scheme="mihon" />
                 <data android:host="extension-store" />
+            </intent-filter>
+
+            <!-- Authorized Discord OAuth2 PKCE callback -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="nox-discord" />
+                <data android:host="oauth" />
             </intent-filter>
 
             <!-- Open backup files -->
@@ -200,6 +214,43 @@
             android:launchMode="singleTask" />
 
         <activity
+            android:name=".ui.reader.ExternalPdfActivity"
+            android:exported="false"
+            android:launchMode="singleTask" />
+
+        <activity
+            android:name=".ui.reader.LocalDocumentActivity"
+            android:exported="true"
+            android:label="@string/doc_open_title"
+            android:launchMode="standard"
+            android:theme="@style/Theme.Tachiyomi">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:pathPattern=".*\\.pdf" />
+                <data android:pathPattern=".*\\.PDF" />
+                <data android:pathPattern=".*\\.epub" />
+                <data android:pathPattern=".*\\.EPUB" />
+                <data android:pathPattern=".*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\.epub" />
+                <data android:pathPattern=".*\\..*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\..*\\.epub" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".ui.reader.ReaderActivity"
             android:exported="false"
             android:launchMode="singleTask">
@@ -248,7 +299,9 @@
         <activity
             android:name=".ui.setting.track.TrackLoginActivity"
             android:exported="true"
-            android:label="@string/track_activity_name">
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/nox_track_activity_name">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -343,6 +396,11 @@
             android:name="eu.kanade.tachiyomi.ui.player.cast.CastProxyServerService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name="eu.kanade.tachiyomi.data.discord.DiscordRpcService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
     </application>
 

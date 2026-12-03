@@ -1,0 +1,353 @@
+package eu.kanade.translation.recognizer
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import eu.kanade.translation.model.TranslationBlock
+import eu.kanade.translation.model.TranslationRegion
+import eu.kanade.translation.model.sourceRegion
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Pixel-level barrier detector between two candidate OCR/balloon blocks.
+ * Detects:
+ * 1. Continuous dark panel divider strokes spanning the gap axis.
+ * 2. Panel gutters (uniform strip flanked by frame borders or stark luminance shift).
+ * 3. Distinct speech-balloon outline walls between two separate balloon interiors.
+ *
+ * Works across traditional framed manga/manhua panels AND borderless webtoons without
+ * mutating or retaining the bitmap.
+ */
+class PanelBarrierDetector(
+    private val bitmap: Bitmap,
+    private val pageWidth: Int,
+    private val pageHeight: Int,
+) {
+    private val scaleX = bitmap.width / pageWidth.coerceAtLeast(1).toFloat()
+    private val scaleY = bitmap.height / pageHeight.coerceAtLeast(1).toFloat()
+
+    fun hasBarrierBetween(a: TranslationBlock, b: TranslationBlock): Boolean {
+        if (bitmap.width < 8 || bitmap.height < 8) return false
+        val regA = a.sourceRegion()
+        val regB = b.sourceRegion()
+        val glyH = maxOf(a.symHeight, b.symHeight).coerceAtLeast(8f)
+
+        val overlapX0 = maxOf(regA.x, regB.x)
+        val overlapX1 = minOf(regA.x + regA.width, regB.x + regB.width)
+        val overlapY0 = maxOf(regA.y, regB.y)
+        val overlapY1 = minOf(regA.y + regA.height, regB.y + regB.height)
+
+        val verticalGap = maxOf(regA.y - (regB.y + regB.height), regB.y - (regA.y + regA.height), 0f)
+        val horizontalGap = maxOf(regA.x - (regB.x + regB.width), regB.x - (regA.x + regA.width), 0f)
+
+        // Stacked blocks sharing horizontal span: scan horizontal divider strokes in the vertical gap.
+        if (verticalGap >= 1f && overlapX1 - overlapX0 > 0f) {
+            val topBlock = if (regA.y <= regB.y) regA else regB
+            val bottomBlock = if (regA.y <= regB.y) regB else regA
+            val gapStartY = topBlock.y + topBlock.height
+            val gapEndY = bottomBlock.y
+            val xStart = maxOf(overlapX0 - glyH * 0.2f, minOf(regA.x, regB.x))
+            val xEnd = minOf(overlapX1 + glyH * 0.2f, maxOf(regA.x + regA.width, regB.x + regB.width))
+            if (hasHorizontalPanelOrOutlineBarrier(xStart, xEnd, gapStartY, gapEndY, a, b)) {
+                return true
+            }
+        }
+
+        // Side-by-side blocks sharing vertical span (or diagonal neighbors): scan vertical divider strokes.
+        if (horizontalGap >= 1f && overlapY1 - overlapY0 > 0f) {
+            val leftBlock = if (regA.x <= regB.x) regA else regB
+            val rightBlock = if (regA.x <= regB.x) regB else regA
+            val gapStartX = leftBlock.x + leftBlock.width
+            val gapEndX = rightBlock.x
+            val yStart = maxOf(overlapY0 - glyH * 0.2f, minOf(regA.y, regB.y))
+            val yEnd = minOf(overlapY1 + glyH * 0.2f, maxOf(regA.y + regA.height, regB.y + regB.height))
+            if (hasVerticalPanelOrOutlineBarrier(gapStartX, gapEndX, yStart, yEnd, a, b)) {
+                return true
+            }
+        }
+
+        // Diagonal separation without axis overlap: trace rays between nearest edges + centers.
+        if (verticalGap >= 1f && horizontalGap >= 1f) {
+            if (hasRayBarrierBetweenCenters(regA, regB, a, b)) return true
+        }
+
+        // Connected figure-8 / multi-compartment balloon waist check: two lobes joined by a clear
+        // neck (vertical, horizontal, or diagonal) belong to separate dialogue compartments.
+        if (hasConnectedBalloonPinch(regA, regB, a, b, glyH)) return true
+
+        return false
+    }
+
+    private fun hasConnectedBalloonPinch(
+        regA: TranslationRegion,
+        regB: TranslationRegion,
+        a: TranslationBlock,
+        b: TranslationBlock,
+        glyH: Float,
+    ): Boolean {
+        val bgA = a.backgroundColor ?: return false
+        val bgB = b.backgroundColor ?: return false
+        if (!nearColor(bgA, bgB) && !(isLightColor(bgA) && isLightColor(bgB))) return false
+        val verticalGap = maxOf(regA.y - (regB.y + regB.height), regB.y - (regA.y + regA.height), 0f)
+        val horizontalGap = maxOf(regA.x - (regB.x + regB.width), regB.x - (regA.x + regB.width), 0f)
+        if (verticalGap < glyH * 0.85f && horizontalGap < glyH * 1.0f) return false
+
+        val cxA = (regA.x + regA.width * 0.5f) * scaleX
+        val cyA = (regA.y + regA.height * 0.5f) * scaleY
+        val cxB = (regB.x + regB.width * 0.5f) * scaleX
+        val cyB = (regB.y + regB.height * 0.5f) * scaleY
+        val dx = cxB - cxA
+        val dy = cyB - cyA
+        val dist = kotlin.math.hypot(dx, dy)
+        if (dist < 16f) return false
+        val ux = dx / dist
+        val uy = dy / dist
+        val nx = -uy
+        val ny = ux
+
+        val maxSearch = maxOf(bitmap.width, bitmap.height) / 2
+        val steps = 20
+        val chords = IntArray(steps + 1)
+        fun isClearInterior(px: Int, py: Int, midColor: Int): Boolean {
+            if (px !in 0 until bitmap.width || py !in 0 until bitmap.height) return false
+            val pageX = px / scaleX
+            val pageY = py / scaleY
+            if (containsPoint(regA, pageX, pageY) || containsPoint(regB, pageX, pageY)) return true
+            val c = bitmap.getPixel(px, py)
+            if (nearColor(c, bgA) || nearColor(c, bgB)) return true
+            // Dark glyph ink inside neighboring text can sit inside the clear lobe; stop only on border/exterior
+            return luminance(c) >= BUBBLE_OUTLINE_LUMA && nearColor(c, midColor)
+        }
+
+        val midBg = Color.rgb(
+            (Color.red(bgA) + Color.red(bgB)) / 2,
+            (Color.green(bgA) + Color.green(bgB)) / 2,
+            (Color.blue(bgA) + Color.blue(bgB)) / 2,
+        )
+        for (i in 0..steps) {
+            val mx = cxA + dx * (i.toFloat() / steps)
+            val my = cyA + dy * (i.toFloat() / steps)
+            val cx = mx.roundToInt()
+            val cy = my.roundToInt()
+            if (!isClearInterior(cx, cy, midBg)) {
+                chords[i] = 0
+                continue
+            }
+            var pos = 0
+            for (k in 1..maxSearch) {
+                val sx = (mx + nx * k).roundToInt()
+                val sy = (my + ny * k).roundToInt()
+                if (!isClearInterior(sx, sy, midBg)) break
+                pos++
+            }
+            var neg = 0
+            for (k in 1..maxSearch) {
+                val sx = (mx - nx * k).roundToInt()
+                val sy = (my - ny * k).roundToInt()
+                if (!isClearInterior(sx, sy, midBg)) break
+                neg++
+            }
+            chords[i] = pos + neg + 1
+        }
+        val lobeA = (0..4).maxOf { chords[it] }
+        val lobeB = (16..20).maxOf { chords[it] }
+        val waistMin = (4..16).minOf { chords[it] }
+        val minLobe = minOf(lobeA, lobeB)
+        return minLobe >= 16 && waistMin <= minLobe * 0.68f && lobeA >= waistMin * 1.32f && lobeB >= waistMin * 1.32f
+    }
+
+    private fun hasHorizontalPanelOrOutlineBarrier(
+        pageX0: Float,
+        pageX1: Float,
+        gapTopPage: Float,
+        gapBottomPage: Float,
+        a: TranslationBlock,
+        b: TranslationBlock,
+    ): Boolean {
+        val x0 = toBitmapX(pageX0)
+        val x1 = toBitmapX(pageX1)
+        if (x1 - x0 < 6) return false
+        val yPad = maxOf(2, toBitmapY(3f))
+        val y0 = (toBitmapY(gapTopPage) - 2).coerceIn(0, bitmap.height - 1)
+        val y1 = (toBitmapY(gapBottomPage) + 2).coerceIn(y0, bitmap.height - 1)
+        if (y1 < y0) return false
+
+        val stepX = maxOf(1, (x1 - x0) / 28)
+        var strokeRows = 0
+        var borderBandDarkRows = 0
+        val bothLightBalloons = isLightColor(a.backgroundColor) && isLightColor(b.backgroundColor)
+        var darkGutterRows = 0
+        var checkedRows = 0
+
+        for (y in y0..y1) {
+            var total = 0
+            var darkCount = 0
+            var midDarkCount = 0
+            var lumSum = 0L
+            for (x in x0..x1 step stepX) {
+                val lum = luminance(bitmap.getPixel(x, y))
+                total++
+                lumSum += lum
+                if (lum < DARK_FRAME_LUMA) darkCount++
+                if (lum < BUBBLE_OUTLINE_LUMA) midDarkCount++
+            }
+            if (total == 0) continue
+            checkedRows++
+            val darkRatio = darkCount.toFloat() / total
+            val outlineRatio = midDarkCount.toFloat() / total
+            val avgLum = lumSum.toFloat() / total
+
+            if (darkRatio >= PANEL_LINE_COVERAGE) return true
+            if (outlineRatio >= BUBBLE_WALL_COVERAGE) strokeRows++
+            if (darkRatio >= 0.35f) borderBandDarkRows++
+            if (bothLightBalloons && avgLum < SCENERY_GUTTER_LUMA) darkGutterRows++
+        }
+
+        if (strokeRows >= 1 && (a.balloonDetected && b.balloonDetected && disjointLayouts(a.layoutRegion, b.layoutRegion))) {
+            return true
+        }
+        if (borderBandDarkRows >= 2 || strokeRows >= 2) return true
+        if (bothLightBalloons && checkedRows >= 4 && darkGutterRows * 2 >= checkedRows) return true
+        // Also check center-to-center ray in the vertical gap in case the overlap span missed a curved bubble boundary
+        return a.balloonDetected && b.balloonDetected && disjointLayouts(a.layoutRegion, b.layoutRegion) &&
+            hasRayBarrierBetweenCenters(a.sourceRegion(), b.sourceRegion(), a, b)
+    }
+
+    private fun hasVerticalPanelOrOutlineBarrier(
+        gapLeftPage: Float,
+        gapRightPage: Float,
+        pageY0: Float,
+        pageY1: Float,
+        a: TranslationBlock,
+        b: TranslationBlock,
+    ): Boolean {
+        val y0 = toBitmapY(pageY0)
+        val y1 = toBitmapY(pageY1)
+        if (y1 - y0 < 6) return false
+        val x0 = (toBitmapX(gapLeftPage) - 2).coerceIn(0, bitmap.width - 1)
+        val x1 = (toBitmapX(gapRightPage) + 2).coerceIn(x0, bitmap.width - 1)
+        if (x1 < x0) return false
+
+        val stepY = maxOf(1, (y1 - y0) / 28)
+        var strokeCols = 0
+        var borderBandDarkCols = 0
+        val bothLightBalloons = isLightColor(a.backgroundColor) && isLightColor(b.backgroundColor)
+        var darkGutterCols = 0
+        var checkedCols = 0
+
+        for (x in x0..x1) {
+            var total = 0
+            var darkCount = 0
+            var midDarkCount = 0
+            var lumSum = 0L
+            for (y in y0..y1 step stepY) {
+                val lum = luminance(bitmap.getPixel(x, y))
+                total++
+                lumSum += lum
+                if (lum < DARK_FRAME_LUMA) darkCount++
+                if (lum < BUBBLE_OUTLINE_LUMA) midDarkCount++
+            }
+            if (total == 0) continue
+            checkedCols++
+            val darkRatio = darkCount.toFloat() / total
+            val outlineRatio = midDarkCount.toFloat() / total
+            val avgLum = lumSum.toFloat() / total
+
+            if (darkRatio >= PANEL_LINE_COVERAGE) return true
+            if (outlineRatio >= BUBBLE_WALL_COVERAGE) strokeCols++
+            if (darkRatio >= 0.35f) borderBandDarkCols++
+            if (bothLightBalloons && avgLum < SCENERY_GUTTER_LUMA) darkGutterCols++
+        }
+
+        if (strokeCols >= 1 && (a.balloonDetected && b.balloonDetected && disjointLayouts(a.layoutRegion, b.layoutRegion))) {
+            return true
+        }
+        if (borderBandDarkCols >= 2 || strokeCols >= 2) return true
+        if (bothLightBalloons && checkedCols >= 4 && darkGutterCols * 2 >= checkedCols) return true
+        return a.balloonDetected && b.balloonDetected && disjointLayouts(a.layoutRegion, b.layoutRegion) &&
+            hasRayBarrierBetweenCenters(a.sourceRegion(), b.sourceRegion(), a, b)
+    }
+
+    private fun hasRayBarrierBetweenCenters(
+        regA: TranslationRegion,
+        regB: TranslationRegion,
+        a: TranslationBlock,
+        b: TranslationBlock,
+    ): Boolean {
+        val cxA = regA.x + regA.width * 0.5f
+        val cyA = regA.y + regA.height * 0.5f
+        val cxB = regB.x + regB.width * 0.5f
+        val cyB = regB.y + regB.height * 0.5f
+
+        val bgA = a.backgroundColor
+        val bgB = b.backgroundColor
+        val samples = 24
+        var hitRays = 0
+        val offsets = floatArrayOf(-0.22f, 0f, 0.22f)
+        for (off in offsets) {
+            val sx = toBitmapX(cxA + regA.width * off * 0.5f)
+            val sy = toBitmapY(cyA + regA.height * off * 0.5f)
+            val ex = toBitmapX(cxB + regB.width * off * 0.5f)
+            val ey = toBitmapY(cyB + regB.height * off * 0.5f)
+            var darkBarrierSteps = 0
+            for (i in 1 until samples) {
+                val t = i.toFloat() / samples
+                val px = (sx + (ex - sx) * t).roundToInt().coerceIn(0, bitmap.width - 1)
+                val py = (sy + (ey - sy) * t).roundToInt().coerceIn(0, bitmap.height - 1)
+                val pageX = px / scaleX
+                val pageY = py / scaleY
+                // Ignore glyph ink inside source boxes; inspect only the space outside both source text rects
+                if (containsPoint(regA, pageX, pageY) || containsPoint(regB, pageX, pageY)) continue
+                val color = bitmap.getPixel(px, py)
+                val lum = luminance(color)
+                if (lum < BUBBLE_OUTLINE_LUMA) {
+                    darkBarrierSteps++
+                } else if (bgA != null && bgB != null &&
+                    !nearColor(color, bgA) && !nearColor(color, bgB)
+                ) {
+                    darkBarrierSteps++
+                }
+            }
+            if (darkBarrierSteps >= 2) hitRays++
+        }
+        return hitRays >= 2
+    }
+
+    private fun disjointLayouts(first: TranslationRegion?, second: TranslationRegion?): Boolean {
+        if (first == null || second == null) return false
+        val iw = (minOf(first.x + first.width, second.x + second.width) - maxOf(first.x, second.x)).coerceAtLeast(0f)
+        val ih = (minOf(first.y + first.height, second.y + second.height) - maxOf(first.y, second.y)).coerceAtLeast(0f)
+        val interArea = iw * ih
+        val smaller = minOf(first.width * first.height, second.width * second.height).coerceAtLeast(1f)
+        return interArea / smaller < 0.12f
+    }
+
+    private fun containsPoint(r: TranslationRegion, x: Float, y: Float): Boolean =
+        x in r.x..(r.x + r.width) && y in r.y..(r.y + r.height)
+
+    private fun nearColor(c1: Int, c2: Int): Boolean {
+        val dr = Color.red(c1) - Color.red(c2)
+        val dg = Color.green(c1) - Color.green(c2)
+        val db = Color.blue(c1) - Color.blue(c2)
+        return dr * dr + dg * dg + db * db <= 2_800
+    }
+
+    private fun isLightColor(color: Int?): Boolean = color != null && luminance(color) >= 175
+
+    private fun toBitmapX(pageX: Float): Int =
+        (pageX * scaleX).roundToInt().coerceIn(0, bitmap.width - 1)
+
+    private fun toBitmapY(pageY: Float): Int =
+        (pageY * scaleY).roundToInt().coerceIn(0, bitmap.height - 1)
+
+    private fun luminance(color: Int): Int =
+        (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
+
+    companion object {
+        private const val DARK_FRAME_LUMA = 85
+        private const val BUBBLE_OUTLINE_LUMA = 120
+        private const val SCENERY_GUTTER_LUMA = 148
+        private const val PANEL_LINE_COVERAGE = 0.55f
+        private const val BUBBLE_WALL_COVERAGE = 0.45f
+    }
+}

@@ -7,26 +7,38 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -36,9 +48,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.presentation.layout.LocalOpenYokaiOverflow
+import eu.kanade.presentation.theme.background.LocalNoxBackgroundActive
 import kotlinx.coroutines.launch
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.TabText
@@ -59,32 +74,47 @@ fun TabbedScreen(
 ) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val bgActive = LocalNoxBackgroundActive.current
+    val openYokaiOverflow = LocalOpenYokaiOverflow.current
 
     Scaffold(
         modifier = if (nestedScrollConnection != null) Modifier.nestedScroll(nestedScrollConnection) else Modifier,
+        containerColor = if (bgActive) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {
             val tab = tabs[state.currentPage]
             val searchEnabled = tab.searchEnabled
 
             Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
+                color = if (bgActive) Color.Transparent else MaterialTheme.colorScheme.surface,
+                tonalElevation = if (bgActive) 0.dp else 2.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column {
                     SearchToolbar(
-                    titleContent = {
-                        androidx.compose.foundation.layout.Row(
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            navigationIcon?.invoke()
-                            AppBarTitle(title ?: titleRes?.let { stringResource(it) })
-                        }
-                    },
-                    searchEnabled = searchEnabled,
-                    searchQuery = if (searchEnabled) searchQuery else null,
-                    onChangeSearchQuery = onChangeSearchQuery,
-                        actions = { AppBarActions(tab.actions) },
+                        titleContent = {
+                            androidx.compose.foundation.layout.Row(
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            ) {
+                                navigationIcon?.invoke()
+                                AppBarTitle(title ?: titleRes?.let { stringResource(it) })
+                            }
+                        },
+                        backgroundColor = if (bgActive) Color.Transparent else null,
+                        searchEnabled = searchEnabled,
+                        searchQuery = if (searchEnabled) searchQuery else null,
+                        onChangeSearchQuery = onChangeSearchQuery,
+                        actions = {
+                            val actionsWithOverflow = if (openYokaiOverflow != null) {
+                                tab.actions + AppBar.Action(
+                                    title = stringResource(tachiyomi.i18n.MR.strings.label_more),
+                                    icon = Icons.Outlined.MoreVert,
+                                    onClick = openYokaiOverflow,
+                                )
+                            } else {
+                                tab.actions
+                            }
+                            AppBarActions(actionsWithOverflow)
+                        },
                     )
                     if (topContent != null) {
                         AnimatedVisibility(
@@ -99,7 +129,7 @@ fun TabbedScreen(
                 }
             }
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { NoxSnackbarHost(hostState = snackbarHostState) },
     ) { contentPadding ->
         Column(
             modifier = Modifier.padding(
@@ -108,63 +138,65 @@ fun TabbedScreen(
                 end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
             ),
         ) {
-            if (tabs.size > 3) {
-                ScrollableTabRow(
-                    selectedTabIndex = state.currentPage,
-                    modifier = Modifier.zIndex(1f),
-                    edgePadding = 0.dp,
-                    indicator = {},
-                    divider = {},
-                ) {
-                    tabs.forEachIndexed { index, tab ->
-                        Tab(
-                            selected = state.currentPage == index,
-                            onClick = { scope.launch { state.animateScrollToPage(index) } },
-                            selectedContentColor = MaterialTheme.colorScheme.onPrimary,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp, vertical = 8.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (state.currentPage ==
-                                        index
-                                    ) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                ),
-                            text = { TabText(text = stringResource(tab.titleRes), badgeCount = tab.badgeNumber) },
-                        )
-                    }
-                }
-            } else {
-                TabRow(
-                    selectedTabIndex = state.currentPage,
-                    modifier = Modifier.zIndex(1f),
-                    indicator = {},
-                    divider = {},
-                ) {
-                    tabs.forEachIndexed { index, tab ->
-                        Tab(
-                            selected = state.currentPage == index,
-                            onClick = { scope.launch { state.animateScrollToPage(index) } },
-                            selectedContentColor = MaterialTheme.colorScheme.onPrimary,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp, vertical = 8.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (state.currentPage ==
-                                        index
-                                    ) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                ),
-                            text = { TabText(text = stringResource(tab.titleRes), badgeCount = tab.badgeNumber) },
-                        )
+            val tabBarModifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (bgActive) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                )
+                .border(
+                    width = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    shape = RoundedCornerShape(14.dp),
+                )
+                .zIndex(1f)
+
+            BoxWithConstraints(modifier = tabBarModifier) {
+                val barWidth = maxWidth
+                ProvideTextStyle(value = MaterialTheme.typography.titleSmall) {
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .widthIn(min = barWidth)
+                            .padding(horizontal = 3.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        tabs.forEachIndexed { index, tab ->
+                            val selected = state.currentPage == index
+                            val contentColor = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            CompositionLocalProvider(LocalContentColor provides contentColor) {
+                                Box(
+                                    modifier = Modifier
+                                        .height(30.dp)
+                                        .padding(horizontal = 2.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (selected) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        )
+                                        .clickable(role = Role.Tab) {
+                                            scope.launch { state.animateScrollToPage(index) }
+                                        }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    TabText(text = stringResource(tab.titleRes), badgeCount = tab.badgeNumber)
+                                }
+                            }
+                        }
                     }
                 }
             }

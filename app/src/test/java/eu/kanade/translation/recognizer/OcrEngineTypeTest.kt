@@ -5,7 +5,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -15,43 +14,39 @@ import tachiyomi.domain.translation.TranslationPreferences
 class OcrEngineTypeTest {
 
     @Test
-    fun `ml kit is the default for unknown preference values`() {
-        assertEquals(OcrEngineType.ML_KIT, OcrEngineType.fromPreferenceValue(-1))
-        assertEquals(OcrEngineType.ML_KIT, OcrEngineType.fromPreferenceValue(99))
+    fun `recommended engine is the default for unknown preference values`() {
+        assertEquals(OcrEngineType.DEFAULT_RECOMMENDED, OcrEngineType.fromPreferenceValue(-1))
+        assertEquals(OcrEngineType.DEFAULT_RECOMMENDED, OcrEngineType.fromPreferenceValue(99))
     }
 
     @Test
-    fun `invalid stored preference is reset to ml kit`() {
+    fun `invalid stored preference is reset to recommended engine`() {
         val preference = TestPreference(99)
 
-        assertEquals(OcrEngineType.ML_KIT, OcrEngineType.fromPref(preference))
-        assertEquals(OcrEngineType.ML_KIT.preferenceValue, preference.get())
+        assertEquals(OcrEngineType.DEFAULT_RECOMMENDED, OcrEngineType.fromPref(preference))
+        assertEquals(OcrEngineType.DEFAULT_RECOMMENDED.preferenceValue, preference.get())
     }
 
     @Test
-    fun `legacy paddle preference falls back to ml kit and engine keeps language support`() {
+    fun `paddle ocr and all curated engines resolve cleanly and separate local vs online`() {
         val preference = TestPreference(OcrEngineType.PADDLE_OCR.preferenceValue)
 
-        assertEquals(OcrEngineType.ML_KIT, OcrEngineType.fromPreferenceValue(1))
-        assertEquals(OcrEngineType.ML_KIT, OcrEngineType.fromPref(preference))
-        assertEquals(OcrEngineType.ML_KIT.preferenceValue, preference.get())
-        assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.ENGLISH))
-        assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.CHINESE))
-        assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.JAPANESE))
-        assertTrue(OcrEngineType.PADDLE_OCR.supports(TextRecognizerLanguage.KOREAN))
-    }
-
-    @Test
-    fun `ml kit supports every existing source language`() {
+        assertEquals(OcrEngineType.PADDLE_OCR, OcrEngineType.fromPreferenceValue(1))
+        assertEquals(OcrEngineType.PADDLE_OCR, OcrEngineType.fromPref(preference))
+        assertEquals(OcrEngineType.PADDLE_OCR.preferenceValue, preference.get())
+        assertTrue(TextRecognizerLanguage.entries.all(OcrEngineType.PADDLE_OCR::supports))
         assertTrue(TextRecognizerLanguage.entries.all(OcrEngineType.ML_KIT::supports))
+
+        assertTrue(OcrEngineType.localEntries.all { it.isLocalOffline && !it.requiresApiKey })
+        assertTrue(OcrEngineType.onlineEntries.all { it.isOnlineApi && it.requiresApiKey })
     }
 
     @Test
-    fun `translation preferences keep ml kit as the backward compatible default`() {
+    fun `translation preferences preserve stable ocr_engine key`() {
         val preferences = TranslationPreferences(InMemoryPreferenceStore())
 
         assertEquals("ocr_engine", preferences.ocrEngine().key())
-        assertEquals(OcrEngineType.ML_KIT.preferenceValue, preferences.ocrEngine().get())
+        assertEquals(OcrEngineType.AUTO_SMART.preferenceValue, preferences.ocrEngine().get())
     }
 }
 
@@ -70,7 +65,7 @@ private class TestPreference(initialValue: Int) : Preference<Int> {
 
     override fun delete() = Unit
 
-    override fun defaultValue(): Int = OcrEngineType.ML_KIT.preferenceValue
+    override fun defaultValue(): Int = OcrEngineType.DEFAULT_RECOMMENDED.preferenceValue
 
     override fun changes(): Flow<Int> = state
 

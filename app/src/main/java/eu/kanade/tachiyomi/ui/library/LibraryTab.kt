@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -44,6 +46,7 @@ import eu.kanade.presentation.library.components.LibraryContent
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
 import eu.kanade.presentation.more.onboarding.GETTING_STARTED_URL
+import eu.kanade.presentation.theme.background.LocalNoxBackgroundActive
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
@@ -118,6 +121,19 @@ data object LibraryTab : Tab {
             isMediaSelectorVisible = true
         }
 
+        LaunchedEffect(selectedMedia) {
+            runCatching {
+                val screen = when (selectedMedia) {
+                    "Anime" -> eu.kanade.tachiyomi.data.discord.DiscordAppScreen.LIBRARY_ANIME
+                    "Novel" -> eu.kanade.tachiyomi.data.discord.DiscordAppScreen.LIBRARY_NOVEL
+                    else -> eu.kanade.tachiyomi.data.discord.DiscordAppScreen.LIBRARY_MANGA
+                }
+                val isIncognito = Injekt.get<eu.kanade.domain.base.BasePreferences>().incognitoMode.get()
+                Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>()
+                    .updateAppNavigationPresence(screen, isIncognito = isIncognito)
+            }
+        }
+
         val nestedScrollConnection = remember {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -147,6 +163,11 @@ data object LibraryTab : Tab {
 
         Scaffold(
             modifier = Modifier.nestedScroll(nestedScrollConnection),
+            containerColor = if (LocalNoxBackgroundActive.current) {
+                Color.Transparent
+            } else {
+                MaterialTheme.colorScheme.background
+            },
             topBar = { scrollBehavior ->
                 val defaultTitleRes = when (selectedMedia) {
                     "Anime" -> MR.strings.browse_media_anime
@@ -185,7 +206,7 @@ data object LibraryTab : Tab {
                     searchQuery = state.searchQuery,
                     onSearchQueryChange = viewModel::search,
                     // For scroll overlay when no tab
-                    scrollBehavior = scrollBehavior.takeIf { !state.showCategoryTabs },
+                    scrollBehavior = scrollBehavior.takeIf { !state.showEffectiveCategoryTabs },
                     isMediaSelectorVisible = isMediaSelectorVisible,
                 )
             },
@@ -209,7 +230,12 @@ data object LibraryTab : Tab {
                         .takeIf { seriesMergingEnabled && state.selectionContainsMerged },
                 )
             },
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            snackbarHost = {
+                eu.kanade.presentation.components.NoxSnackbarHost(
+                    hostState = snackbarHostState,
+                    applyHomeBottomBarPadding = !state.selectionMode,
+                )
+            },
         ) { contentPadding ->
             when {
                 state.isLoading -> {
@@ -224,7 +250,8 @@ data object LibraryTab : Tab {
                         contentPadding = contentPadding,
                         currentPage = state.coercedActiveCategoryIndex,
                         hasActiveFilters = state.hasActiveFilters,
-                        showPageTabs = state.showCategoryTabs || !state.searchQuery.isNullOrEmpty(),
+                        hasCustomCategories = state.hasCustomCategories,
+                        showPageTabs = state.hasCustomCategories && (state.showCategoryTabs || !state.searchQuery.isNullOrEmpty()),
                         onChangeCurrentPage = viewModel::updateActiveCategoryIndex,
                         onClickManga = { navigator.push(MangaScreen(it)) },
                         onContinueReadingClicked = { it: LibraryManga ->
@@ -238,22 +265,12 @@ data object LibraryTab : Tab {
                                             ?: it.manga
                                     }
                                     val source = Injekt.get<SourceManager>().get(chapterManga.source)
-                                    val intent = when (source) {
-                                        is eu.kanade.tachiyomi.animesource.AnimeSource ->
-                                            eu.kanade.tachiyomi.ui.player.PlayerActivity.newIntent(
-                                                context,
-                                                chapter.mangaId,
-                                                chapter.id,
-                                            )
-                                        is eu.kanade.tachiyomi.source.INovelSource ->
-                                            eu.kanade.tachiyomi.ui.reader.NovelReaderActivity.newIntent(
-                                                context,
-                                                chapter.mangaId,
-                                                chapter.id,
-                                            )
-                                        else ->
-                                            ReaderActivity.newIntent(context, chapter.mangaId, chapter.id)
-                                    }
+                                    val intent = eu.kanade.tachiyomi.ui.reader.ChapterReaderRouter.newReaderIntent(
+                                        context = context,
+                                        manga = chapterManga,
+                                        chapter = chapter,
+                                        source = source,
+                                    )
                                     context.startActivity(intent)
                                 } else {
                                     snackbarHostState.showSnackbar(context.stringResource(MR.strings.no_next_chapter))

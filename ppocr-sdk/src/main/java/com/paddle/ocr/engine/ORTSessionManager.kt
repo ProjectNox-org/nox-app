@@ -37,21 +37,29 @@ class ORTSessionManager(
     fun loadModels(detAssetPath: String, recAssetPath: String) {
         val loadStart = System.currentTimeMillis()
         env = OrtEnvironment.getEnvironment()
+        val threads = minOf(Runtime.getRuntime().availableProcessors().coerceAtLeast(2), config.numThreads).coerceIn(2, 4)
         val opts = OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            setIntraOpNumThreads(config.numThreads)
+            setIntraOpNumThreads(threads)
+            setInterOpNumThreads(1)
+            setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
+            setMemoryPatternOptimization(true)
+            runCatching { setCPUArenaAllocator(false) }
+            runCatching { addConfigEntry("session.memory.enable_memory_arena_shrinkage", "cpu:0") }
+            runCatching { addConfigEntry("session.use_env_allocators", "1") }
+            runCatching { addConfigEntry("session.set_denormal_as_zero", "1") }
         }
         try {
             val ortEnv = env ?: throw OCRError.ModelLoadFailed("OCR", Exception("Environment not initialized"))
-            val detBytes = readModelAsset(detAssetPath)
-            val recBytes = readModelAsset(recAssetPath)
+            val detModelFile = resolveModelFile(detAssetPath)
+            val recModelFile = resolveModelFile(recAssetPath)
             try {
-                detSession = ortEnv.createSession(detBytes, opts)
+                detSession = ortEnv.createSession(detModelFile.absolutePath, opts)
             } catch (t: Throwable) {
                 throw OCRError.ModelLoadFailed("detection", t)
             }
             try {
-                recSession = ortEnv.createSession(recBytes, opts)
+                recSession = ortEnv.createSession(recModelFile.absolutePath, opts)
             } catch (t: Throwable) {
                 detSession?.close()
                 detSession = null
@@ -104,14 +112,43 @@ class ORTSessionManager(
         }
     }
 
-    private fun readModelAsset(assetPath: String): ByteArray {
-        val file = java.io.File(assetPath)
-        if (file.exists() && file.isFile) {
-            return file.readBytes()
+    private fun resolveModelFile(assetPath: String): java.io.File {
+        val directFile = java.io.File(assetPath)
+        if (directFile.exists() && directFile.isFile) {
+            return directFile
         }
+        val cacheRoot = java.io.File(context.noBackupFilesDir, "ppocr-models")
+        val targetFile = java.io.File(cacheRoot, assetPath)
+        val expectedSize = runCatching {
+            context.assets.openFd(assetPath).use { it.length }
+        }.getOrDefault(-1L)
+        if (targetFile.exists() && targetFile.isFile && targetFile.length() > 0L &&
+            (expectedSize <= 0L || targetFile.length() == expectedSize)
+        ) {
+            return targetFile
+        }
+        targetFile.parentFile?.mkdirs()
+        val tempFile = java.io.File(targetFile.parentFile, "${targetFile.name}.tmp")
         return try {
-            context.assets.open(assetPath).use { it.readBytes() }
+            context.assets.open(assetPath).use { input ->
+                tempFile.outputStream().use { output ->
+                    val buffer = ByteArray(65_536)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            }
+            if (targetFile.exists()) targetFile.delete()
+            if (!tempFile.renameTo(targetFile)) {
+                tempFile.copyTo(targetFile, overwrite = true)
+                tempFile.delete()
+            }
+            targetFile
         } catch (t: Throwable) {
+            tempFile.delete()
             throw OCRError.ModelNotFound(assetPath, t)
         }
     }

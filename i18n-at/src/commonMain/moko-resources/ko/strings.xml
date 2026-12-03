@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_category_translations">번역</string>
+    <string name="pref_translation_summary">만화·소설 자동 번역</string>
+    <string name="pref_group_setup">언어</string>
+    <string name="pref_group_engine">번역 엔진 및 자격 증명</string>
+    <string name="pref_group_ocr">OCR 및 인식</string>
+    <string name="pref_group_advanced">고급 및 성능</string>
+    <string name="novels">소설</string>
+    <string name="ext_repo_all">전체</string>
+    <string name="ext_group_by_repo">저장소별</string>
+    <string name="pref_translation_hub_manga_title">만화 번역</string>
+    <string name="pref_translation_hub_manga_summary">OCR, 말풍선 배치, 배경 복원, 언어, 다운로드 후 자동 번역 및 고급 설정</string>
+    <string name="pref_translation_hub_novel_title">소설 번역</string>
+    <string name="pref_translation_hub_novel_summary">독립 엔진, 언어, HTML 보존, 용어집, 일괄 대기열 및 오프라인 모드</string>
+    <string name="pref_manga_translation_title">만화 번역</string>
+    <string name="pref_novel_translation_title">소설 번역</string>
+    <string name="pref_group_layout_inpaint">레이아웃 및 인페인팅</string>
+    <string name="pref_group_download_auto_translate">다운로드 자동 번역</string>
+    <string name="pref_group_offline_fallback">오프라인 및 폴백</string>
+    <string name="pref_novel_group_general">일반 및 리더</string>
+    <string name="pref_novel_group_formatting">HTML 서식 및 용어집</string>
+    <string name="pref_novel_group_batch">일괄 대기열 및 병렬 처리</string>
+    <string name="language_auto">자동 감지</string>
+    <string name="dialog_select_ocr_title">OCR 엔진 선택</string>
+    <string name="dialog_select_translator_title">번역 엔진 선택</string>
+    <string name="dialog_local_offline_free">로컬 — 무료 및 오프라인</string>
+    <string name="dialog_online_api_section">클라우드 / API — 온라인</string>
+    <string name="dialog_action_close">닫기</string>
+    <string name="dialog_action_details">세부 정보</string>
+    <string name="common_yes">예</string>
+    <string name="common_no">아니요</string>
+</resources>

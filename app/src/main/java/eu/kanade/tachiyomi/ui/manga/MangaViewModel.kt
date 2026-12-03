@@ -901,7 +901,10 @@ class MangaViewModel(
             if (modifiedIndex < 0) return@updateSuccessState successState
 
             val newChapters = successState.chapters.toMutableList().apply {
-                val item = removeAt(modifiedIndex).copy(translationState = translation.status)
+                val item = removeAt(modifiedIndex).copy(
+                    translationState = translation.status,
+                    translationProgress = translation.progress,
+                )
                 add(modifiedIndex, item)
             }
             successState.copy(chapters = newChapters)
@@ -954,7 +957,8 @@ class MangaViewModel(
                 downloaded -> Download.State.DOWNLOADED
                 else -> Download.State.NOT_DOWNLOADED
             }
-            val translationState = if (!isAnime && !isNovel && downloadState == Download.State.DOWNLOADED) {
+            val hasLiveTranslation = translationManager.getQueuedTranslationOrNull(chapter.id) != null
+            val translationState = if (!isAnime && !isNovel && (downloadState == Download.State.DOWNLOADED || hasLiveTranslation)) {
                 translationManager.getChapterTranslationStatus(
                     chapter.id,
                     chapter.name,
@@ -965,11 +969,23 @@ class MangaViewModel(
             } else {
                 Translation.State.NOT_TRANSLATED
             }
+            val translationProgress = if (!isAnime && !isNovel && (downloadState == Download.State.DOWNLOADED || hasLiveTranslation)) {
+                translationManager.getChapterTranslationProgress(
+                    chapter.id,
+                    chapter.name,
+                    chapter.scanlator,
+                    chapterManga.title,
+                    chapterManga.source,
+                )
+            } else {
+                eu.kanade.translation.model.TranslationProgress()
+            }
 
             ChapterList.Item(
                 chapter = chapter,
                 downloadState = downloadState,
                 translationState = translationState,
+                translationProgress = translationProgress,
                 downloadProgress = activeAnimeDownload?.progress ?: (activeDownload?.progress ?: 0),
                 selected = chapter.id in selectedChapterIds,
             )
@@ -1132,10 +1148,15 @@ class MangaViewModel(
         action: ChapterTranslationAction,
     ) {
         when (action) {
-            ChapterTranslationAction.START -> {
+            ChapterTranslationAction.START, ChapterTranslationAction.RESUME -> {
                 if (item.downloadState != Download.State.DOWNLOADED) return
                 val manga = successState?.manga ?: return
                 viewModelScope.launchNonCancellable {
+                    if (action == ChapterTranslationAction.RESUME &&
+                        translationManager.resumeQueuedChapter(item.chapter.id)
+                    ) {
+                        return@launchNonCancellable
+                    }
                     val targetManga = resolveMangaFor(item.chapter.mangaId) ?: manga
                     translationManager.translateChapter(
                         targetManga,
@@ -1147,7 +1168,12 @@ class MangaViewModel(
             ChapterTranslationAction.CANCEL -> {
                 val activeTranslation = translationManager.getQueuedTranslationOrNull(item.chapter.id) ?: return
                 translationManager.cancelQueuedTranslation(activeTranslation)
-                updateTranslationState(activeTranslation.apply { status = Translation.State.NOT_TRANSLATED })
+                updateTranslationState(
+                    activeTranslation.apply {
+                        status = Translation.State.NOT_TRANSLATED
+                        updateProgress(eu.kanade.translation.model.TranslationStage.IDLE, 0, 0, null)
+                    },
+                )
             }
             ChapterTranslationAction.DELETE -> {
                 viewModelScope.launchNonCancellable {
@@ -1166,6 +1192,7 @@ class MangaViewModel(
                                 val newChapters = currentState.chapters.toMutableList().apply {
                                     val updated = removeAt(modifiedIndex).copy(
                                         translationState = Translation.State.NOT_TRANSLATED,
+                                        translationProgress = eu.kanade.translation.model.TranslationProgress(),
                                     )
                                     add(modifiedIndex, updated)
                                 }
@@ -1926,6 +1953,7 @@ sealed class ChapterList {
         val chapter: Chapter,
         val downloadState: Download.State,
         val translationState: Translation.State = Translation.State.NOT_TRANSLATED,
+        val translationProgress: eu.kanade.translation.model.TranslationProgress = eu.kanade.translation.model.TranslationProgress(),
         val downloadProgress: Int,
         val selected: Boolean = false,
     ) : ChapterList() {

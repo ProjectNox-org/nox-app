@@ -100,6 +100,7 @@ private fun AppThemesList(
                 TachiyomiTheme(
                     appTheme = appTheme,
                     amoled = amoled,
+                    applyCustomAccent = false,
                 ) {
                     AppThemePreviewItem(
                         selected = currentTheme == appTheme,

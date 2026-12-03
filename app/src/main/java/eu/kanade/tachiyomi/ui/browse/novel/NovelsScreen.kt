@@ -39,7 +39,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import eu.kanade.presentation.browse.components.BaseBrowseItem
+import eu.kanade.presentation.browse.components.ExtensionRepoFilterBar
+import eu.kanade.presentation.browse.components.formatCompactRepoOriginLabel
+import eu.kanade.presentation.browse.components.formatRepoOriginLabel
+import eu.kanade.presentation.manga.components.DotSeparatorNoSpaceText
 import eu.kanade.presentation.util.rememberResourceBitmapPainter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.extension.novel.model.NovelExtension
@@ -49,8 +54,11 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.icons.FlagEmoji
 import tachiyomi.presentation.core.theme.header
 import tachiyomi.presentation.core.util.secondaryItemAlpha
+
+private val novelIconPlaceholderPainter = ColorPainter(Color(0x1F888888))
 
 @Composable
 fun NovelsScreen(
@@ -58,8 +66,10 @@ fun NovelsScreen(
     contentPadding: PaddingValues,
     onInstallExtension: (NovelPlugin) -> Unit,
     onUninstallExtension: (String) -> Unit,
-    onUpdateExtension: (NovelPlugin) -> Unit,
+    onUpdateExtension: (NovelExtension.Installed) -> Unit,
     onOpenWebView: (NovelPlugin) -> Unit,
+    onSelectRepo: (String?) -> Unit = {},
+    onToggleGroupByRepo: () -> Unit = {},
 ) {
     var detailsExtension by remember { mutableStateOf<NovelExtension.Installed?>(null) }
     var uninstallConfirmPlugin by remember { mutableStateOf<NovelPlugin?>(null) }
@@ -67,8 +77,20 @@ fun NovelsScreen(
     FastScrollLazyColumn(
         contentPadding = contentPadding,
     ) {
+        if (state.availableRepos.isNotEmpty()) {
+            item(key = "novel-repo-filter-bar", contentType = "repoFilterBar") {
+                ExtensionRepoFilterBar(
+                    repos = state.availableRepos,
+                    selectedRepoUrl = state.selectedRepoUrl,
+                    groupByRepo = state.groupByRepo,
+                    onSelectRepo = onSelectRepo,
+                    onToggleGroupByRepo = onToggleGroupByRepo,
+                )
+            }
+        }
+
         if (state.updates.isNotEmpty()) {
-            item {
+            item(key = "novel-header-updates", contentType = "novelHeader") {
                 Text(
                     text = stringResource(MR.strings.ext_updates_pending),
                     modifier = Modifier
@@ -76,11 +98,15 @@ fun NovelsScreen(
                     style = MaterialTheme.typography.header,
                 )
             }
-            items(state.updates, key = { "update_${it.plugin.id}" }) { extension ->
+            items(
+                items = state.updates,
+                key = { "update_${it.plugin.id}_${it.plugin.repoUrl.orEmpty()}" },
+                contentType = { "novelExtension" },
+            ) { extension ->
                 NovelExtensionItem(
                     extension = extension,
                     onOpenDetails = { detailsExtension = extension },
-                    onAction = { onUpdateExtension(extension.plugin) },
+                    onAction = { onUpdateExtension(extension) },
                     onOpenWebView = { onOpenWebView(extension.plugin) },
                     isUpdate = true,
                 )
@@ -88,7 +114,7 @@ fun NovelsScreen(
         }
 
         if (state.installed.isNotEmpty()) {
-            item {
+            item(key = "novel-header-installed", contentType = "novelHeader") {
                 Text(
                     text = stringResource(MR.strings.ext_installed),
                     modifier = Modifier
@@ -96,7 +122,11 @@ fun NovelsScreen(
                     style = MaterialTheme.typography.header,
                 )
             }
-            items(state.installed, key = { "installed_${it.plugin.id}" }) { extension ->
+            items(
+                items = state.installed,
+                key = { "installed_${it.plugin.id}_${it.plugin.repoUrl.orEmpty()}" },
+                contentType = { "novelExtension" },
+            ) { extension ->
                 NovelExtensionItem(
                     extension = extension,
                     onOpenDetails = { detailsExtension = extension },
@@ -107,16 +137,20 @@ fun NovelsScreen(
             }
         }
 
-        if (state.available.isNotEmpty()) {
-            item {
+        state.availableSections.forEachIndexed { sectionIndex, (sectionHeader, sectionItems) ->
+            item(key = "novel-header-available-$sectionIndex-$sectionHeader", contentType = "novelHeader") {
                 Text(
-                    text = stringResource(MR.strings.ext_available),
+                    text = sectionHeader,
                     modifier = Modifier
                         .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
                     style = MaterialTheme.typography.header,
                 )
             }
-            items(state.available, key = { "available_${it.plugin.id}_${it.plugin.lang}" }) { extension ->
+            items(
+                items = sectionItems,
+                key = { "available_${it.plugin.id}_${it.plugin.lang}_${it.plugin.repoUrl.orEmpty()}" },
+                contentType = { "novelExtension" },
+            ) { extension ->
                 NovelExtensionItem(
                     extension = extension,
                     onOpenDetails = { onInstallExtension(extension.plugin) },
@@ -134,7 +168,7 @@ fun NovelsScreen(
             onDismissRequest = { detailsExtension = null },
             onUpdate = {
                 detailsExtension = null
-                onUpdateExtension(installed.plugin)
+                onUpdateExtension(installed)
             },
             onUninstall = {
                 detailsExtension = null
@@ -186,10 +220,17 @@ private fun NovelExtensionItem(
         onClickItem = onOpenDetails,
         icon = {
             if (!extension.plugin.iconUrl.isNullOrEmpty()) {
+                val context = LocalContext.current
+                val iconRequest = remember(context, extension.plugin.iconUrl) {
+                    ImageRequest.Builder(context)
+                        .data(extension.plugin.iconUrl)
+                        .size(128)
+                        .build()
+                }
                 AsyncImage(
-                    model = extension.plugin.iconUrl,
+                    model = iconRequest,
                     contentDescription = null,
-                    placeholder = ColorPainter(Color(0x1F888888)),
+                    placeholder = novelIconPlaceholderPainter,
                     error = rememberResourceBitmapPainter(id = R.mipmap.ic_default_source),
                     modifier = Modifier
                         .size(40.dp)
@@ -260,20 +301,39 @@ private fun NovelExtensionItem(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
             )
+            val repoOriginLabel = formatCompactRepoOriginLabel(
+                originRepoName = extension.plugin.resolvedRepoName,
+                updateRepoName = (extension as? NovelExtension.Installed)?.updateRepoName,
+            )
             FlowRow(
                 modifier = Modifier.secondaryItemAlpha(),
                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
             ) {
                 ProvideTextStyle(value = MaterialTheme.typography.bodySmall) {
+                    var hasAlreadyShownAnElement = false
                     if (extension.plugin.lang.isNotEmpty()) {
-                        Text(text = LocaleHelper.getSourceDisplayName(extension.plugin.lang, LocalContext.current))
+                        hasAlreadyShownAnElement = true
+                        Text(
+                            text = FlagEmoji.getEmojiLangFlag(extension.plugin.lang) + " " +
+                                LocaleHelper.getSourceDisplayName(extension.plugin.lang, LocalContext.current),
+                        )
                     }
                     if (extension.plugin.version.isNotEmpty()) {
-                        Text(text = "•")
+                        if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
+                        hasAlreadyShownAnElement = true
                         Text(text = extension.plugin.version)
                     }
+                    if (repoOriginLabel != null) {
+                        if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
+                        hasAlreadyShownAnElement = true
+                        Text(
+                            text = repoOriginLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (isUpdate) {
-                        Text(text = "•")
+                        if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
                         Text(
                             text = stringResource(MR.strings.ext_update),
                             color = MaterialTheme.colorScheme.primary,
@@ -328,6 +388,17 @@ private fun NovelExtensionDetailsDialog(
                     Text(
                         text = "${stringResource(MR.strings.version)}: ${plugin.version}",
                         style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                val detailRepoLabel = formatRepoOriginLabel(
+                    originRepoName = plugin.resolvedRepoName,
+                    updateRepoName = extension.updateRepoName,
+                )
+                if (detailRepoLabel != null) {
+                    Text(
+                        text = detailRepoLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (extension.hasUpdate) {

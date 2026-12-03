@@ -33,6 +33,7 @@ class ReliableTextTranslator(
     private val delegate: TextTranslator,
     private val retryFactory: () -> TextTranslator,
     private val fallbackFactory: (() -> TextTranslator)? = null,
+    private val deferGoogleRateLimitToAutoResume: Boolean = false,
 ) : TextTranslator {
 
     override val fromLang: TextRecognizerLanguage = delegate.fromLang
@@ -55,8 +56,19 @@ class ReliableTextTranslator(
         var failed = collectFailedBlocks(pages)
         if (failed.isEmpty()) return
 
+        val providerFailure = primaryFailure as? TranslationProviderException
+        if (deferGoogleRateLimitToAutoResume &&
+            providerFailure?.provider == TranslationProviderId.GOOGLE &&
+            providerFailure.category == TranslationFailureCategory.RATE_LIMIT
+        ) {
+            // Preserve OCR + cached translations and let ChapterTranslator schedule real auto-resume
+            // instead of hiding a Google rate-limit behind a fallback translator or double-bursting.
+            throw providerFailure
+        }
+
+        // Never double-burst via retryFactory immediately after a provider rate limit (backoff already ran).
         val shouldRetryPrimary = primaryFailure == null ||
-            (primaryFailure as? TranslationProviderException)?.retryable == true
+            (providerFailure?.retryable == true && providerFailure.category != TranslationFailureCategory.RATE_LIMIT)
         if (shouldRetryPrimary) {
             clearFailedBlocks(failed, context)
             val retryPages = pagesFor(failed, pages)

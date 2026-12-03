@@ -157,13 +157,23 @@ class PagerTranslationsView : AbstractComposeView {
             translation.imgWidth,
             translation.imgHeight,
         )
-        translation.blocks.filter { it.translation.isNotBlank() }.forEach { block ->
+        val resolvedLayouts = remember(translation.blocks, translation.blocks.size) {
+            TranslationLayoutCollisionResolver.resolveLayoutsAndContours(
+                translation.blocks,
+                translation.imgWidth,
+                translation.imgHeight,
+            )
+        }
+        translation.blocks.forEachIndexed { index, block ->
+            if (block.translation.isBlank()) return@forEachIndexed
             TranslationCleanupBlock(
                 block = block,
                 scaleFactor = zoomScale,
                 pageWidth = translation.imgWidth,
                 pageHeight = translation.imgHeight,
                 experimentalMaskPageValid = experimentalMaskPageValid,
+                fontFamily = fontFamily,
+                layoutOverride = resolvedLayouts.getOrNull(index),
             )
         }
     }
@@ -176,20 +186,23 @@ class PagerTranslationsView : AbstractComposeView {
     ) {
         key(contentRevision) {
             val resolvedLayouts = remember(contentRevision, translation.blocks.size) {
-                TranslationLayoutCollisionResolver.computeNonOverlappingLayouts(
+                TranslationLayoutCollisionResolver.resolveLayoutsAndContours(
                     translation.blocks,
                     translation.imgWidth,
                     translation.imgHeight,
                 )
             }
             translation.blocks.forEachIndexed { index, block ->
+                val resolved = resolvedLayouts.getOrNull(index)
                 SmartTranslationBlock(
                     block = block,
                     scaleFactor = zoomScale,
                     pageWidth = translation.imgWidth,
                     pageHeight = translation.imgHeight,
                     fontFamily = fontFamily,
-                    layoutRegionOverride = resolvedLayouts.getOrNull(index),
+                    layoutRegionOverride = resolved?.region,
+                    contourLeftOverride = resolved?.contourLeftFractions,
+                    contourRightOverride = resolved?.contourRightFractions,
                     onLongClick = onEdit?.let { { it(index) } },
                 )
             }

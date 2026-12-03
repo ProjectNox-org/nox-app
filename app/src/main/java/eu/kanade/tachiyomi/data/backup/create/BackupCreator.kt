@@ -128,6 +128,10 @@ class BackupCreator(
 
             if (isAutoBackup) {
                 backupPreferences.lastAutoBackupTimestamp.set(Clock.System.now().toEpochMilliseconds())
+            } else {
+                runCatching {
+                    Injekt.get<eu.kanade.domain.gamification.NoxGamificationManager>().onBackupCreated()
+                }
             }
 
             return fileUri.toString()

@@ -38,6 +38,7 @@ class StatsViewModel(
 
     init {
         viewModelScope.launchIO {
+            runCatching { Injekt.get<eu.kanade.domain.gamification.NoxGamificationManager>().onStatsViewed() }
             val libraryManga = getLibraryManga.await()
 
             val distinctLibraryManga = libraryManga.fastDistinctBy { it.id }

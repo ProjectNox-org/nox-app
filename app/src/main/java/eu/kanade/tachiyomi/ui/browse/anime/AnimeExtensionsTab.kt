@@ -93,6 +93,8 @@ fun animeExtensionsTab(
                 onUninstallExtension = { extensionsViewModel.uninstallExtension(it) },
                 onUpdateExtension = extensionsViewModel::updateExtension,
                 onRefresh = extensionsViewModel::findAvailableExtensions,
+                onSelectRepo = extensionsViewModel::selectRepo,
+                onToggleGroupByRepo = extensionsViewModel::toggleGroupByRepo,
             )
 
             privateExtensionToUninstall?.let { extension ->

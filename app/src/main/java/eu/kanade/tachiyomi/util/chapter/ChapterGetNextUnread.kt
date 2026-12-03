@@ -18,8 +18,12 @@ fun List<Chapter>.getNextUnread(
     mangaById: Map<Long, Manga> = emptyMap(),
 ): Chapter? {
     val sourceManager: SourceManager = Injekt.get()
-    val isNovel = sourceManager.get(manga.source) is eu.kanade.tachiyomi.source.INovelSource
-    if (isNovel) {
+    val isNovelSource = sourceManager.get(manga.source) is eu.kanade.tachiyomi.source.INovelSource
+    val isLocalEpub = this.any { eu.kanade.tachiyomi.ui.reader.ChapterReaderRouter.isLocalReflowableEpub(it.url) }
+    if (isLocalEpub) {
+        return this.sortedBy { it.chapterNumber }.find { !it.read }
+    }
+    if (isNovelSource) {
         return this.sortedBy { it.sourceOrder }.find { !it.read }
     }
     return applyFilters(manga, downloadManager, mangaById).let { chapters ->
@@ -36,8 +40,12 @@ fun List<Chapter>.getNextUnread(
  */
 fun List<ChapterList.Item>.getNextUnread(manga: Manga): Chapter? {
     val sourceManager: SourceManager = Injekt.get()
-    val isNovel = sourceManager.get(manga.source) is eu.kanade.tachiyomi.source.INovelSource
-    if (isNovel) {
+    val isNovelSource = sourceManager.get(manga.source) is eu.kanade.tachiyomi.source.INovelSource
+    val isLocalEpub = this.any { eu.kanade.tachiyomi.ui.reader.ChapterReaderRouter.isLocalReflowableEpub(it.chapter.url) }
+    if (isLocalEpub) {
+        return this.sortedBy { it.chapter.chapterNumber }.find { !it.chapter.read }?.chapter
+    }
+    if (isNovelSource) {
         return this.sortedBy { it.chapter.sourceOrder }.find { !it.chapter.read }?.chapter
     }
     return applyFilters(manga).let { chapters ->

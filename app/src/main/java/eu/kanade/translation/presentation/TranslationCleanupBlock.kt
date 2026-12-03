@@ -17,17 +17,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.material3.LocalTextStyle
 import eu.kanade.translation.model.AotPatchCleanup
 import eu.kanade.translation.model.CURRENT_TRANSLATION_GEOMETRY_VERSION
 import eu.kanade.translation.model.DbnetMaskCleanup
 import eu.kanade.translation.model.LegacyCleanup
 import eu.kanade.translation.model.NoCleanup
+import eu.kanade.translation.model.ResolvedBlockLayout
 import eu.kanade.translation.model.TranslationBlock
 import eu.kanade.translation.model.clamped
 import eu.kanade.translation.model.resolveCleanup
 import eu.kanade.translation.model.sourceRegion
+import tachiyomi.domain.translation.TranslationPreferences
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 @Composable
 fun TranslationCleanupBlock(
@@ -36,7 +45,45 @@ fun TranslationCleanupBlock(
     pageWidth: Float,
     pageHeight: Float,
     experimentalMaskPageValid: Boolean = true,
+    fontFamily: FontFamily = FontFamily.Default,
+    layoutOverride: ResolvedBlockLayout? = null,
 ) {
+    if (block.regionType == TranslationBlock.REGION_TYPE_LABEL && !block.layoutCustomized) {
+        return
+    }
+    if (!block.layoutCustomized && block.translation.isNotBlank()) {
+        val density = LocalDensity.current
+        val textMeasurer = rememberTextMeasurer()
+        val baseTextStyle = LocalTextStyle.current
+        val contourFittingEnabled = remember {
+            runCatching { Injekt.get<TranslationPreferences>().balloonContourFitting().get() }.getOrDefault(true)
+        }
+        val canRenderCleanly = remember(
+            block,
+            pageWidth,
+            pageHeight,
+            density.density,
+            density.fontScale,
+            fontFamily,
+            baseTextStyle,
+            contourFittingEnabled,
+        ) {
+            TranslationBlockFitGuard.canRenderCleanly(
+                block = block,
+                pageWidth = pageWidth,
+                pageHeight = pageHeight,
+                densityPx = density.density,
+                fontScale = density.fontScale,
+                fontFamily = fontFamily,
+                baseTextStyle = baseTextStyle,
+                textMeasurer = textMeasurer,
+                contourFittingEnabled = contourFittingEnabled,
+            )
+        }
+        if (!canRenderCleanly) {
+            return
+        }
+    }
     when (val cleanup = block.resolveCleanup(pageWidth, pageHeight, experimentalMaskPageValid)) {
         is LegacyCleanup -> {
             val color = block.backgroundColor?.let { Color(it) } ?: Color.White
@@ -46,18 +93,60 @@ fun TranslationCleanupBlock(
             // to erase any un-OCR'd lines or line gaps. Once the user moves/resizes the text box,
             // keep cleanup strictly anchored to the original text patches so white background never grows.
             if (block.balloonDetected && !block.layoutCustomized && block.layoutRegion != null) {
-                val layout = block.layoutRegion!!.clamped(pageWidth, pageHeight)
-                val safeCornerRadius = minOf(layout.width, layout.height) * 0.35f
-                val shape = RoundedCornerShape((safeCornerRadius * scaleFactor).pxToDp())
-                Box(
-                    modifier = Modifier
-                        .offset((layout.x * scaleFactor).pxToDp(), (layout.y * scaleFactor).pxToDp())
-                        .requiredSize(
-                            (layout.width * scaleFactor).pxToDp(),
-                            (layout.height * scaleFactor).pxToDp(),
-                        )
-                        .background(color, shape),
-                )
+                val layout = (layoutOverride?.region ?: block.layoutRegion!!).clamped(pageWidth, pageHeight)
+                val effectiveLeft = layoutOverride?.contourLeftFractions ?: block.contourLeftFractions
+                val effectiveRight = layoutOverride?.contourRightFractions ?: block.contourRightFractions
+                val hasContours = effectiveLeft.size >= 3 &&
+                    effectiveLeft.size == effectiveRight.size &&
+                    block.regionType != TranslationBlock.REGION_TYPE_CAPTION
+                if (hasContours) {
+                    val contourPath = remember(effectiveLeft, effectiveRight, layout, scaleFactor) {
+                        Path().apply {
+                            val w = layout.width * scaleFactor
+                            val h = layout.height * scaleFactor
+                            val n = effectiveLeft.size
+                            val topSpan = BalloonTextShaper.interpolateSlice(effectiveLeft, effectiveRight, 0f)
+                            moveTo(topSpan.centerFraction * w, 0f)
+                            lineTo(topSpan.leftFraction * w, h * 0.02f)
+                            for (i in 0 until n) {
+                                val y = ((i + 0.5f) / n) * h
+                                lineTo(effectiveLeft[i].coerceIn(0f, 0.90f) * w, y)
+                            }
+                            val bottomSpan = BalloonTextShaper.interpolateSlice(effectiveLeft, effectiveRight, 1f)
+                            lineTo(bottomSpan.leftFraction * w, h * 0.98f)
+                            lineTo(bottomSpan.centerFraction * w, h)
+                            lineTo(bottomSpan.rightFraction * w, h * 0.98f)
+                            for (i in n - 1 downTo 0) {
+                                val y = ((i + 0.5f) / n) * h
+                                lineTo(effectiveRight[i].coerceIn(0.10f, 1f) * w, y)
+                            }
+                            lineTo(topSpan.rightFraction * w, h * 0.02f)
+                            close()
+                        }
+                    }
+                    Canvas(
+                        modifier = Modifier
+                            .offset((layout.x * scaleFactor).pxToDp(), (layout.y * scaleFactor).pxToDp())
+                            .requiredSize(
+                                (layout.width * scaleFactor).pxToDp(),
+                                (layout.height * scaleFactor).pxToDp(),
+                            ),
+                    ) {
+                        drawPath(path = contourPath, color = color)
+                    }
+                } else {
+                    val safeCornerRadius = minOf(layout.width, layout.height) * 0.35f
+                    val shape = RoundedCornerShape((safeCornerRadius * scaleFactor).pxToDp())
+                    Box(
+                        modifier = Modifier
+                            .offset((layout.x * scaleFactor).pxToDp(), (layout.y * scaleFactor).pxToDp())
+                            .requiredSize(
+                                (layout.width * scaleFactor).pxToDp(),
+                                (layout.height * scaleFactor).pxToDp(),
+                            )
+                            .background(color, shape),
+                    )
+                }
             }
 
             val sources = block.sourceRegions.ifEmpty { listOf(block.sourceRegion()) }
@@ -68,12 +157,12 @@ fun TranslationCleanupBlock(
                 val region = patch.region
                 val source = sources.getOrNull(index)
                 val basePadX = when {
-                    boundaryMeasured -> 1.5f
+                    boundaryMeasured -> 2.2f
                     block.balloonDetected -> maxOf(block.symWidth * 0.35f, (pageWidth * 0.006f).coerceAtLeast(4f))
                     else -> (pageWidth * 0.003f).coerceAtLeast(2f)
                 }
                 val basePadY = when {
-                    boundaryMeasured -> 1.5f
+                    boundaryMeasured -> 2.2f
                     block.balloonDetected -> maxOf(block.symHeight * 0.28f, (pageWidth * 0.005f).coerceAtLeast(4f))
                     else -> (pageWidth * 0.003f).coerceAtLeast(2f)
                 }

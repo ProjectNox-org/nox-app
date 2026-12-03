@@ -19,6 +19,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -57,6 +58,8 @@ import tachiyomi.presentation.core.components.Pill
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.math.roundToInt
 
 object DownloadQueueScreen : Screen() {
@@ -64,6 +67,16 @@ object DownloadQueueScreen : Screen() {
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
+        LaunchedEffect(Unit) {
+            runCatching {
+                val isIncognito = Injekt.get<eu.kanade.domain.base.BasePreferences>().incognitoMode.get()
+                Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>()
+                    .updateAppNavigationPresence(
+                        eu.kanade.tachiyomi.data.discord.DiscordAppScreen.DOWNLOADS,
+                        isIncognito = isIncognito,
+                    )
+            }
+        }
         val scope = rememberCoroutineScope()
         val viewModel = viewModel<DownloadQueueViewModel>()
         val downloadList by viewModel.state.collectAsState()

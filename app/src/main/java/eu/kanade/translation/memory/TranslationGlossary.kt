@@ -1,6 +1,7 @@
 package eu.kanade.translation.memory
 
 import eu.kanade.translation.translator.ComicTranslationContext
+import tachiyomi.core.common.preference.PreferenceStore
 
 data class PreparedGlossaryText internal constructor(
     val originalText: String,
@@ -20,7 +21,16 @@ object TranslationGlossary {
         sourceText: String,
         translatedText: String,
         context: ComicTranslationContext,
-    ): String = apply(sourceText, translatedText, TranslationMemory.entries(context))
+        preferenceStore: PreferenceStore? = null,
+    ): String = apply(
+        sourceText = sourceText,
+        translatedText = translatedText,
+        entries = if (preferenceStore != null) {
+            TranslationMemory.entries(context, preferenceStore)
+        } else {
+            TranslationMemory.entries(context)
+        },
+    )
 
     internal fun apply(
         sourceText: String,
@@ -72,7 +82,15 @@ object TranslationGlossary {
     fun prepare(
         sourceText: String,
         context: ComicTranslationContext,
-    ): PreparedGlossaryText = prepare(sourceText, TranslationMemory.glossaryEntries(context))
+        preferenceStore: PreferenceStore? = null,
+    ): PreparedGlossaryText = prepare(
+        sourceText = sourceText,
+        entries = if (preferenceStore != null) {
+            TranslationMemory.glossaryEntries(context, preferenceStore)
+        } else {
+            TranslationMemory.glossaryEntries(context)
+        },
+    )
 
     internal fun prepare(
         sourceText: String,
@@ -110,7 +128,16 @@ object TranslationGlossary {
         prepared: PreparedGlossaryText,
         translatedText: String,
         context: ComicTranslationContext,
-    ): String = resolve(prepared, translatedText, TranslationMemory.entries(context))
+        preferenceStore: PreferenceStore? = null,
+    ): String = resolve(
+        prepared = prepared,
+        translatedText = translatedText,
+        entries = if (preferenceStore != null) {
+            TranslationMemory.entries(context, preferenceStore)
+        } else {
+            TranslationMemory.entries(context)
+        },
+    )
 
     internal fun resolve(
         prepared: PreparedGlossaryText,
@@ -214,10 +241,16 @@ object TranslationGlossary {
         "YOMOTSUTERM${index.toString().padStart(4, '0')}ZXQ"
 
     private fun tolerantTokenRegex(token: String): Regex {
-        val pattern = token.map { character ->
+        val exactPattern = token.map { character ->
             Regex.escape(character.toString())
         }.joinToString("[\\s_-]*")
-        return Regex(pattern, RegexOption.IGNORE_CASE)
+        val indexMatch = Regex("""(\d{4})""").find(token)?.groupValues?.getOrNull(1)
+        val combined = if (indexMatch != null) {
+            "(?:$exactPattern|y\\s*o?\\s*m\\s*o\\s*t\\s*s\\s*u[\\s_-]*t\\s*e\\s*r\\s*m[\\s_-]*0*${indexMatch.toInt()}(?!\\d)(?:[\\s_-]*z\\s*x\\s*q)?)"
+        } else {
+            exactPattern
+        }
+        return Regex(combined, RegexOption.IGNORE_CASE)
     }
 
     private fun normalizeForWholeMatch(text: String): String = text

@@ -11,14 +11,33 @@ enum class TextRecognizerLanguage(var code: String, val label: String) {
     ;
 
     companion object {
-        fun fromPref(pref: Preference<String>): TextRecognizerLanguage {
-            val name = pref.get()
-            var lang = entries.firstOrNull { it.name.equals(name, true) }
-            if (lang == null) {
-                pref.set(CHINESE.name)
-                return CHINESE
+        const val AUTO_PREF_VALUE = "AUTO"
+
+        fun fromPref(
+            pref: Preference<String>,
+            sourceLangCode: String? = null,
+        ): TextRecognizerLanguage = resolveSourceLanguage(pref, sourceLangCode)
+
+        fun resolveSourceLanguage(
+            pref: Preference<String>,
+            sourceLangCode: String? = null,
+        ): TextRecognizerLanguage {
+            val raw = pref.get().trim()
+            if (raw.isEmpty() || raw.equals(AUTO_PREF_VALUE, ignoreCase = true)) {
+                return forSourceLangCode(sourceLangCode)
             }
-            return lang
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+                ?: forSourceLangCode(sourceLangCode)
+        }
+
+        fun forSourceLangCode(langCode: String?): TextRecognizerLanguage {
+            val clean = langCode?.trim()?.lowercase()?.substringBefore('-')?.substringBefore('_').orEmpty()
+            return when (clean) {
+                "ja", "jp", "japanese" -> JAPANESE
+                "ko", "kr", "korean" -> KOREAN
+                "zh", "cn", "chinese" -> CHINESE
+                else -> ENGLISH
+            }
         }
     }
 }

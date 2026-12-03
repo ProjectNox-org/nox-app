@@ -38,7 +38,7 @@ data class NetworkLegacyExtension(
             pkgName = pkg,
             apkUrl = "$storeBaseUrl/apk/$apk",
             iconUrl = "$storeBaseUrl/icon/$pkg.png",
-            libVersion = version.substringBeforeLast('.').toDouble(),
+            libVersion = version.substringBeforeLast('.').toDoubleOrNull() ?: 1.0,
             versionCode = code,
             versionName = version,
             lang = lang,

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_category_translations">Переклади</string>
+    <string name="pref_translation_summary">Автоматичний переклад</string>
+    <string name="pref_group_setup">Мови</string>
+    <string name="pref_group_engine">Рушій перекладу</string>
+    <string name="pref_group_ocr">OCR і розпізнавання</string>
+    <string name="novels">Ранобе</string>
+    <string name="ext_repo_all">Усі</string>
+    <string name="ext_group_by_repo">За репозиторієм</string>
+    <string name="pref_translation_hub_manga_title">Переклад манґи</string>
+    <string name="pref_translation_hub_manga_summary">OCR, хмарки тексту, очищення фону, мови та автопереклад завантажень</string>
+    <string name="pref_translation_hub_novel_title">Переклад ранобе</string>
+    <string name="pref_translation_hub_novel_summary">Незалежний рушій, мови, збереження HTML, глосарій, черга й офлайн-режим</string>
+    <string name="pref_manga_translation_title">Переклад манґи</string>
+    <string name="pref_novel_translation_title">Переклад ранобе</string>
+    <string name="language_auto">Автовизначення</string>
+    <string name="dialog_action_close">Закрити</string>
+    <string name="dialog_action_details">Деталі</string>
+    <string name="common_yes">Так</string>
+    <string name="common_no">Ні</string>
+</resources>

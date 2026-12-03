@@ -32,7 +32,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import logcat.LogPriority
 import mihon.core.viewmodel.StateViewModel
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.launchIO
@@ -90,18 +92,20 @@ class BrowseSourceViewModel(
     val source = sourceManager.getOrStub(sourceId)
 
     init {
+        val initStartNs = System.nanoTime()
+        val defaultFilters = source.getFilterList()
         mutableState.update {
             var query: String? = null
             var listing = it.listing
 
             if (listing is Listing.Search) {
                 query = listing.query
-                listing = Listing.Search(query, source.getFilterList())
+                listing = Listing.Search(query, defaultFilters)
             }
 
             it.copy(
                 listing = listing,
-                filters = source.getFilterList(),
+                filters = defaultFilters,
                 toolbarQuery = query,
             )
         }
@@ -109,6 +113,8 @@ class BrowseSourceViewModel(
         if (!getIncognitoState.await(source.id)) {
             sourcePreferences.lastUsedSource.set(source.id)
         }
+        val initMs = (System.nanoTime() - initStartNs) / 1_000_000L
+        logcat(LogPriority.INFO) { "[NoxPerf][BrowseSource] vmInit sourceId=$sourceId (${source.name}) took=${initMs}ms" }
     }
 
     /**

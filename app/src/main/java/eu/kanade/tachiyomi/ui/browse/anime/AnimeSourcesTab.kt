@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.ui.browse.anime
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -19,13 +19,16 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
-fun animeSourcesTab(): TabContent {
+fun animeSourcesTab(
+    sourcesViewModel: AnimeSourcesViewModel? = null,
+): TabContent {
     val navigator = LocalNavigator.currentOrThrow
-    val viewModel = viewModel<AnimeSourcesViewModel>()
+    val viewModel = sourcesViewModel ?: viewModel<AnimeSourcesViewModel>()
     val state by viewModel.state.collectAsState()
 
     return TabContent(
         titleRes = MR.strings.label_sources,
+        searchEnabled = false,
         actions = listOf(
             AppBar.Action(
                 title = stringResource(MR.strings.action_global_search),
@@ -34,6 +37,10 @@ fun animeSourcesTab(): TabContent {
             ),
         ),
         content = { contentPadding, _ ->
+            BackHandler(enabled = !state.searchQuery.isNullOrBlank()) {
+                viewModel.search(null)
+            }
+
             SourcesScreen(
                 state = state,
                 contentPadding = contentPadding,
@@ -42,6 +49,7 @@ fun animeSourcesTab(): TabContent {
                 },
                 onClickPin = viewModel::togglePin,
                 onLongClickItem = viewModel::showSourceDialog,
+                onChangeSearchQuery = viewModel::search,
             )
 
             state.dialog?.let { dialog ->

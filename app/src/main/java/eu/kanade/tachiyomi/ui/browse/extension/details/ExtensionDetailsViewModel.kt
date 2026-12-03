@@ -76,9 +76,12 @@ class ExtensionDetailsViewModel(
                     }
             }
             launch {
-                state.collectLatest { state ->
-                    if (state.extension == null) return@collectLatest
-                    getExtensionSources.subscribe(state.extension)
+                state
+                    .map { it.extension }
+                    .distinctUntilChanged()
+                    .collectLatest { extension ->
+                        if (extension == null) return@collectLatest
+                        getExtensionSources.subscribe(extension)
                         .map {
                             it.sortedWith(
                                 compareBy(

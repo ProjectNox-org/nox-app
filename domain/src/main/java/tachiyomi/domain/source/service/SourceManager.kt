@@ -21,4 +21,10 @@ interface SourceManager {
     fun getOnlineSources(): List<Source>
 
     fun getStubSources(): List<StubSource>
+
+    fun getFastSourceBucket(sourceKey: Long): String? = null
+
+    fun getFastSourceLang(sourceKey: Long): String? = null
+
+    fun getFastSourceName(sourceKey: Long): String? = null
 }

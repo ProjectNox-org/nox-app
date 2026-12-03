@@ -60,7 +60,10 @@ import java.lang.ref.WeakReference
 
 private val lock = Any()
 
-class AppModule(val app: Application) : InjektModule {
+class AppModule(
+    val app: Application,
+    val isPrimaryProcess: Boolean = true,
+) : InjektModule {
 
     private var sqlDriverRef: WeakReference<SqlDriver>? = null
 
@@ -142,6 +145,7 @@ class AppModule(val app: Application) : InjektModule {
         // TachiyomiAT
         addSingletonFactory { TranslationProvider(app) }
         addSingletonFactory { TranslationManager(app) }
+        addSingletonFactory { eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager(get(), appContext = app) }
 
         addSingletonFactory { TrackerManager() }
         addSingletonFactory { DelayedTrackingStore(app) }
@@ -156,20 +160,14 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory { LocalEpisodeThumbnailManager(app, get()) }
         addSingletonFactory { StorageManager(app, get()) }
         addSingletonFactory { eu.kanade.tachiyomi.data.telegram.TelegramCloudManager(app) }
+        addSingletonFactory { eu.kanade.tachiyomi.data.telegram.TelegramExtensionManager(app, get()) }
+        addSingletonFactory { eu.kanade.domain.gamification.NoxGamificationManager(app, get(), get(), get(), get(), get(), get(), get(), get()) }
 
         addSingletonFactory { MpvConfig(app, get(), get()) }
         addSingletonFactory { AudioManager(app) }
         addSingletonFactory { BrightnessManager(app) }
-
-        // Asynchronously init expensive components off the Main UI thread for a faster cold start
-        kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
-        ).launch {
-            get<Database>()
-            get<NetworkHelper>()
-            get<SourceManager>()
-            get<DownloadManager>()
-            get<AnimeDownloadManager>()
-        }
+        // Warmup is started in App.onCreate() after DomainModule() is imported so Injekt never races.
+        @Suppress("UNUSED_VARIABLE")
+        val unusedPrimaryProcess = isPrimaryProcess
     }
 }

@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.setting.track
 import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
+import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.comick.ComickMissingScopesException
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
@@ -14,46 +15,69 @@ import tachiyomi.core.common.util.system.logcat
 class TrackLoginActivity : BaseOAuthLoginActivity() {
 
     override fun handleResult(uri: Uri) {
-        val data = when {
-            !uri.encodedQuery.isNullOrBlank() -> uri.encodedQuery
-            !uri.encodedFragment.isNullOrBlank() -> uri.encodedFragment
-            else -> null
-        }
-            ?.split("&")
-            ?.filter { it.isNotBlank() }
-            ?.associate {
-                val parts = it.split("=", limit = 2).map<String, String>(Uri::decode)
-                parts[0] to parts.getOrNull(1)
-            }
-            .orEmpty()
+        val data = parseOAuthParams(uri)
 
         lifecycleScope.launch {
-            when (uri.host) {
-                "anilist-auth" -> handleAniList(data["access_token"])
-                "comick-auth" -> handleComick(data["code"], data["state"])
-                "bangumi-auth" -> handleBangumi(data["code"])
-                "mangabaka-auth" -> handleMangaBaka(data["code"], data["state"])
-                "myanimelist-auth" -> handleMyAnimeList(data["code"])
-                "shikimori-auth" -> handleShikimori(data["code"])
-                "hikka-auth" -> handleHikka(data["reference"])
+            val oauthError = data["error_description"] ?: data["error"]
+            if (!oauthError.isNullOrBlank()) {
+                logcat(LogPriority.WARN) { "OAuth callback returned error for ${uri.host}: $oauthError" }
+                showToastOnMain("Login cancelado ou recusado: $oauthError")
+                returnToSettings()
+                return@launch
+            }
+
+            try {
+                when (uri.host) {
+                    "anilist-auth" -> handleAniList(data["access_token"])
+                    "comick-auth" -> handleComick(data["code"], data["state"])
+                    "bangumi-auth" -> handleBangumi(data["code"])
+                    "mangabaka-auth" -> handleMangaBaka(data["code"], data["state"])
+                    "myanimelist-auth" -> handleMyAnimeList(data["code"])
+                    "shikimori-auth" -> handleShikimori(data["code"])
+                    "hikka-auth" -> handleHikka(data["reference"])
+                    else -> {
+                        logcat(LogPriority.WARN) { "Unhandled OAuth host: ${uri.host}" }
+                    }
+                }
+            } catch (e: Throwable) {
+                logcat(LogPriority.ERROR, e) { "Unexpected error during OAuth login for ${uri.host}" }
+                showToastOnMain(e.message ?: "Erro ao concluir login do monitorador")
             }
             returnToSettings()
         }
     }
 
+    private suspend fun executeTrackerTokenLogin(
+        tracker: Tracker,
+        tokenOrCode: String?,
+        action: suspend () -> Unit,
+    ) {
+        if (tokenOrCode.isNullOrBlank()) {
+            tracker.logout()
+            showToastOnMain("${tracker.name}: token de autorização ausente")
+            return
+        }
+        action()
+        if (!tracker.isLoggedIn) {
+            showToastOnMain("${tracker.name}: não foi possível autenticar. Tente novamente.")
+        }
+    }
+
+    private suspend fun showToastOnMain(message: String) {
+        withContext(Dispatchers.Main) {
+            this@TrackLoginActivity.toast(message, Toast.LENGTH_LONG)
+        }
+    }
+
     private suspend fun handleAniList(accessToken: String?) {
-        if (accessToken != null) {
-            trackerManager.aniList.login(accessToken)
-        } else {
-            trackerManager.aniList.logout()
+        executeTrackerTokenLogin(trackerManager.aniList, accessToken) {
+            trackerManager.aniList.login(accessToken!!)
         }
     }
 
     private suspend fun handleBangumi(code: String?) {
-        if (code != null) {
-            trackerManager.bangumi.login(code)
-        } else {
-            trackerManager.bangumi.logout()
+        executeTrackerTokenLogin(trackerManager.bangumi, code) {
+            trackerManager.bangumi.login(code!!)
         }
     }
 
@@ -70,9 +94,7 @@ class TrackLoginActivity : BaseOAuthLoginActivity() {
             try {
                 trackerManager.comick.login(code)
             } catch (e: ComickMissingScopesException) {
-                withContext(Dispatchers.Main) {
-                    this@TrackLoginActivity.toast(e.message, Toast.LENGTH_LONG)
-                }
+                showToastOnMain(e.message ?: "Comick missing scopes")
                 return
             }
         } else {
@@ -90,33 +112,60 @@ class TrackLoginActivity : BaseOAuthLoginActivity() {
                 logcat(LogPriority.WARN) { "Received wrong OAuth state back from MangaBaka" }
                 return
             }
-            trackerManager.mangaBaka.login(code)
+            executeTrackerTokenLogin(trackerManager.mangaBaka, code) {
+                trackerManager.mangaBaka.login(code)
+            }
         } else {
             trackerManager.mangaBaka.logout()
         }
     }
 
     private suspend fun handleMyAnimeList(code: String?) {
-        if (code != null) {
-            trackerManager.myAnimeList.login(code)
-        } else {
-            trackerManager.myAnimeList.logout()
+        executeTrackerTokenLogin(trackerManager.myAnimeList, code) {
+            trackerManager.myAnimeList.login(code!!)
         }
     }
 
     private suspend fun handleShikimori(code: String?) {
-        if (code != null) {
-            trackerManager.shikimori.login(code)
-        } else {
-            trackerManager.shikimori.logout()
+        executeTrackerTokenLogin(trackerManager.shikimori, code) {
+            trackerManager.shikimori.login(code!!)
         }
     }
 
     private suspend fun handleHikka(reference: String?) {
-        if (reference != null) {
-            trackerManager.hikka.login(reference)
-        } else {
-            trackerManager.hikka.logout()
+        executeTrackerTokenLogin(trackerManager.hikka, reference) {
+            trackerManager.hikka.login(reference!!)
+        }
+    }
+
+    companion object {
+        fun parseOAuthParams(uri: Uri): Map<String, String> {
+            return parseOAuthRawParams(
+                encodedQuery = uri.encodedQuery,
+                encodedFragment = uri.encodedFragment,
+            )
+        }
+
+        fun parseOAuthRawParams(encodedQuery: String?, encodedFragment: String?): Map<String, String> {
+            val merged = buildList {
+                if (!encodedQuery.isNullOrBlank()) add(encodedQuery)
+                if (!encodedFragment.isNullOrBlank()) add(encodedFragment)
+            }.joinToString("&")
+
+            if (merged.isBlank()) return emptyMap()
+
+            return merged
+                .split("&")
+                .filter { it.isNotBlank() }
+                .mapNotNull { entry ->
+                    val parts = entry.split("=", limit = 2)
+                    val key = runCatching { Uri.decode(parts[0]) }.getOrDefault(parts[0]).trim()
+                    if (key.isEmpty()) return@mapNotNull null
+                    val rawVal = parts.getOrNull(1).orEmpty()
+                    val decodedVal = runCatching { Uri.decode(rawVal) }.getOrDefault(rawVal)
+                    key to decodedVal
+                }
+                .toMap()
         }
     }
 }

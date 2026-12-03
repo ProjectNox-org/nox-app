@@ -7,8 +7,10 @@ import eu.kanade.domain.source.interactor.ToggleSource
 import eu.kanade.domain.source.interactor.ToggleSourcePin
 import eu.kanade.presentation.browse.SourceUiModel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import logcat.LogPriority
@@ -25,57 +27,58 @@ class SourcesViewModel(
     private val getEnabledSources: GetEnabledSources = Injekt.get(),
     private val toggleSource: ToggleSource = Injekt.get(),
     private val toggleSourcePin: ToggleSourcePin = Injekt.get(),
-) : StateViewModel<SourcesViewModel.State>(State()) {
+) : StateViewModel<SourcesViewModel.State>(
+    run {
+        val immediate = runCatching { getEnabledSources.snapshot() }.getOrDefault(emptyList())
+        State(
+            isLoading = false,
+            items = groupSourcesUiModels(immediate),
+        )
+    },
+) {
 
     private val _events = Channel<Event>(Int.MAX_VALUE)
     val events = _events.receiveAsFlow()
+    private val searchQueryFlow = MutableStateFlow<String?>(null)
 
     init {
         viewModelScope.launchIO {
-            getEnabledSources.subscribe()
-                .catch {
-                    logcat(LogPriority.ERROR, it)
-                    _events.send(Event.FailedFetchingSources)
+            combine(
+                getEnabledSources.subscribe()
+                    .catch {
+                        logcat(LogPriority.ERROR, it)
+                        _events.send(Event.FailedFetchingSources)
+                    },
+                searchQueryFlow,
+            ) { sources, query -> sources to query }
+                .collectLatest { (sources, query) ->
+                    collectLatestSources(sources, query)
                 }
-                .collectLatest(::collectLatestSources)
         }
     }
 
-    private fun collectLatestSources(sources: List<Source>) {
-        mutableState.update { state ->
-            val map = TreeMap<String, MutableList<Source>> { d1, d2 ->
-                // Sources without a lang defined will be placed at the end
-                when {
-                    d1 == LAST_USED_KEY && d2 != LAST_USED_KEY -> -1
-                    d2 == LAST_USED_KEY && d1 != LAST_USED_KEY -> 1
-                    d1 == PINNED_KEY && d2 != PINNED_KEY -> -1
-                    d2 == PINNED_KEY && d1 != PINNED_KEY -> 1
-                    d1 == "" && d2 != "" -> 1
-                    d2 == "" && d1 != "" -> -1
-                    else -> d1.compareTo(d2)
-                }
+    private fun collectLatestSources(sources: List<Source>, query: String?) {
+        val filtered = if (query.isNullOrBlank()) {
+            sources
+        } else {
+            sources.filter { src ->
+                SourceSearchMatcher.matches(query, src.name, src.lang, src.id.toString())
             }
-            val byLang = sources.groupByTo(map) {
-                when {
-                    it.isUsedLast -> LAST_USED_KEY
-                    Pin.Actual in it.pin -> PINNED_KEY
-                    else -> it.lang
-                }
-            }
+        }
 
+        mutableState.update { state ->
+            val items = groupSourcesUiModels(filtered)
             state.copy(
                 isLoading = false,
-                items = byLang
-                    .flatMap {
-                        listOf(
-                            SourceUiModel.Header(it.key),
-                            *it.value.map { source ->
-                                SourceUiModel.Item(source)
-                            }.toTypedArray(),
-                        )
-                    },
+                searchQuery = query,
+                items = items,
             )
         }
+    }
+
+    fun search(query: String?) {
+        searchQueryFlow.value = query
+        mutableState.update { it.copy(searchQuery = query) }
     }
 
     fun toggleSource(source: Source) {
@@ -104,6 +107,7 @@ class SourcesViewModel(
     data class State(
         val dialog: Dialog? = null,
         val isLoading: Boolean = true,
+        val searchQuery: String? = null,
         val items: List<SourceUiModel> = listOf(),
     ) {
         val isEmpty = items.isEmpty()
@@ -112,5 +116,32 @@ class SourcesViewModel(
     companion object {
         const val PINNED_KEY = "pinned"
         const val LAST_USED_KEY = "last_used"
+
+        internal fun groupSourcesUiModels(sources: List<Source>): List<SourceUiModel> {
+            val map = TreeMap<String, MutableList<Source>> { d1, d2 ->
+                when {
+                    d1 == LAST_USED_KEY && d2 != LAST_USED_KEY -> -1
+                    d2 == LAST_USED_KEY && d1 != LAST_USED_KEY -> 1
+                    d1 == PINNED_KEY && d2 != PINNED_KEY -> -1
+                    d2 == PINNED_KEY && d1 != PINNED_KEY -> 1
+                    d1 == "" && d2 != "" -> 1
+                    d2 == "" && d1 != "" -> -1
+                    else -> d1.compareTo(d2)
+                }
+            }
+            val byLang = sources.groupByTo(map) {
+                when {
+                    it.isUsedLast -> LAST_USED_KEY
+                    Pin.Actual in it.pin -> PINNED_KEY
+                    else -> it.lang
+                }
+            }
+            return byLang.flatMap { (key, list) ->
+                buildList(list.size + 1) {
+                    add(SourceUiModel.Header(key))
+                    list.forEach { source -> add(SourceUiModel.Item(source)) }
+                }
+            }
+        }
     }
 }

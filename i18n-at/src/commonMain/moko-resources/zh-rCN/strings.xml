@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_category_translations">翻译</string>
+    <string name="pref_translation_summary">漫画与轻小说自动翻译</string>
+    <string name="pref_group_setup">语言</string>
+    <string name="pref_group_engine">翻译引擎与凭据</string>
+    <string name="pref_group_ocr">OCR 与识别</string>
+    <string name="pref_group_advanced">高级与性能</string>
+    <string name="novels">小说</string>
+    <string name="ext_repo_all">全部</string>
+    <string name="ext_group_by_repo">按仓库分组</string>
+    <string name="pref_translation_hub_manga_title">漫画翻译</string>
+    <string name="pref_translation_hub_manga_summary">OCR、气泡排版、背景修复、语言、下载后自动翻译及高级设置</string>
+    <string name="pref_translation_hub_novel_title">小说翻译</string>
+    <string name="pref_translation_hub_novel_summary">独立引擎、语言、HTML保留、术语表、批量队列与离线模式</string>
+    <string name="pref_manga_translation_title">漫画翻译</string>
+    <string name="pref_novel_translation_title">小说翻译</string>
+    <string name="pref_group_layout_inpaint">排版与背景清除</string>
+    <string name="pref_group_download_auto_translate">下载自动翻译</string>
+    <string name="pref_group_offline_fallback">离线模式与回退</string>
+    <string name="pref_novel_group_general">常规与阅读器</string>
+    <string name="pref_novel_group_formatting">HTML 格式与术语表</string>
+    <string name="pref_novel_group_batch">批量队列与并发</string>
+    <string name="language_auto">自动检测</string>
+    <string name="dialog_select_ocr_title">选择 OCR 引擎</string>
+    <string name="dialog_select_translator_title">选择翻译引擎</string>
+    <string name="dialog_local_offline_free">本地 — 免费且离线</string>
+    <string name="dialog_online_api_section">云端 / API — 在线</string>
+    <string name="dialog_action_close">关闭</string>
+    <string name="dialog_action_details">详情</string>
+    <string name="common_yes">是</string>
+    <string name="common_no">否</string>
+</resources>

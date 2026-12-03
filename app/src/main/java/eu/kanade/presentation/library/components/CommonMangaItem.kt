@@ -117,6 +117,11 @@ fun MangaCompactGridItem(
     }
 }
 
+private val CoverTextOverlayGradient = Brush.verticalGradient(
+    0f to Color.Transparent,
+    1f to Color(0xAA000000),
+)
+
 /**
  * Title overlay for [MangaCompactGridItem]
  */
@@ -128,12 +133,7 @@ private fun BoxScope.CoverTextOverlay(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    1f to Color(0xAA000000),
-                ),
-            )
+            .background(CoverTextOverlayGradient)
             .fillMaxHeight(0.33f)
             .fillMaxWidth()
             .align(Alignment.BottomCenter),

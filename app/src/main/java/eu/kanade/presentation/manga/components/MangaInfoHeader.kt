@@ -767,43 +767,48 @@ private fun RowScope.MangaActionButton(
 ) {
     val isPrimary = isActive || color == MaterialTheme.colorScheme.primary
     val containerColor = if (isPrimary) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
     } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+    }
+    val contentColor = if (isPrimary) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
     val borderColor = if (isPrimary) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.50f)
     } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
     }
 
     Surface(
         onClick = onClick,
         modifier = Modifier.weight(1f),
         onLongClick = onLongClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 10.dp, horizontal = 2.dp),
+                .padding(vertical = 10.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(20.dp),
+                tint = contentColor,
+                modifier = Modifier.size(19.dp),
             )
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = title,
-                color = color,
+                color = contentColor,
                 fontSize = 11.sp,
-                fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,

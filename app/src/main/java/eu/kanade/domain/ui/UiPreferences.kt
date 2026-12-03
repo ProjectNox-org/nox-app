@@ -1,12 +1,14 @@
 package eu.kanade.domain.ui
 
 import android.text.format.DateFormat
+import eu.kanade.domain.ui.model.AppBackgroundStyle
+import eu.kanade.domain.ui.model.AppLayoutStyle
 import eu.kanade.domain.ui.model.AppTheme
+import eu.kanade.domain.ui.model.BackgroundAnimationMode
+import eu.kanade.domain.ui.model.PerformanceProfile
 import eu.kanade.domain.ui.model.TabletUiMode
 import eu.kanade.domain.ui.model.ThemeMode
 import eu.kanade.domain.ui.model.TimeFormat
-import eu.kanade.tachiyomi.util.system.DeviceUtil
-import eu.kanade.tachiyomi.util.system.isDynamicColorAvailable
 import logcat.LogPriority
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -25,14 +27,70 @@ class UiPreferences(
 
     val appTheme: Preference<AppTheme> = preferenceStore.getEnum(
         "pref_app_theme",
-        if (DeviceUtil.isDynamicColorAvailable) {
-            AppTheme.MONET
-        } else {
-            AppTheme.DEFAULT
-        },
+        AppTheme.NOX_OBSIDIAN_PURPLE,
+    )
+
+    val layoutStyle: Preference<AppLayoutStyle> = preferenceStore.getEnum(
+        "pref_app_layout_style",
+        AppLayoutStyle.NOX,
+    )
+
+    val appBackgroundStyle: Preference<AppBackgroundStyle> = preferenceStore.getEnum(
+        "pref_app_background_style",
+        AppBackgroundStyle.NOX_COSMIC,
+    )
+
+    val backgroundAnimationsEnabled: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_app_background_animations",
+        true,
+    )
+
+    val performanceProfile: Preference<PerformanceProfile> = preferenceStore.getEnum(
+        "pref_performance_profile",
+        PerformanceProfile.AUTO,
+    )
+
+    val backgroundAnimationMode: Preference<BackgroundAnimationMode> = preferenceStore.getEnum(
+        "pref_background_animation_mode",
+        BackgroundAnimationMode.REDUCED,
+    )
+
+    val reducedImageCache: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_reduced_image_cache",
+        false,
+    )
+
+    val lowConcurrencyMode: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_low_concurrency_mode",
+        false,
+    )
+
+    val customBackgroundGifPath: Preference<String> = preferenceStore.getString(
+        "pref_custom_background_gif_path",
+        "",
+    )
+
+    val customBackgroundPngPath: Preference<String> = preferenceStore.getString(
+        "pref_custom_background_png_path",
+        "",
     )
 
     val themeDarkAmoled: Preference<Boolean> = preferenceStore.getBoolean("pref_theme_dark_amoled_key", false)
+
+    val customAccentHex: Preference<String> = preferenceStore.getString("pref_custom_accent_hex", "")
+
+    fun restoreNoxDefaults() {
+        layoutStyle.set(AppLayoutStyle.NOX)
+        appTheme.set(AppTheme.NOX_OBSIDIAN_PURPLE)
+        appBackgroundStyle.set(AppBackgroundStyle.NOX_COSMIC)
+        backgroundAnimationsEnabled.set(true)
+        performanceProfile.set(PerformanceProfile.AUTO)
+        backgroundAnimationMode.set(BackgroundAnimationMode.REDUCED)
+        reducedImageCache.set(false)
+        lowConcurrencyMode.set(false)
+        themeDarkAmoled.set(false)
+        customAccentHex.set("")
+    }
 
     val relativeTime: Preference<Boolean> = preferenceStore.getBoolean("relative_time_v2", true)
 
@@ -46,7 +104,7 @@ class UiPreferences(
 
     val panoramaCover: Preference<Boolean> = preferenceStore.getBoolean("pref_panorama_cover", false)
 
-    val themeCoverBased: Preference<Boolean> = preferenceStore.getBoolean("pref_theme_cover_based", true)
+    val themeCoverBased: Preference<Boolean> = preferenceStore.getBoolean("pref_theme_cover_based", false)
 
     val groupUpdatesByTitle: Preference<Boolean> = preferenceStore.getBoolean("pref_group_updates_by_title", true)
 

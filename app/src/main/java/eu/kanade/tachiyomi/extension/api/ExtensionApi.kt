@@ -1,10 +1,11 @@
 package eu.kanade.tachiyomi.extension.api
 
 import android.content.Context
-import eu.kanade.tachiyomi.extension.deduplicateAvailableExtensions
+import eu.kanade.tachiyomi.extension.deduplicateAvailableExtensionsByStore
 import eu.kanade.tachiyomi.extension.hasExtensionUpdate
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.LoadResult
+import eu.kanade.tachiyomi.extension.selectUpdateCandidateForInstalled
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import mihon.domain.extension.interactor.UpdateExtensionStores
 import mihon.domain.extension.repository.ExtensionStoreRepository
@@ -19,7 +20,7 @@ internal class ExtensionApi {
 
     suspend fun findExtensions(): List<Extension.Available> {
         return withIOContext {
-            deduplicateAvailableExtensions(
+            deduplicateAvailableExtensionsByStore(
                 repository.fetchExtensions().filterNot { it.isTorrent },
             )
         }
@@ -29,6 +30,7 @@ internal class ExtensionApi {
         updateExtensionStores()
 
         val extensions = findExtensions()
+        val extensionsByPkg = extensions.groupBy { it.pkgName }
 
         val installedExtensions = ExtensionLoader.loadExtensions(context)
             .filterIsInstance<LoadResult.Success>()
@@ -41,7 +43,8 @@ internal class ExtensionApi {
                 pkgName.contains("animeextension") ||
                 pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
 
-            val availableExt = extensions.find { it.pkgName == pkgName } ?: continue
+            val candidates = extensionsByPkg[pkgName].orEmpty()
+            val availableExt = selectUpdateCandidateForInstalled(installedExt, candidates, isAnime) ?: continue
             if (hasExtensionUpdate(installedExt, availableExt, isAnime)) {
                 extensionsWithUpdate.add(installedExt)
             }

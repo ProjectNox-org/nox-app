@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.at.ATMR
 import uy.kohesive.injekt.injectLazy
@@ -162,20 +163,52 @@ internal class TranslationNotifier(private val context: Context) {
     }
 
     fun onError(manga: Manga, chapterName: String, error: Throwable) {
+        logcat(logcat.LogPriority.WARN, error) {
+            "[TranslationNotifier] Translation error manga=${manga.title} chapter=$chapterName raw=${error.message}"
+        }
+        val friendlyText = formatFriendlyTranslationError(context, error)
         errorBuilder
             .setContentTitle("${manga.title} - $chapterName".chop(45))
-            .setContentText(
-                error.message?.takeIf(String::isNotBlank)
-                    ?: context.stringResource(ATMR.strings.translation_notification_error),
-            )
+            .setContentText(friendlyText)
             .setContentIntent(NotificationReceiver.openEntryPendingActivity(context, manga.id))
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    error.message?.takeIf(String::isNotBlank)
-                        ?: context.stringResource(ATMR.strings.translation_notification_error),
-                ),
-            )
+            .setStyle(NotificationCompat.BigTextStyle().bigText(friendlyText))
             .also { context.notify(Notifications.ID_TRANSLATION_ERROR, it.build()) }
+    }
+
+    fun onWaitingTranslator(manga: Manga, chapterName: String, resumeAtMs: Long) {
+        val timeText = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(resumeAtMs))
+        val text = context.stringResource(ATMR.strings.translation_waiting_translator_resume_time, timeText)
+        errorBuilder
+            .setContentTitle("${manga.title} - $chapterName".chop(45))
+            .setContentText(text)
+            .setContentIntent(NotificationReceiver.openEntryPendingActivity(context, manga.id))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .also { context.notify(Notifications.ID_TRANSLATION_ERROR, it.build()) }
+    }
+
+    fun onWaitingNetwork(manga: Manga, chapterName: String) {
+        val text = context.stringResource(ATMR.strings.translation_waiting_network_saved)
+        errorBuilder
+            .setContentTitle("${manga.title} - $chapterName".chop(45))
+            .setContentText(text)
+            .setContentIntent(NotificationReceiver.openEntryPendingActivity(context, manga.id))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .also { context.notify(Notifications.ID_TRANSLATION_ERROR, it.build()) }
+    }
+
+    private fun formatFriendlyTranslationError(context: Context, error: Throwable): String {
+        val providerException = generateSequence(error) { it.cause }
+            .filterIsInstance<eu.kanade.translation.translator.TranslationProviderException>()
+            .firstOrNull()
+        if (providerException != null &&
+            providerException.category == eu.kanade.translation.translator.TranslationFailureCategory.RATE_LIMIT &&
+            providerException.provider == eu.kanade.translation.translator.TranslationProviderId.GOOGLE
+        ) {
+            return context.stringResource(ATMR.strings.translation_error_google_busy_resumable)
+        }
+        val raw = error.message.orEmpty()
+        return raw.takeIf(String::isNotBlank)
+            ?: context.stringResource(ATMR.strings.translation_notification_error)
     }
 
     fun dismissProgress() {

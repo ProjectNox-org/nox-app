@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_category_translations">Übersetzungen</string>
+    <string name="pref_translation_summary">Automatische Übersetzung</string>
+    <string name="pref_group_setup">Sprachen</string>
+    <string name="pref_group_engine">Übersetzungs-Engine</string>
+    <string name="pref_group_ocr">OCR &amp; Texterkennung</string>
+    <string name="pref_group_advanced">Erweitert &amp; Leistung</string>
+    <string name="novels">Romane</string>
+    <string name="ext_repo_all">Alle</string>
+    <string name="ext_group_by_repo">Nach Repository</string>
+    <string name="pref_translation_hub_manga_title">Manga-Übersetzung</string>
+    <string name="pref_translation_hub_manga_summary">OCR, Sprechblasen, Inpainting, Sprachen, Download-Automatik</string>
+    <string name="pref_translation_hub_novel_title">Roman-Übersetzung</string>
+    <string name="pref_translation_hub_novel_summary">Eigene Engine, Sprachen, HTML-Erhalt, Glossar, Stapelverarbeitung &amp; Offline</string>
+    <string name="pref_manga_translation_title">Manga-Übersetzung</string>
+    <string name="pref_novel_translation_title">Roman-Übersetzung</string>
+    <string name="pref_group_layout_inpaint">Layout &amp; Inpainting</string>
+    <string name="pref_group_download_auto_translate">Download-Auto-Übersetzung</string>
+    <string name="pref_group_offline_fallback">Offline &amp; Fallback</string>
+    <string name="pref_novel_group_general">Allgemein &amp; Reader</string>
+    <string name="pref_novel_group_formatting">HTML &amp; Glossar</string>
+    <string name="pref_novel_group_batch">Warteschlange &amp; Parallelität</string>
+    <string name="language_auto">Automatisch</string>
+    <string name="dialog_select_ocr_title">OCR-Engine wählen</string>
+    <string name="dialog_select_translator_title">Übersetzer wählen</string>
+    <string name="dialog_action_close">Schließen</string>
+    <string name="dialog_action_details">Details</string>
+    <string name="common_yes">Ja</string>
+    <string name="common_no">Nein</string>
+</resources>

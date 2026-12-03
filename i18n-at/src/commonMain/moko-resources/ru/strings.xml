@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_category_translations">Переводы</string>
+    <string name="pref_translation_summary">Автоматический перевод</string>
+    <string name="pref_group_setup">Языки</string>
+    <string name="pref_group_engine">Движок перевода</string>
+    <string name="pref_group_ocr">OCR и распознавание</string>
+    <string name="pref_group_advanced">Расширенные настройки</string>
+    <string name="novels">Ранобэ</string>
+    <string name="ext_repo_all">Все</string>
+    <string name="ext_group_by_repo">По репозиториям</string>
+    <string name="pref_translation_hub_manga_title">Перевод манги</string>
+    <string name="pref_translation_hub_manga_summary">OCR, облачка, очистка фона, языки, автоперевод загрузок</string>
+    <string name="pref_translation_hub_novel_title">Перевод ранобэ</string>
+    <string name="pref_translation_hub_novel_summary">Отдельный движок, языки, HTML, глоссарий, пакетная очередь и офлайн</string>
+    <string name="pref_manga_translation_title">Перевод манги</string>
+    <string name="pref_novel_translation_title">Перевод ранобэ</string>
+    <string name="pref_group_layout_inpaint">Вёрстка и очистка фона</string>
+    <string name="pref_group_download_auto_translate">Автоперевод загрузок</string>
+    <string name="pref_group_offline_fallback">Офлайн и резерв</string>
+    <string name="pref_novel_group_general">Основные и читалка</string>
+    <string name="pref_novel_group_formatting">HTML и глоссарий</string>
+    <string name="pref_novel_group_batch">Пакетная очередь</string>
+    <string name="language_auto">Автоопределение</string>
+    <string name="dialog_select_ocr_title">Выбор движка OCR</string>
+    <string name="dialog_select_translator_title">Выбор переводчика</string>
+    <string name="dialog_action_close">Закрыть</string>
+    <string name="dialog_action_details">Подробнее</string>
+    <string name="common_yes">Да</string>
+    <string name="common_no">Нет</string>
+</resources>

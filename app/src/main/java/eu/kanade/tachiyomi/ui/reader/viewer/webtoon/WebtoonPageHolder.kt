@@ -47,7 +47,7 @@ class WebtoonPageHolder(
     viewer: WebtoonViewer,
     translationPreferences: TranslationPreferences = Injekt.get(),
     private val font: TranslationFont = TranslationFont.fromPref(translationPreferences.translationFont()),
-    readerPreferences: ReaderPreferences = Injekt.get(),
+    private val readerPreferences: ReaderPreferences = Injekt.get(),
 ) : WebtoonBaseHolder(frame, viewer) {
 
     private var showTranslations = true
@@ -61,6 +61,7 @@ class WebtoonPageHolder(
     private var page: ReaderPage? = null
     private val scope = MainScope()
     private var loadJob: Job? = null
+    private var showTranslationsJob: Job? = null
 
     init {
         refreshLayoutParams()
@@ -69,10 +70,6 @@ class WebtoonPageHolder(
         frame.onScaleChanged = { viewer.activity.hideMenu() }
 
         showTranslations = readerPreferences.showTranslations.get()
-        readerPreferences.showTranslations.changes().onEach {
-            showTranslations = it
-            if (it) translationsView?.show() else translationsView?.hide()
-        }.launchIn(scope)
     }
 
     fun bind(page: ReaderPage) {
@@ -81,6 +78,12 @@ class WebtoonPageHolder(
         // while the new image/translation is loading.
         clearTranslationsView()
         this.page = page
+        if (showTranslationsJob?.isActive != true) {
+            showTranslationsJob = readerPreferences.showTranslations.changes().onEach {
+                showTranslations = it
+                if (it) translationsView?.show() else translationsView?.hide()
+            }.launchIn(scope)
+        }
         loadJob?.cancel()
         loadJob = scope.launch { loadPageAndProcessStatus() }
         refreshLayoutParams()
@@ -116,6 +119,8 @@ class WebtoonPageHolder(
     override fun recycle() {
         loadJob?.cancel()
         loadJob = null
+        showTranslationsJob?.cancel()
+        showTranslationsJob = null
         clearTranslationsView()
         page = null
         removeErrorLayout()

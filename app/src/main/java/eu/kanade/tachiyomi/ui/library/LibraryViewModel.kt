@@ -23,12 +23,12 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
@@ -70,7 +70,6 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracksPerManga
 import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
-import kotlinx.coroutines.flow.first
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -116,12 +115,12 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
                 mutableState.update { state -> state.copy(activeCategoryIndex = lastUsedIndex) }
             }
         }
+        @OptIn(FlowPreview::class)
         viewModelScope.launchIO {
-            // Wait on IO for SourceManager extension discovery so media-type filtering never misclassifies entries on cold start
-            sourceManager.isInitialized.first { it }
-
             combine(
-                state.map { it.searchQuery }.distinctUntilChanged().debounce(0.25.seconds),
+                state.map { it.searchQuery }.distinctUntilChanged().debounce { query ->
+                    if (query.isNullOrEmpty()) 0L else 250L
+                },
                 combine(getCategories.subscribe(), uiPreferences.lastUsedLibraryMedia.changes()) { categories, media ->
                     categories.filter { category ->
                         if (category.isSystemCategory) return@filter true
@@ -226,30 +225,16 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             }
                 .distinctUntilChanged()
                 .collectLatest { (libraryData, memberships) ->
+                    val grouped = libraryData.favorites
+                        .applyGrouping(libraryData.categories, libraryData.showSystemCategory)
+                        .applySort(libraryData.favoritesById, libraryData.tracksMap, libraryData.loggedInTrackerIds)
                     mutableState.update { state ->
                         state.copy(
+                            isInitialized = true,
+                            isLoading = false,
                             libraryData = libraryData,
                             memberships = memberships,
-                        )
-                    }
-                }
-        }
-
-        viewModelScope.launchIO {
-            state
-                .dropWhile { !it.libraryData.isInitialized }
-                .map { it.libraryData }
-                .distinctUntilChanged()
-                .map { data ->
-                    data.favorites
-                        .applyGrouping(data.categories, data.showSystemCategory)
-                        .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds)
-                }
-                .collectLatest {
-                    mutableState.update { state ->
-                        state.copy(
-                            isLoading = false,
-                            groupedFavorites = it,
+                            groupedFavorites = grouped,
                         )
                     }
                 }
@@ -505,11 +490,12 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
     private fun getMediaDownloadCount(
         manga: Manga,
         source: eu.kanade.tachiyomi.source.Source = sourceManager.getOrStub(manga.source),
+        mediaBucket: String? = null,
     ): Int {
         return when {
-            source is eu.kanade.tachiyomi.source.INovelSource ->
+            source is eu.kanade.tachiyomi.source.INovelSource || mediaBucket == "Novel" ->
                 eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.getDownloadCount(manga.id)
-            source is eu.kanade.tachiyomi.animesource.AnimeSource ->
+            source is eu.kanade.tachiyomi.animesource.AnimeSource || mediaBucket == "Anime" ->
                 animeDownloadManager.getDownloadCount(manga)
             else ->
                 downloadManager.getDownloadCount(manga)
@@ -522,14 +508,43 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             animeDownloadCache.changes,
             eu.kanade.tachiyomi.extension.novel.download.NovelDownloadManager.downloadedChapters,
         ) { _, _, _ -> Unit }
+        val gatedDownloadChanges = getLibraryItemPreferencesFlow()
+            .map { prefs ->
+                prefs.downloadBadge ||
+                    prefs.filterDownloaded != TriState.DISABLED ||
+                    prefs.globalFilterDownloaded
+            }
+            .distinctUntilChanged()
+            .flatMapLatest { needsDownload ->
+                if (needsDownload) downloadChanges else flowOf(Unit)
+            }
 
         return combine(
             getLibraryManga.subscribe(),
+            getCategories.subscribe(),
             mediaFlow,
             sourceManager.sources,
             getLibraryItemPreferencesFlow(),
-            downloadChanges,
-        ) { libraryManga, media, _, preferences, _ ->
+            gatedDownloadChanges,
+        ) { array ->
+            @Suppress("UNCHECKED_CAST")
+            val libraryManga = array[0] as List<LibraryManga>
+            @Suppress("UNCHECKED_CAST")
+            val allCategories = array[1] as List<Category>
+            val media = array[2] as String
+            val preferences = array[4] as ItemPreferences
+
+            val categoryBucketById = HashMap<Long, String>(allCategories.size)
+            allCategories.forEach { cat ->
+                if (!cat.isSystemCategory) {
+                    categoryBucketById[cat.id] = when (cat.mediaType) {
+                        Category.MediaType.ANIME -> "Anime"
+                        Category.MediaType.NOVEL -> "Novel"
+                        else -> "Manga"
+                    }
+                }
+            }
+
             val targetBucket = when (media) {
                 "Anime" -> "Anime"
                 "Novel" -> "Novel"
@@ -542,22 +557,35 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
 
             libraryManga.mapNotNull { manga ->
                 val meta = sourceMetaCache.getOrPut(manga.manga.source) {
-                    val src = sourceManager.getOrStub(manga.manga.source)
-                    val bucket = when {
-                        src is eu.kanade.tachiyomi.animesource.AnimeSource -> "Anime"
-                        src is eu.kanade.tachiyomi.novelsource.NovelSource || src is eu.kanade.tachiyomi.source.INovelSource -> "Novel"
-                        else -> "Manga"
+                    val live = sourceManager.get(manga.manga.source)
+                    if (live != null) {
+                        val bucket = when {
+                            live is eu.kanade.tachiyomi.animesource.AnimeSource -> "Anime"
+                            live is eu.kanade.tachiyomi.novelsource.NovelSource || live is eu.kanade.tachiyomi.source.INovelSource -> "Novel"
+                            else -> "Manga"
+                        }
+                        CachedSourceMeta(
+                            source = live,
+                            lowerName = live.name.lowercase(),
+                            lang = live.lang,
+                            mediaBucket = bucket,
+                        )
+                    } else {
+                        val stub = sourceManager.getOrStub(manga.manga.source)
+                        val fastBucket = sourceManager.getFastSourceBucket(manga.manga.source)
+                            ?: manga.categories.firstNotNullOfOrNull { categoryBucketById[it] }
+                            ?: "Manga"
+                        CachedSourceMeta(
+                            source = stub,
+                            lowerName = (sourceManager.getFastSourceName(manga.manga.source) ?: stub.name).lowercase(),
+                            lang = sourceManager.getFastSourceLang(manga.manga.source) ?: stub.lang,
+                            mediaBucket = fastBucket,
+                        )
                     }
-                    CachedSourceMeta(
-                        source = src,
-                        lowerName = src.name.lowercase(),
-                        lang = src.lang,
-                        mediaBucket = bucket,
-                    )
                 }
                 if (meta.mediaBucket != targetBucket) return@mapNotNull null
 
-                val dlCount = if (needsDownloadCount) getMediaDownloadCount(manga.manga, meta.source) else 0
+                val dlCount = if (needsDownloadCount) getMediaDownloadCount(manga.manga, meta.source, meta.mediaBucket) else 0
                 val isLocalManga = manga.manga.isLocal()
                 LibraryItem(
                     libraryManga = manga,
@@ -1116,6 +1144,15 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
     ) {
         val displayedCategories: List<Category> = groupedFavorites.keys.toList()
 
+        /**
+         * True when the user has created at least one custom category for the active media type.
+         * When false, the system Default category is hidden from the UI tab strip while remaining
+         * active internally so entries, sorting, filters, and backups are unaffected.
+         */
+        val hasCustomCategories: Boolean = libraryData.categories.any { !it.isSystemCategory }
+
+        val showEffectiveCategoryTabs: Boolean = showCategoryTabs && hasCustomCategories
+
         val coercedActiveCategoryIndex = activeCategoryIndex.coerceIn(
             minimumValue = 0,
             maximumValue = displayedCategories.lastIndex.coerceAtLeast(0),
@@ -1177,10 +1214,10 @@ class LibraryViewModel : StateViewModel<LibraryViewModel.State>(State()) {
             val categoryName = category.let {
                 if (it.isSystemCategory) defaultCategoryTitle else it.name
             }
-            val title = if (showCategoryTabs) defaultTitle else categoryName
+            val title = if (!hasCustomCategories || showCategoryTabs) defaultTitle else categoryName
             val count = when {
                 !showMangaCount -> null
-                !showCategoryTabs -> getItemCountForCategory(category)
+                !showEffectiveCategoryTabs -> getItemCountForCategory(category)
                 // Whole library count
                 else -> libraryData.favorites.size
             }

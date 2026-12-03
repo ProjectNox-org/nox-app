@@ -2,6 +2,10 @@ package eu.kanade.tachiyomi.extension
 
 import android.content.Context
 import android.graphics.drawable.Drawable
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import eu.kanade.domain.extension.interactor.TrustExtension
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.api.ExtensionApi
@@ -12,9 +16,16 @@ import eu.kanade.tachiyomi.extension.model.LoadResult
 import eu.kanade.tachiyomi.extension.util.ExtensionInstallReceiver
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
+import eu.kanade.tachiyomi.extension.util.ExtensionOriginStore
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.runBlocking
+import mihon.domain.extension.model.ExtensionStore
+import mihon.domain.extension.model.displayRepoName
+import mihon.domain.extension.repository.ExtensionStoreRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +35,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
@@ -44,6 +56,7 @@ class ExtensionManager(
     private val context: Context,
     private val preferences: SourcePreferences = Injekt.get(),
     private val trustExtension: TrustExtension = Injekt.get(),
+    private val extensionStoreRepository: ExtensionStoreRepository = Injekt.get(),
 ) {
 
     val scope = CoroutineScope(SupervisorJob())
@@ -66,7 +79,11 @@ class ExtensionManager(
         )
     }
 
-    private val iconMap = mutableMapOf<String, Drawable>()
+    private val iconMap = java.util.concurrent.ConcurrentHashMap<String, Drawable>()
+    private val sourceIdToPkgCache = java.util.concurrent.ConcurrentHashMap<Long, String>()
+    private val sourceIconBitmapCache = LruCache<Long, ImageBitmap>(128)
+    private val missingSourceIconIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+    private val availableRefreshMutex = kotlinx.coroutines.sync.Mutex()
 
     private val installedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Installed>())
     val installedExtensionsFlow = installedExtensionMapFlow.mapExtensions(scope)
@@ -78,13 +95,22 @@ class ExtensionManager(
     val untrustedExtensionsFlow = untrustedExtensionMapFlow.mapExtensions(scope)
 
     init {
-        initExtensions()
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            initExtensions()
+        }
+        installedExtensionMapFlow
+            .let { flow ->
+                scope.launch {
+                    flow.collect { missingSourceIconIds.clear() }
+                }
+            }
         ExtensionInstallReceiver(InstallationListener()).register(context)
     }
 
     private var subLanguagesEnabledOnFirstRun = preferences.enabledLanguages.isSet()
 
     fun getExtensionPackage(sourceId: Long): String? {
+        sourceIdToPkgCache[sourceId]?.let { return it }
         return installedExtensionsFlow.value.find { extension ->
             extension.sources.any {
                 try {
@@ -95,6 +121,24 @@ class ExtensionManager(
             }
         }
             ?.pkgName
+            ?.also { sourceIdToPkgCache[sourceId] = it }
+    }
+
+    fun getCachedSourceIconBitmap(sourceId: Long): ImageBitmap? = sourceIconBitmapCache.get(sourceId)
+
+    fun getSourceIconBitmap(sourceId: Long): ImageBitmap? {
+        sourceIconBitmapCache.get(sourceId)?.let { return it }
+        if (sourceId in missingSourceIconIds) return null
+        val drawable = getAppIconForSource(sourceId)
+        if (drawable == null) {
+            if (_isInitialized.value) {
+                missingSourceIconIds.add(sourceId)
+            }
+            return null
+        }
+        return runCatching {
+            drawable.toBitmap(width = 64, height = 64).asImageBitmap()
+        }.getOrNull()?.also { sourceIconBitmapCache.put(sourceId, it) }
     }
 
     fun getExtensionPackageAsFlow(sourceId: Long): Flow<String?> {
@@ -135,7 +179,7 @@ class ExtensionManager(
     /**
      * Loads and registers the installed extensions.
      */
-    private fun initExtensions() {
+    private suspend fun initExtensions() {
         val extensions = try {
             ExtensionLoader.loadExtensions(context)
         } catch (e: Throwable) {
@@ -143,9 +187,17 @@ class ExtensionManager(
             emptyList()
         }
 
-        installedExtensionMapFlow.value = extensions
+        val successExtensions = extensions
             .filterIsInstance<LoadResult.Success>()
             .associate { it.extension.pkgName to it.extension }
+
+        successExtensions.values.forEach { ext ->
+            ext.sources.forEach { src ->
+                runCatching { sourceIdToPkgCache[src.id] = ext.pkgName }
+            }
+        }
+
+        installedExtensionMapFlow.value = successExtensions
 
         untrustedExtensionMapFlow.value = extensions
             .filterIsInstance<LoadResult.Untrusted>()
@@ -156,21 +208,24 @@ class ExtensionManager(
 
     /**
      * Finds the available extensions in the [api] and updates [availableExtensionMapFlow].
+     * Coalesces concurrent callers so BrowseTab sub-tabs never fetch/parse catalogs twice in parallel.
      */
-    suspend fun findAvailableExtensions() {
+    suspend fun findAvailableExtensions() = availableRefreshMutex.withLock {
         val extensions: List<Extension.Available> = try {
             api.findExtensions()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             withUIContext { context.toast(MR.strings.extension_api_error) }
-            return
+            return@withLock
         }
 
-        val deduplicatedExtensions = deduplicateAvailableExtensions(extensions)
+        val deduplicatedExtensions = deduplicateAvailableExtensionsByStore(extensions)
 
         enableAdditionalSubLanguages(deduplicatedExtensions)
 
-        availableExtensionMapFlow.value = deduplicatedExtensions.associateBy { it.pkgName }
+        availableExtensionMapFlow.value = deduplicatedExtensions.associateBy {
+            availableExtensionKey(it.pkgName, it.store.indexUrl)
+        }
         updatedInstalledExtensionsStatuses(deduplicatedExtensions)
         setupAvailableExtensionsSourcesDataMap(deduplicatedExtensions)
     }
@@ -216,26 +271,23 @@ class ExtensionManager(
             return
         }
 
+        val configuredStores = runCatching {
+            runBlocking { extensionStoreRepository.getAll() }
+        }.getOrDefault(emptyList())
+        val availableByPkg = availableExtensions.groupBy { it.pkgName }
         val installedExtensionsMap = installedExtensionMapFlow.value.toMutableMap()
         var changed = false
         for ((pkgName, extension) in installedExtensionsMap) {
-            val availableExt = availableExtensions.find { it.pkgName == pkgName }
-
-            if (availableExt == null && !extension.isObsolete) {
-                installedExtensionsMap[pkgName] = extension.copy(isObsolete = true)
-                changed = true
-            } else if (availableExt != null) {
-                val hasUpdate = extension.updateExists(availableExt)
-                if (extension.hasUpdate != hasUpdate) {
-                    installedExtensionsMap[pkgName] = extension.copy(
-                        hasUpdate = hasUpdate,
-                        store = availableExt.store,
-                    )
-                } else {
-                    installedExtensionsMap[pkgName] = extension.copy(
-                        store = availableExt.store,
-                    )
-                }
+            val candidates = availableByPkg[pkgName].orEmpty()
+            val updated = reconcileInstalledExtension(
+                extension = extension,
+                candidatesForPkg = candidates,
+                configuredStores = configuredStores,
+                recordedOrigin = ExtensionOriginStore.getRecordedOrigin(context, pkgName),
+                hasLoadedCatalog = true,
+            )
+            if (updated != extension) {
+                installedExtensionsMap[pkgName] = updated
                 changed = true
             }
         }
@@ -253,6 +305,13 @@ class ExtensionManager(
      * @param extension The extension to be installed.
      */
     fun installExtension(extension: Extension.Available): Flow<InstallStep> {
+        ExtensionOriginStore.recordInstall(
+            context = context,
+            pkgName = extension.pkgName,
+            store = extension.store,
+            signatureHash = extension.store.signingKey,
+            versionCode = extension.versionCode,
+        )
         return installer.downloadAndInstall(extension.apkUrl, extension)
     }
 
@@ -264,9 +323,26 @@ class ExtensionManager(
      * @param extension The extension to be updated.
      */
     fun updateExtension(extension: Extension.Installed): Flow<InstallStep> {
-        val availableExt = availableExtensionMapFlow.value[extension.pkgName]
-            ?: availableExtensionMapFlow.value[extension.pkgName.substringBeforeLast("-")]
+        val canonicalPkg = ExtensionInstaller.canonicalPackageKey(extension.pkgName)
+        val targetStoreUrl = extension.updateStoreIndexUrl ?: extension.resolvedStoreIndexUrl
+        val map = availableExtensionMapFlow.value
+        val availableExt = targetStoreUrl?.let { map[availableExtensionKey(canonicalPkg, it)] }
+            ?: run {
+                val isAnimeExt = extension.isAnime ||
+                    canonicalPkg.contains("animeextension") ||
+                    canonicalPkg.startsWith("eu.kanade.tachiyomi.animeextension")
+                val pkgCandidates = map.values.filter { it.pkgName == canonicalPkg }
+                selectUpdateCandidateForInstalled(extension, pkgCandidates, isAnimeExt)
+                    ?.takeIf { hasExtensionUpdate(extension, it, isAnimeExt) }
+            }
             ?: return emptyFlow()
+        ExtensionOriginStore.recordInstall(
+            context = context,
+            pkgName = canonicalPkg,
+            store = availableExt.store,
+            signatureHash = availableExt.store.signingKey,
+            versionCode = availableExt.versionCode,
+        )
         val isUpdateForPrivatelyInstalled = !extension.isShared
         return installer.downloadAndInstall(availableExt.apkUrl, availableExt, isUpdateForPrivatelyInstalled)
     }
@@ -317,11 +393,51 @@ class ExtensionManager(
     }
 
     /**
+     * Re-evaluates currently untrusted extensions (e.g. after adding, refreshing, or restoring a repository)
+     * so extensions whose signing certificate now matches a configured repository are promoted automatically.
+     */
+    suspend fun reloadUntrustedExtensions() {
+        val currentUntrusted = untrustedExtensionMapFlow.value.values.toList()
+        if (currentUntrusted.isEmpty()) return
+
+        val remainingUntrusted = untrustedExtensionMapFlow.value.toMutableMap()
+        var promotedAny = false
+        for (extension in currentUntrusted) {
+            when (val result = ExtensionLoader.loadExtensionFromPkgName(context, extension.pkgName)) {
+                is LoadResult.Success -> {
+                    remainingUntrusted.remove(extension.pkgName)
+                    registerNewExtension(result.extension.withUpdateCheck())
+                    promotedAny = true
+                }
+                is LoadResult.Untrusted -> {
+                    remainingUntrusted[extension.pkgName] = result.extension
+                }
+                is LoadResult.Error -> Unit
+            }
+        }
+        untrustedExtensionMapFlow.value = remainingUntrusted
+        if (promotedAny) {
+            updatePendingUpdatesCount()
+        }
+    }
+
+    /**
      * Registers the given extension in this and the source managers.
      *
      * @param extension The extension to be registered.
      */
+    private fun invalidateExtensionCaches(pkgName: String, sources: List<eu.kanade.tachiyomi.source.Source> = emptyList()) {
+        iconMap.remove(pkgName)
+        sources.forEach { src ->
+            runCatching {
+                sourceIdToPkgCache[src.id] = pkgName
+                sourceIconBitmapCache.remove(src.id)
+            }
+        }
+    }
+
     private fun registerNewExtension(extension: Extension.Installed) {
+        invalidateExtensionCaches(extension.pkgName, extension.sources)
         installedExtensionMapFlow.update { it + extension }
     }
 
@@ -332,6 +448,7 @@ class ExtensionManager(
      * @param extension The extension to be registered.
      */
     private fun registerUpdatedExtension(extension: Extension.Installed) {
+        invalidateExtensionCaches(extension.pkgName, extension.sources)
         installedExtensionMapFlow.update { it + extension }
     }
 
@@ -342,6 +459,14 @@ class ExtensionManager(
      * @param pkgName The package name of the uninstalled application.
      */
     private fun unregisterExtension(pkgName: String) {
+        iconMap.remove(pkgName)
+        ExtensionOriginStore.clearOrigin(context, pkgName)
+        installedExtensionMapFlow.value[pkgName]?.sources?.forEach { src ->
+            runCatching {
+                sourceIdToPkgCache.remove(src.id)
+                sourceIconBitmapCache.remove(src.id)
+            }
+        }
         installedExtensionMapFlow.update { it - pkgName }
         untrustedExtensionMapFlow.update { it - pkgName }
     }
@@ -404,20 +529,29 @@ class ExtensionManager(
      * Extension method to set the update field of an installed extension.
      */
     private fun Extension.Installed.withUpdateCheck(): Extension.Installed {
-        return if (updateExists()) {
-            copy(hasUpdate = true)
-        } else {
-            this
-        }
+        val configuredStores = runCatching {
+            runBlocking { extensionStoreRepository.getAll() }
+        }.getOrDefault(emptyList())
+        val candidates = availableExtensionMapFlow.value.values.filter { it.pkgName == pkgName }
+        return reconcileInstalledExtension(
+            extension = this,
+            candidatesForPkg = candidates,
+            configuredStores = configuredStores,
+            recordedOrigin = ExtensionOriginStore.getRecordedOrigin(context, pkgName),
+            hasLoadedCatalog = availableExtensionMapFlow.value.isNotEmpty(),
+        )
     }
 
     private fun Extension.Installed.updateExists(availableExtension: Extension.Available? = null): Boolean {
-        val availableExt = availableExtension
-            ?: availableExtensionMapFlow.value[pkgName]
-            ?: return false
-
         val isAnimeExt =
             isAnime || pkgName.contains("animeextension") || pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
+        val availableExt = availableExtension
+            ?: selectUpdateCandidateForInstalled(
+                installed = this,
+                candidates = availableExtensionMapFlow.value.values.filter { it.pkgName == pkgName },
+                isAnime = isAnimeExt,
+            )
+            ?: return false
         return hasExtensionUpdate(this, availableExt, isAnimeExt)
     }
 
@@ -438,6 +572,10 @@ class ExtensionManager(
     }
 }
 
+internal fun availableExtensionKey(pkgName: String, storeIndexUrl: String): String {
+    return "${ExtensionInstaller.canonicalPackageKey(pkgName)}::$storeIndexUrl"
+}
+
 internal fun deduplicateAvailableExtensions(extensions: List<Extension.Available>): List<Extension.Available> {
     return extensions
         .groupBy { it.pkgName }
@@ -449,6 +587,114 @@ internal fun deduplicateAvailableExtensions(extensions: List<Extension.Available
                     .thenBy { it.versionCode },
             )
         }
+}
+
+internal fun deduplicateAvailableExtensionsByStore(extensions: List<Extension.Available>): List<Extension.Available> {
+    return extensions
+        .groupBy { it.pkgName to it.store.indexUrl }
+        .values
+        .map { candidates ->
+            candidates.maxWith(
+                compareBy<Extension.Available> { it.libVersion }
+                    .thenBy { normalizeAnimeVersionCode(it.versionCode, it.libVersion) }
+                    .thenBy { it.versionCode },
+            )
+        }
+}
+
+internal fun selectUpdateCandidateForInstalled(
+    installed: Extension.Installed,
+    candidates: List<Extension.Available>,
+    isAnime: Boolean,
+): Extension.Available? {
+    if (candidates.isEmpty()) return null
+    val originUrl = installed.resolvedStoreIndexUrl
+    val sameStore = originUrl?.let { url -> candidates.firstOrNull { it.store.indexUrl == url } }
+    if (sameStore != null && hasExtensionUpdate(installed, sameStore, isAnime)) {
+        return sameStore
+    }
+
+    val installedSig = installed.signatureHash.trim().lowercase()
+    if (installedSig.isNotEmpty()) {
+        val compatibleNewer = candidates
+            .filter {
+                it.store.signingKey.trim().lowercase() == installedSig &&
+                    hasExtensionUpdate(installed, it, isAnime)
+            }
+            .maxWithOrNull(
+                compareBy<Extension.Available> { it.libVersion }
+                    .thenBy { normalizeAnimeVersionCode(it.versionCode, it.libVersion) }
+                    .thenBy { it.versionCode },
+            )
+        if (compatibleNewer != null) {
+            return compatibleNewer
+        }
+        if (sameStore != null) {
+            return sameStore
+        }
+        return candidates.firstOrNull { it.store.signingKey.trim().lowercase() == installedSig }
+    }
+
+    if (sameStore != null) {
+        return sameStore
+    }
+    return candidates.takeIf { it.size == 1 && originUrl == null }?.firstOrNull()
+}
+
+internal fun reconcileInstalledExtension(
+    extension: Extension.Installed,
+    candidatesForPkg: List<Extension.Available>,
+    configuredStores: List<ExtensionStore>,
+    recordedOrigin: ExtensionOriginStore.RecordedOrigin? = null,
+    hasLoadedCatalog: Boolean = true,
+): Extension.Installed {
+    val resolvedOrigin = ExtensionOriginStore.resolveInstalledExtensionOrigin(
+        pkgName = extension.pkgName,
+        signatureHashes = listOfNotNull(extension.signatureHash.takeIf { it.isNotBlank() }),
+        recordedOrigin = recordedOrigin,
+        configuredStores = configuredStores,
+        availableCandidatesForPkg = candidatesForPkg,
+    )
+
+    val effectiveStore = extension.store ?: resolvedOrigin?.store
+    val effectiveStoreName = extension.storeName?.takeIf { it.isNotBlank() }
+        ?: resolvedOrigin?.storeName
+        ?: effectiveStore?.displayRepoName()
+    val effectiveStoreIndexUrl = extension.storeIndexUrl?.takeIf { it.isNotBlank() }
+        ?: resolvedOrigin?.storeIndexUrl
+        ?: effectiveStore?.indexUrl
+
+    val withOrigin = extension.copy(
+        store = effectiveStore,
+        storeName = effectiveStoreName,
+        storeIndexUrl = effectiveStoreIndexUrl,
+    )
+
+    if (candidatesForPkg.isEmpty()) {
+        return withOrigin.copy(
+            isObsolete = if (hasLoadedCatalog) true else withOrigin.isObsolete,
+            hasUpdate = false,
+            updateStoreName = null,
+            updateStoreIndexUrl = null,
+        )
+    }
+
+    val isAnimeExt = withOrigin.isAnime ||
+        withOrigin.pkgName.contains("animeextension") ||
+        withOrigin.pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
+    val updateCandidate = selectUpdateCandidateForInstalled(withOrigin, candidatesForPkg, isAnimeExt)
+    val hasUpdate = updateCandidate != null && hasExtensionUpdate(withOrigin, updateCandidate, isAnimeExt)
+    val isCrossRepoUpdate = hasUpdate &&
+        updateCandidate != null &&
+        effectiveStoreIndexUrl != null &&
+        updateCandidate.store.indexUrl != effectiveStoreIndexUrl
+
+    return withOrigin.copy(
+        isObsolete = false,
+        hasUpdate = hasUpdate,
+        updateStoreName = if (isCrossRepoUpdate) updateCandidate!!.store.displayRepoName() else null,
+        updateStoreIndexUrl = if (isCrossRepoUpdate) updateCandidate!!.store.indexUrl else null,
+    )
 }
 
 internal fun normalizeAnimeVersionCode(code: Long, libVersion: Double): Long {

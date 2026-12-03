@@ -338,4 +338,94 @@ class ExtensionStoreServiceTest {
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is SerializationException)
     }
+
+    @Test
+    fun `fetch recognizes gzipped NovelIndex pb and query url`() = runTest {
+        val url = "https://raw.githubusercontent.com/ProjectNox-org/novel-extensoes/repo/index.pb?cache=1"
+        val payload = ProtoWriter().apply {
+            string(1, "Project Nox Novels")
+            string(2, "Nox Novels")
+            string(3, "https://github.com/ProjectNox-org/novel-extensoes")
+            string(4, "1.0.0")
+            string(5, "abc1234")
+            varint(6, 1L)
+            message(10) {
+                string(1, "novelbuddy")
+                string(2, "NovelBuddy")
+                string(3, "1.0.5")
+                string(4, "English")
+                string(5, "https://novelbuddy.com")
+                string(6, "https://example.com/novelbuddy.js")
+                string(7, "https://example.com/novelbuddy.png")
+                string(8, "https://example.com/novelbuddy.custom.js")
+                string(9, "https://example.com/novelbuddy.custom.css")
+            }
+        }.toByteArray()
+
+        val service = createService(mapOf(url to gzip(payload)))
+        val store = service.fetch(url).getOrThrow()
+
+        assertEquals("Project Nox Novels", store.name)
+        assertEquals("Nox Novels", store.badgeLabel)
+        assertEquals("NOVEL_REPO", store.signingKey)
+        assertEquals(url, store.extensionListUrl)
+        assertFalse(store.isLegacy)
+        assertTrue(service.getExtensions(store).getOrThrow().isEmpty())
+    }
+
+    @Test
+    fun `fetch discovers base url index pb automatically`() = runTest {
+        val baseUrl = "https://example.com/novel-repo"
+        val resolvedUrl = "$baseUrl/index.pb"
+        val payload = ProtoWriter().apply {
+            string(1, "Discovered Novels")
+            string(2, "Novels")
+            string(4, "1.1.0")
+            varint(6, 1L)
+            message(10) {
+                string(1, "royalroad")
+                string(2, "Royal Road")
+                string(3, "2.0.0")
+                string(4, "English")
+                string(5, "https://www.royalroad.com")
+                string(6, "https://example.com/royalroad.js")
+            }
+        }.toByteArray()
+
+        val service = createService(mapOf(resolvedUrl to gzip(payload)))
+        val store = service.fetch(baseUrl).getOrThrow()
+
+        assertEquals(resolvedUrl, store.indexUrl)
+        assertEquals("NOVEL_REPO", store.signingKey)
+    }
+
+    @Test
+    fun `fetch rejects incompatible NovelIndex schema v2 and html error pages`() = runTest {
+        val v2Url = "https://example.com/v2/index.pb"
+        val v2Payload = ProtoWriter().apply {
+            string(1, "Future Novels")
+            string(4, "2.0.0")
+            varint(6, 1L)
+            message(10) {
+                string(1, "test")
+                string(2, "Test")
+                string(6, "https://example.com/test.js")
+            }
+        }.toByteArray()
+        val htmlUrl = "https://example.com/html/index.pb"
+        val service = createService(
+            mapOf(
+                v2Url to gzip(v2Payload),
+                htmlUrl to "<!DOCTYPE html><html><body>404</body></html>".toByteArray(),
+            ),
+        )
+
+        val v2Result = service.fetch(v2Url)
+        assertTrue(v2Result.isFailure)
+        assertTrue(v2Result.exceptionOrNull()?.message?.contains("Unsupported novel catalog schema version") == true)
+
+        val htmlResult = service.fetch(htmlUrl)
+        assertTrue(htmlResult.isFailure)
+        assertTrue(htmlResult.exceptionOrNull()?.message?.contains("HTML/XML") == true)
+    }
 }

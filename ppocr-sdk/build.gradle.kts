@@ -19,8 +19,8 @@ android {
 }
 
 dependencies {
-    implementation(libs.onnxruntime.android)
+    api(libs.onnxruntime.android)
     // QuickBird explicitly marks 4.5.3 as having runtime issues on some Android versions.
-    implementation("com.quickbirdstudios:opencv:4.5.3.0")
+    api("com.quickbirdstudios:opencv:4.5.3.0")
     implementation(libs.kotlinx.coroutines.android)
 }

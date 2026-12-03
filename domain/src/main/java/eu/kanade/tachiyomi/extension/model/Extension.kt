@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.model
 import android.graphics.drawable.Drawable
 import eu.kanade.tachiyomi.source.Source
 import mihon.domain.extension.model.ExtensionStore
+import mihon.domain.extension.model.displayRepoName
 import tachiyomi.domain.source.model.StubSource
 
 sealed class Extension {
@@ -32,7 +33,18 @@ sealed class Extension {
         val isObsolete: Boolean = false,
         val isShared: Boolean,
         val store: ExtensionStore? = null,
-    ) : Extension()
+        val signatureHash: String = "",
+        val storeName: String? = null,
+        val storeIndexUrl: String? = null,
+        val updateStoreName: String? = null,
+        val updateStoreIndexUrl: String? = null,
+    ) : Extension() {
+        val resolvedStoreName: String?
+            get() = storeName?.takeIf { it.isNotBlank() } ?: store?.displayRepoName()
+
+        val resolvedStoreIndexUrl: String?
+            get() = storeIndexUrl?.takeIf { it.isNotBlank() } ?: store?.indexUrl
+    }
 
     data class Available(
         override val name: String,
@@ -49,6 +61,9 @@ sealed class Extension {
         val iconUrl: String,
         val store: ExtensionStore,
     ) : Extension() {
+
+        val resolvedStoreName: String
+            get() = store.displayRepoName()
 
         data class Source(
             val id: Long,
@@ -76,5 +91,7 @@ sealed class Extension {
         override val lang: String? = null,
         override val isNsfw: Boolean = false,
         override val isAnime: Boolean = false,
+        val storeName: String? = null,
+        val storeIndexUrl: String? = null,
     ) : Extension()
 }

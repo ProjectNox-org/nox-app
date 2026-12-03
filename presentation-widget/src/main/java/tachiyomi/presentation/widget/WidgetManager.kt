@@ -1,6 +1,7 @@
 package tachiyomi.presentation.widget
 
 import android.content.Context
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.LifecycleCoroutineScope
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
@@ -31,8 +32,12 @@ class WidgetManager(
             }
             .onEach {
                 try {
-                    UpdatesGridGlanceWidget().updateAll(this)
-                    UpdatesGridCoverScreenGlanceWidget().updateAll(this)
+                    val glanceManager = GlanceAppWidgetManager(this)
+                    val hasGrid = glanceManager.getGlanceIds(UpdatesGridGlanceWidget::class.java).isNotEmpty()
+                    val hasCover = glanceManager.getGlanceIds(UpdatesGridCoverScreenGlanceWidget::class.java).isNotEmpty()
+                    if (!hasGrid && !hasCover) return@onEach
+                    if (hasGrid) UpdatesGridGlanceWidget().updateAll(this)
+                    if (hasCover) UpdatesGridCoverScreenGlanceWidget().updateAll(this)
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e) { "Failed to update widget" }
                 }

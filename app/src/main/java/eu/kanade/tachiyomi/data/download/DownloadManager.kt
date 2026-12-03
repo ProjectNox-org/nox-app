@@ -50,6 +50,13 @@ class DownloadManager(
     val isRunning: Boolean
         get() = downloader.isRunning
 
+    val isPaused: Boolean
+        get() = downloader.isPaused
+
+    suspend fun awaitQueueRestore() {
+        downloader.awaitRestore()
+    }
+
     /**
      * Queue to delay the deletion of a list of chapters until triggered.
      */

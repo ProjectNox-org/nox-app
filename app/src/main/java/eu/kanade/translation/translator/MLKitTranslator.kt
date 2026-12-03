@@ -1,23 +1,33 @@
 package eu.kanade.translation.translator
 
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
 import eu.kanade.translation.memory.TranslationCache
 import eu.kanade.translation.memory.TranslationGlossary
 import eu.kanade.translation.model.PageTranslation
 import eu.kanade.translation.recognizer.TextRecognizerLanguage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 
 class MLKitTranslator(
     override val fromLang: TextRecognizerLanguage,
     override val toLang: TextTranslatorLanguage,
+    private val strictOffline: Boolean = false,
 ) : TextTranslator {
+
+    private val targetLanguageTag = TranslateLanguage.fromLanguageTag(toLang.code) ?: TranslateLanguage.ENGLISH
 
     private var translator = Translation.getClient(
         TranslatorOptions.Builder().setSourceLanguage(fromLang.code)
-            .setTargetLanguage(TranslateLanguage.fromLanguageTag(toLang.code) ?: TranslateLanguage.ENGLISH)
+            .setTargetLanguage(targetLanguageTag)
             .build(),
     )
 
@@ -34,25 +44,59 @@ class MLKitTranslator(
         val preparedTexts = normalizedTexts.map { TranslationGlossary.prepare(it, context) }
         val cached = normalizedTexts.map { TranslationCache.get(context, fromLang, toLang, it) }
 
-        // Avoid even loading/downloading the ML Kit model when the complete set
-        // is already known. For partial misses we keep the original full batch
-        // so neighboring dialogue continues to provide translation context.
-        val translations = if (cached.all { it != null }) {
-            cached.map { it.orEmpty() }
+        val uniqueKeyToIdx = LinkedHashMap<String, Int>()
+        val uniquePreparedInputs = mutableListOf<String>()
+        val uniqueSourceForPostEdit = mutableListOf<String>()
+        val blockToUniqueIdx = IntArray(sequentialBlocks.size) { -1 }
+
+        for (i in sequentialBlocks.indices) {
+            if (cached[i] != null) continue
+            val norm = normalizedTexts[i]
+            if (norm.none(Char::isLetter)) continue
+            val key = preparedTexts[i].textForTranslation
+            val existing = uniqueKeyToIdx[key]
+            if (existing != null) {
+                blockToUniqueIdx[i] = existing
+            } else {
+                val uIdx = uniquePreparedInputs.size
+                uniqueKeyToIdx[key] = uIdx
+                uniquePreparedInputs += key
+                uniqueSourceForPostEdit += norm
+                blockToUniqueIdx[i] = uIdx
+            }
+        }
+
+        val uniqueTranslations = if (uniquePreparedInputs.isEmpty()) {
+            emptyList()
         } else {
-            translator.downloadModelIfNeeded(conditions).await()
+            if (strictOffline) {
+                val downloaded = RemoteModelManager.getInstance()
+                    .getDownloadedModels(TranslateRemoteModel::class.java)
+                    .await()
+                    .mapTo(hashSetOf()) { it.language }
+                check(fromLang.code in downloaded && targetLanguageTag in downloaded) {
+                    "Pacote ML Kit offline ausente para ${fromLang.code}->${toLang.code}. Baixe em Modelos OCR e Tradução Offline."
+                }
+            } else {
+                translator.downloadModelIfNeeded(conditions).await()
+            }
             translateBlocksWithContext(
-                texts = preparedTexts.map { it.textForTranslation },
-                sourceTextsForPostEdit = normalizedTexts,
+                texts = uniquePreparedInputs,
+                sourceTextsForPostEdit = uniqueSourceForPostEdit,
             )
         }
 
         sequentialBlocks.forEachIndexed { index, block ->
-            val finalTranslation = cached[index] ?: TranslationGlossary.resolve(
-                prepared = preparedTexts[index],
-                translatedText = translations[index],
-                context = context,
-            )
+            val uIdx = blockToUniqueIdx[index]
+            val finalTranslation = when {
+                cached[index] != null -> cached[index]!!
+                uIdx >= 0 -> TranslationGlossary.resolve(
+                    prepared = preparedTexts[index],
+                    translatedText = uniqueTranslations[uIdx],
+                    context = context,
+                )
+                else -> normalizedTexts[index]
+            }
             block.translation = TranslationGlossary.apply(
                 sourceText = block.text,
                 translatedText = finalTranslation,
@@ -83,25 +127,35 @@ class MLKitTranslator(
         )
 
         chunks.forEach { chunk ->
-            val contextualResult = runCatching {
-                translator.translate(buildMarkedMachineTranslationText(chunk)).await()
-            }.getOrNull()
-            val parsedTranslations = contextualResult?.let {
-                parseMarkedMachineTranslations(it, chunk)
+            val useBatchMarkers = !isCjkLanguage() && chunk.size > 1
+            val parsedTranslations = if (useBatchMarkers) {
+                val contextualResult = runCatching {
+                    translator.translate(buildMarkedMachineTranslationText(chunk)).await()
+                }.getOrNull()
+                contextualResult?.let { parseMarkedMachineTranslations(it, chunk) }
+            } else {
+                null
             }
 
             if (parsedTranslations != null) {
                 parsedTranslations.forEach { (index, value) -> translations[index] = value }
             } else {
-                chunk.forEach { item ->
-                    translations[item.index] = translator.translate(item.value).await()
+                val semaphore = Semaphore(MLKIT_CONCURRENT_REQUESTS)
+                coroutineScope {
+                    chunk.map { item ->
+                        async {
+                            semaphore.withPermit {
+                                translations[item.index] = translateSingleWithGuard(item.value)
+                            }
+                        }
+                    }.awaitAll()
                 }
             }
         }
 
         findSuspiciousDuplicateTranslationIndices(normalizedTexts, translations).forEach { index ->
             val individualTranslation = runCatching {
-                translator.translate(normalizedTexts[index]).await()
+                translateSingleWithGuard(normalizedTexts[index])
             }.getOrNull()
             if (!individualTranslation.isNullOrBlank()) {
                 translations[index] = individualTranslation
@@ -118,12 +172,114 @@ class MLKitTranslator(
         }
     }
 
-    override fun close() {
-        translator.close()
+    private fun isCjkLanguage(): Boolean =
+        fromLang == TextRecognizerLanguage.JAPANESE ||
+            fromLang == TextRecognizerLanguage.KOREAN ||
+            fromLang == TextRecognizerLanguage.CHINESE
+
+    private suspend fun translateSingleWithGuard(sourceText: String): String {
+        val initial = translator.translate(sourceText).await()
+        if (!needsSingleRescue(initial)) return initial
+
+        val punctCleaned = normalizeAsianPunctuationForMt(sourceText)
+        if (punctCleaned != sourceText && punctCleaned.isNotBlank()) {
+            val retried = runCatching { translator.translate(punctCleaned).await() }.getOrNull()
+            if (!retried.isNullOrBlank() && !needsSingleRescue(retried)) {
+                return retried
+            }
+        }
+
+        val clauses = punctCleaned.split(CLAUSE_SPLIT_REGEX)
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+        if (clauses.size > 1) {
+            val joined = clauses.mapNotNull { clause ->
+                runCatching { translator.translate(clause).await().trim() }.getOrNull()?.takeIf { it.isNotBlank() }
+            }.joinToString(", ")
+            if (joined.isNotBlank() && !needsSingleRescue(joined)) {
+                return joined
+            }
+        }
+
+        return collapseDegenerateRepetitions(initial)
     }
 
-    private companion object {
+    private fun needsSingleRescue(output: String): Boolean {
+        if (output.isBlank()) return true
+        if (hasRepetitiveLoop(output)) return true
+        if (isCjkLanguage() && !toLang.code.startsWith("ja") && !toLang.code.startsWith("zh") && !toLang.code.startsWith("ko")) {
+            val letters = output.filter(Char::isLetter)
+            if (letters.isNotEmpty()) {
+                val cjkCount = letters.count(::isAsianScriptChar)
+                if (cjkCount * 100 >= letters.length * 35) return true
+            }
+        }
+        return false
+    }
+
+    internal companion object {
         const val MLKIT_CONTEXT_MAX_CHARACTERS = 3_000
         const val MLKIT_CONTEXT_MAX_ITEMS = 16
+        const val MLKIT_CONCURRENT_REQUESTS = 4
+        private val CLAUSE_SPLIT_REGEX = Regex("""[、，,;；。]+""")
+
+        internal fun normalizeAsianPunctuationForMt(text: String): String = text
+            .replace("！？", "?!")
+            .replace("？！", "?!")
+            .replace('！', '!')
+            .replace('？', '?')
+            .replace('…', ' ')
+            .replace("...", " ")
+            .replace('・', ' ')
+            .replace('：', ':')
+            .replace('「', '"')
+            .replace('」', '"')
+            .replace('『', '"')
+            .replace('』', '"')
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+
+        internal fun hasRepetitiveLoop(text: String): Boolean {
+            val tokens = text.trim().split(Regex("""[\s,，.。!！?？]+""")).filter { it.length >= 2 }
+            if (tokens.size < 4) return false
+            var streak = 1
+            for (i in 1 until tokens.size) {
+                if (tokens[i].equals(tokens[i - 1], ignoreCase = true)) {
+                    streak++
+                    if (streak >= 3) return true
+                } else {
+                    streak = 1
+                }
+            }
+            return tokens.groupingBy { it.lowercase() }.eachCount().values.any { it >= 5 }
+        }
+
+        internal fun collapseDegenerateRepetitions(text: String): String {
+            val parts = text.trim().split(Regex("""\s+""")).filter(String::isNotEmpty)
+            if (parts.size < 4) return text
+            val deduped = ArrayList<String>(parts.size)
+            for (tok in parts) {
+                val prev = deduped.lastOrNull()
+                if (prev == null || !prev.equals(tok, ignoreCase = true)) {
+                    deduped += tok
+                }
+            }
+            return deduped.joinToString(" ")
+        }
+
+        private fun isAsianScriptChar(ch: Char): Boolean {
+            val block = Character.UnicodeBlock.of(ch) ?: return false
+            return block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
+                block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A ||
+                block == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS ||
+                block == Character.UnicodeBlock.HIRAGANA ||
+                block == Character.UnicodeBlock.KATAKANA ||
+                block == Character.UnicodeBlock.HANGUL_SYLLABLES ||
+                block == Character.UnicodeBlock.HANGUL_JAMO
+        }
+    }
+
+    override fun close() {
+        translator.close()
     }
 }

@@ -32,6 +32,7 @@ fun LibraryPager(
     state: PagerState,
     contentPadding: PaddingValues,
     hasActiveFilters: Boolean,
+    hasCustomCategories: Boolean = true,
     selection: Set<Long>,
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
@@ -59,6 +60,7 @@ fun LibraryPager(
             LibraryPagerEmptyScreen(
                 searchQuery = searchQuery,
                 hasActiveFilters = hasActiveFilters,
+                hasCustomCategories = hasCustomCategories,
                 contentPadding = contentPadding,
                 onGlobalSearchClicked = onGlobalSearchClicked,
             )
@@ -75,8 +77,12 @@ fun LibraryPager(
             remember { mutableIntStateOf(0) }
         }
 
-        val onClickManga: (LibraryManga) -> Unit = { onClickManga(category, it) }
-        val onLongClickManga: (LibraryManga) -> Unit = { onLongClickManga(category, it) }
+        val onClickManga: (LibraryManga) -> Unit = remember(category.id, onClickManga) {
+            { onClickManga(category, it) }
+        }
+        val onLongClickManga: (LibraryManga) -> Unit = remember(category.id, onLongClickManga) {
+            { onLongClickManga(category, it) }
+        }
 
         when (displayMode) {
             LibraryDisplayMode.List -> {
@@ -126,12 +132,14 @@ fun LibraryPager(
 private fun LibraryPagerEmptyScreen(
     searchQuery: String?,
     hasActiveFilters: Boolean,
+    hasCustomCategories: Boolean,
     contentPadding: PaddingValues,
     onGlobalSearchClicked: () -> Unit,
 ) {
     val msg = when {
         !searchQuery.isNullOrEmpty() -> MR.strings.no_results_found
         hasActiveFilters -> MR.strings.error_no_match
+        !hasCustomCategories -> MR.strings.library_empty_general
         else -> MR.strings.information_no_manga_category
     }
 

@@ -19,11 +19,18 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.RemoveDone
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import me.saket.swipe.SwipeAction
+import me.saket.swipe.SwipeableActionsBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,19 +90,23 @@ internal fun LazyListScope.updatesUiItems(
     onClickCover: (UpdatesItem) -> Unit,
     onClickUpdate: (UpdatesItem) -> Unit,
     onDownloadChapter: (List<UpdatesItem>, ChapterDownloadAction) -> Unit,
-    onToggleExpand: ((Long) -> Unit)? = null,
+    onToggleRead: ((UpdatesItem) -> Unit)? = null,
+    onToggleGroupRead: ((List<UpdatesItem>) -> Unit)? = null,
+    onToggleExpand: ((String) -> Unit)? = null,
 ) {
     items(
         items = uiModels,
         contentType = {
             when (it) {
                 is UpdatesUiModel.Header -> "header"
-                is UpdatesUiModel.Item -> "item"
+                is UpdatesUiModel.GroupHeader -> "groupHeader"
+                is UpdatesUiModel.Item -> if (it.isGroupedChild) "groupedChild" else "item"
             }
         },
         key = {
             when (it) {
-                is UpdatesUiModel.Header -> "updatesHeader-${it.hashCode()}"
+                is UpdatesUiModel.Header -> "updatesHeader-${it.date}"
+                is UpdatesUiModel.GroupHeader -> "updatesGroup-${it.groupKey}"
                 is UpdatesUiModel.Item -> "updates-${it.item.update.mangaId}-${it.item.update.chapterId}"
             }
         },
@@ -107,12 +118,68 @@ internal fun LazyListScope.updatesUiItems(
                     text = relativeDateText(item.date),
                 )
             }
+            is UpdatesUiModel.GroupHeader -> {
+                val firstItem = item.firstItem
+                val sourceManager = remember { Injekt.get<SourceManager>() }
+                val isAnime = remember(firstItem.update.sourceId) {
+                    try {
+                        val fastBucket = sourceManager.getFastSourceBucket(firstItem.update.sourceId)
+                        if (fastBucket != null) {
+                            fastBucket == "Anime"
+                        } else {
+                            val source = sourceManager.get(firstItem.update.sourceId)
+                            source is AnimeSource || source?.javaClass?.name?.contains("anime", ignoreCase = true) == true
+                        }
+                    } catch (e: Throwable) {
+                        false
+                    }
+                }
+                UpdatesGroupHeaderItem(
+                    modifier = Modifier.animateItem(),
+                    group = item,
+                    sourceName = firstItem.sourceName,
+                    isAnime = isAnime,
+                    selectionMode = selectionMode,
+                    onClickCover = { onClickCover(firstItem) }.takeIf { !selectionMode },
+                    onToggleExpand = {
+                        if (selectionMode) {
+                            val shouldSelect = item.items.any { !it.selected }
+                            item.items.forEach { child ->
+                                if (child.selected != shouldSelect) {
+                                    onUpdateSelected(child, shouldSelect, false)
+                                }
+                            }
+                        } else {
+                            onToggleExpand?.invoke(item.groupKey)
+                        }
+                    },
+                    onLongClick = {
+                        val shouldSelect = item.items.any { !it.selected }
+                        item.items.forEach { child ->
+                            if (child.selected != shouldSelect) {
+                                onUpdateSelected(child, shouldSelect, true)
+                            }
+                        }
+                    },
+                    onToggleGroupRead = if (!selectionMode && onToggleGroupRead != null) {
+                        { onToggleGroupRead(item.items) }
+                    } else {
+                        null
+                    },
+                )
+            }
             is UpdatesUiModel.Item -> {
                 val updatesItem = item.item
+                val sourceManager = remember { Injekt.get<SourceManager>() }
                 val isAnime = remember(updatesItem.update.sourceId) {
                     try {
-                        val source = Injekt.get<SourceManager>().get(updatesItem.update.sourceId)
-                        source is AnimeSource || source?.javaClass?.name?.contains("anime", ignoreCase = true) == true
+                        val fastBucket = sourceManager.getFastSourceBucket(updatesItem.update.sourceId)
+                        if (fastBucket != null) {
+                            fastBucket == "Anime"
+                        } else {
+                            val source = sourceManager.get(updatesItem.update.sourceId)
+                            source is AnimeSource || source?.javaClass?.name?.contains("anime", ignoreCase = true) == true
+                        }
                     } catch (e: Throwable) {
                         false
                     }
@@ -120,15 +187,10 @@ internal fun LazyListScope.updatesUiItems(
                 UpdatesUiItem(
                     modifier = Modifier.animateItem(),
                     update = updatesItem.update,
+                    sourceName = updatesItem.sourceName,
                     selected = updatesItem.selected,
                     isAnime = isAnime,
-                    extraCount = item.extraCount,
-                    isExpanded = item.isExpanded,
-                    onToggleExpand = if (item.isLeader && item.extraCount > 0) {
-                        { onToggleExpand?.invoke(updatesItem.update.mangaId) }
-                    } else {
-                        null
-                    },
+                    isGroupedChild = item.isGroupedChild,
                     readProgress = updatesItem.update.lastPageRead
                         .takeIf { !updatesItem.update.read && it > 0L }
                         ?.let {
@@ -153,10 +215,15 @@ internal fun LazyListScope.updatesUiItems(
                             else -> onClickUpdate(updatesItem)
                         }
                     },
-                    onClickCover = { onClickCover(updatesItem) }.takeIf { !selectionMode },
+                    onClickCover = { onClickCover(updatesItem) }.takeIf { !selectionMode && !item.isGroupedChild },
                     onDownloadChapter = { action: ChapterDownloadAction ->
                         onDownloadChapter(listOf(updatesItem), action)
                     }.takeIf { !selectionMode },
+                    onToggleRead = if (!selectionMode && onToggleRead != null) {
+                        { onToggleRead(updatesItem) }
+                    } else {
+                        null
+                    },
                     downloadStateProvider = updatesItem.downloadStateProvider,
                     downloadProgressProvider = updatesItem.downloadProgressProvider,
                 )
@@ -166,22 +233,142 @@ internal fun LazyListScope.updatesUiItems(
 }
 
 @Composable
+private fun UpdatesGroupHeaderItem(
+    group: UpdatesUiModel.GroupHeader,
+    sourceName: String,
+    isAnime: Boolean,
+    selectionMode: Boolean,
+    onClickCover: (() -> Unit)?,
+    onToggleExpand: () -> Unit,
+    onLongClick: () -> Unit,
+    onToggleGroupRead: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val first = group.firstItem.update
+    val allRead = group.items.all { it.update.read }
+    val anySelected = group.items.any { it.selected }
+    val textAlpha = if (allRead) DISABLED_ALPHA else 1f
+    val unreadCount = group.items.count { !it.update.read }
+
+    Row(
+        modifier = modifier
+            .selectedBackground(anySelected)
+            .combinedClickable(
+                onClick = onToggleExpand,
+                onLongClick = {
+                    onLongClick()
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+            )
+            .height(60.dp)
+            .padding(horizontal = MaterialTheme.padding.medium),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MangaCover.Square(
+            modifier = Modifier
+                .padding(vertical = 6.dp)
+                .fillMaxHeight(),
+            data = first.coverData,
+            onClick = onClickCover,
+        )
+
+        Column(
+            modifier = Modifier
+                .padding(horizontal = MaterialTheme.padding.medium)
+                .weight(1f),
+        ) {
+            Text(
+                text = first.mangaTitle,
+                maxLines = 1,
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalContentColor.current.copy(alpha = textAlpha),
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (unreadCount > 0) {
+                    Icon(
+                        imageVector = Icons.Filled.Circle,
+                        contentDescription = stringResource(MR.strings.unread),
+                        modifier = Modifier
+                            .height(8.dp)
+                            .padding(end = 4.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    text = if (isAnime) {
+                        stringResource(MR.strings.updates_group_episodes_count, group.items.size)
+                    } else {
+                        stringResource(MR.strings.updates_group_chapters_count, group.items.size)
+                    },
+                    maxLines = 1,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = textAlpha),
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (sourceName.isNotBlank()) {
+                    DotSeparatorText()
+                    Text(
+                        text = sourceName,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = textAlpha),
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        if (onToggleGroupRead != null) {
+            IconButton(
+                onClick = onToggleGroupRead,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = if (allRead) Icons.Outlined.RemoveDone else Icons.Outlined.Done,
+                    contentDescription = stringResource(
+                        when {
+                            isAnime && allRead -> AYMR.strings.action_mark_as_unseen
+                            isAnime -> AYMR.strings.action_mark_as_seen
+                            allRead -> MR.strings.action_mark_as_unread
+                            else -> MR.strings.action_mark_as_read
+                        },
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        if (!selectionMode) {
+            Icon(
+                imageVector = if (group.isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun UpdatesUiItem(
     update: UpdatesWithRelations,
+    sourceName: String,
     selected: Boolean,
     readProgress: String?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onClickCover: (() -> Unit)?,
     onDownloadChapter: ((ChapterDownloadAction) -> Unit)?,
+    onToggleRead: (() -> Unit)? = null,
     // Download Indicator
     downloadStateProvider: () -> Download.State,
     downloadProgressProvider: () -> Int,
     modifier: Modifier = Modifier,
     isAnime: Boolean = false,
-    extraCount: Int = 0,
-    isExpanded: Boolean = true,
-    onToggleExpand: (() -> Unit)? = null,
+    isGroupedChild: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val textAlpha = if (update.read) DISABLED_ALPHA else 1f
@@ -200,40 +387,99 @@ private fun UpdatesUiItem(
         }
     }
 
-    Row(
-        modifier = modifier
-            .selectedBackground(selected)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = {
-                    onLongClick()
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    val startSwipeActions = if (onToggleRead != null) {
+        listOf(
+            SwipeAction(
+                icon = {
+                    Icon(
+                        imageVector = if (update.read) Icons.Outlined.RemoveDone else Icons.Outlined.Done,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(16.dp),
+                    )
                 },
-            )
-            .height(56.dp)
-            .padding(horizontal = MaterialTheme.padding.medium),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MangaCover.Square(
-            modifier = Modifier
-                .padding(vertical = 6.dp)
-                .fillMaxHeight(),
-            data = update.coverData,
-            onClick = onClickCover,
+                background = MaterialTheme.colorScheme.primaryContainer,
+                onSwipe = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onToggleRead()
+                },
+            ),
         )
+    } else {
+        emptyList()
+    }
+    val endSwipeActions = if (onDownloadChapter != null) {
+        val isDownloaded = downloadStateProvider() == Download.State.DOWNLOADED
+        listOf(
+            SwipeAction(
+                icon = {
+                    Icon(
+                        imageVector = if (isDownloaded) Icons.Outlined.Delete else Icons.Outlined.Download,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                },
+                background = MaterialTheme.colorScheme.secondaryContainer,
+                onSwipe = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onDownloadChapter(
+                        if (isDownloaded) ChapterDownloadAction.DELETE else ChapterDownloadAction.START,
+                    )
+                },
+            ),
+        )
+    } else {
+        emptyList()
+    }
+
+    SwipeableActionsBox(
+        modifier = modifier,
+        startActions = startSwipeActions,
+        endActions = endSwipeActions,
+        swipeThreshold = 80.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .selectedBackground(selected)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = {
+                        onLongClick()
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                )
+                .height(if (isGroupedChild) 46.dp else 56.dp)
+                .padding(
+                    start = if (isGroupedChild) 56.dp else MaterialTheme.padding.medium,
+                    end = MaterialTheme.padding.medium,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+        if (!isGroupedChild) {
+            MangaCover.Square(
+                modifier = Modifier
+                    .padding(vertical = 6.dp)
+                    .fillMaxHeight(),
+                data = update.coverData,
+                onClick = onClickCover,
+            )
+        }
 
         Column(
             modifier = Modifier
-                .padding(horizontal = MaterialTheme.padding.medium)
+                .padding(horizontal = if (isGroupedChild) MaterialTheme.padding.small else MaterialTheme.padding.medium)
                 .weight(1f),
         ) {
-            Text(
-                text = update.mangaTitle,
-                maxLines = 1,
-                style = MaterialTheme.typography.bodyMedium,
-                color = LocalContentColor.current.copy(alpha = textAlpha),
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (!isGroupedChild) {
+                Text(
+                    text = update.mangaTitle,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalContentColor.current.copy(alpha = textAlpha),
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 var textHeight by remember { mutableIntStateOf(0) }
@@ -272,36 +518,42 @@ private fun UpdatesUiItem(
                     Text(
                         text = readProgress,
                         maxLines = 1,
+                        style = MaterialTheme.typography.bodySmall,
                         color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (sourceName.isNotBlank()) {
+                    DotSeparatorText()
+                    Text(
+                        text = sourceName,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = textAlpha),
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
 
-        if (extraCount > 0 && onToggleExpand != null) {
-            Surface(
-                onClick = onToggleExpand,
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-                modifier = Modifier.padding(end = 4.dp),
+        if (onToggleRead != null) {
+            IconButton(
+                onClick = onToggleRead,
+                modifier = Modifier.size(36.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = if (isExpanded) "−" else "+$extraCount",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
+                Icon(
+                    imageVector = if (update.read) Icons.Outlined.RemoveDone else Icons.Outlined.Done,
+                    contentDescription = stringResource(
+                        when {
+                            isAnime && update.read -> AYMR.strings.action_mark_as_unseen
+                            isAnime -> AYMR.strings.action_mark_as_seen
+                            update.read -> MR.strings.action_mark_as_unread
+                            else -> MR.strings.action_mark_as_read
+                        },
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
 
@@ -312,5 +564,6 @@ private fun UpdatesUiItem(
             downloadProgressProvider = downloadProgressProvider,
             onClick = { onDownloadChapter?.invoke(it) },
         )
+    }
     }
 }

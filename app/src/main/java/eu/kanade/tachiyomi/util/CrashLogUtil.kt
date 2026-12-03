@@ -23,8 +23,8 @@ import kotlin.time.Clock
 class CrashLogUtil(
     private val context: Context,
     private val extensionManager: ExtensionManager? = runCatching { Injekt.get<ExtensionManager>() }.getOrNull(),
-    private val preferences: BasePreferences = Injekt.get(),
-    private val networkPreferences: NetworkPreferences = Injekt.get(),
+    private val preferences: BasePreferences? = runCatching { Injekt.get<BasePreferences>() }.getOrNull(),
+    private val networkPreferences: NetworkPreferences? = runCatching { Injekt.get<NetworkPreferences>() }.getOrNull(),
 ) {
 
     suspend fun dumpLogs(exception: Throwable? = null) = withNonCancellableContext {
@@ -33,9 +33,9 @@ class CrashLogUtil(
 
             file.appendText(getDebugInfo() + "\n\n")
             runCatching { getExtensionsInfo() }.getOrNull()?.let { file.appendText("$it\n\n") }
-            exception?.let { file.appendText("$it\n\n") }
+            exception?.let { file.appendText("${it.stackTraceToString()}\n\n") }
 
-            val logPriority = if (networkPreferences.verboseLogging.get()) "V" else "E"
+            val logPriority = if (networkPreferences?.verboseLogging?.get() == true) "V" else "E"
             ProcessBuilder(
                 "logcat",
                 "*:$logPriority",
@@ -61,14 +61,14 @@ class CrashLogUtil(
         return """
             App ID: ${BuildConfig.APPLICATION_ID}
             App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_SHA}, ${BuildConfig.VERSION_CODE}, ${BuildConfig.BUILD_TIME})
-            Installation ID: ${preferences.installationId.get()}
-            Skipped app update: ${preferences.skippedAppUpdate.get().ifEmpty { "None" }}
+            Installation ID: ${preferences?.installationId?.get() ?: "Unavailable"}
+            Skipped app update: ${preferences?.skippedAppUpdate?.get()?.ifEmpty { "None" } ?: "Unavailable"}
             Android version: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}; build ${Build.DISPLAY})
             Device brand: ${Build.BRAND}
             Device manufacturer: ${Build.MANUFACTURER}
             Device name: ${Build.DEVICE} (${Build.PRODUCT})
             Device model: ${Build.MODEL}
-            WebView: ${WebViewUtil.getVersion(context)}
+            WebView: ${runCatching { WebViewUtil.getVersion(context) }.getOrDefault("Unavailable")}
             Current time: ${now.toLocalDateTime(tz)}${tz.offsetAt(now)}
         """.trimIndent()
     }

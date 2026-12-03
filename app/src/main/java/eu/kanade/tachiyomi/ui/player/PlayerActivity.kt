@@ -1622,5 +1622,33 @@ class PlayerActivity : BaseActivity() {
     }
 
     // AM (DISCORD) -->
-    private fun updateDiscordRPC(exitingPlayer: Boolean) {}
+    private fun updateDiscordRPC(exitingPlayer: Boolean) {
+        val manager = runCatching { Injekt.get<eu.kanade.tachiyomi.data.discord.DiscordRichPresenceManager>() }.getOrNull()
+            ?: return
+        if (exitingPlayer) {
+            manager.restoreLastNavigationPresence(isIncognito = viewModel.incognitoMode)
+            return
+        }
+        val anime = viewModel.currentAnime.value ?: return
+        val episode = viewModel.currentEpisode.value ?: return
+        val isNsfw = anime.genre.orEmpty().any {
+            it.contains("nsfw", ignoreCase = true) ||
+                it.contains("hentai", ignoreCase = true) ||
+                it.contains("ecchi", ignoreCase = true) ||
+                it.contains("+18", ignoreCase = true)
+        }
+        val posMs = (viewModel.pos ?: 0).toLong() * 1000L
+        val durMs = (viewModel.duration ?: 0).toLong() * 1000L
+        manager.updateAnimePresence(
+            title = anime.title,
+            episodeLabel = episode.name,
+            positionMs = posMs,
+            durationMs = durMs,
+            isPaused = viewModel.paused ?: false,
+            coverUrl = anime.thumbnailUrl,
+            isLocalOrPrivate = anime.source == 0L,
+            isNsfw = isNsfw,
+            isIncognito = viewModel.incognitoMode,
+        )
+    }
 }

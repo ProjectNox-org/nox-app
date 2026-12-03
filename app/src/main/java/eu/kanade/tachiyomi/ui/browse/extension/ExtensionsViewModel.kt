@@ -10,8 +10,8 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
-import eu.kanade.tachiyomi.source.online.HttpSource
-import eu.kanade.tachiyomi.util.system.LocaleHelper
+import eu.kanade.tachiyomi.ui.browse.source.SourceSearchMatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
@@ -28,10 +29,11 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.core.viewmodel.StateViewModel
+import mihon.domain.extension.model.RepoFilterOption
 import tachiyomi.core.common.util.lang.launchIO
-import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class ExtensionsViewModel(
@@ -42,96 +44,62 @@ class ExtensionsViewModel(
 ) : StateViewModel<ExtensionsViewModel.State>(State()) {
 
     private val currentDownloads = MutableStateFlow<Map<String, InstallStep>>(hashMapOf())
+    private val catalogLoadStarted = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
         val context = Injekt.get<Application>()
-        val extensionMapper: (Map<String, InstallStep>) -> ((Extension) -> ExtensionUiModel.Item) = { map ->
-            {
-                ExtensionUiModel.Item(it, map[it.pkgName] ?: InstallStep.Idle)
-            }
-        }
 
         viewModelScope.launchIO {
             combine(
                 state.map { it.searchQuery }
                     .distinctUntilChanged()
-                    .debounce(0.25.seconds)
-                    .map { searchQueryPredicate(it ?: "") },
+                    .debounce(150.milliseconds)
+                    .map { SourceSearchMatcher.splitTerms(it) },
                 currentDownloads,
-                getExtensions.subscribe(),
-            ) { predicate, downloads, (_updates, _installed, _available, _untrusted) ->
-                val items = buildMap {
-                    val updates = _updates.filter(predicate).map(extensionMapper(downloads))
-                    if (updates.isNotEmpty()) {
-                        put(ExtensionUiModel.Header.Resource(MR.strings.ext_updates_pending), updates)
-                    }
-
-                    val installed = _installed.filter(predicate).map(extensionMapper(downloads))
-                    val untrusted = _untrusted.filter(predicate).map(extensionMapper(downloads))
-                    if (installed.isNotEmpty() || untrusted.isNotEmpty()) {
-                        put(ExtensionUiModel.Header.Resource(MR.strings.ext_installed), installed + untrusted)
-                    }
-
-                    val languagesWithExtensions = _available
-                        .filter(predicate)
-                        .groupBy { it.lang }
-                        .toSortedMap(LocaleHelper.comparator)
-                        .map { (lang, exts) ->
-                            ExtensionUiModel.Header.Text(LocaleHelper.getSourceDisplayName(lang, context)) to
-                                exts.map(extensionMapper(downloads))
-                        }
-                    if (languagesWithExtensions.isNotEmpty()) {
-                        putAll(languagesWithExtensions)
-                    }
-                }
-                items to _updates.size
+                getExtensions.subscribe().map { (_updates, _installed, _available, _untrusted) ->
+                    ExtensionSearchHelper.indexTuple(_updates, _installed, _available, _untrusted)
+                },
+                state.map { it.selectedRepoUrl to it.groupByRepo }.distinctUntilChanged(),
+            ) { terms, downloads, indexed, (selectedRepoUrl, groupByRepo) ->
+                ExtensionSearchHelper.buildGroupedItemsWithRepos(
+                    context = context,
+                    indexed = indexed,
+                    terms = terms,
+                    downloads = downloads,
+                    selectedRepoUrl = selectedRepoUrl,
+                    groupByRepo = groupByRepo,
+                )
             }
-                .collectLatest { (items, updatesCount) ->
+                .flowOn(Dispatchers.Default)
+                .collectLatest { grouped ->
                     mutableState.update { state ->
                         state.copy(
                             isLoading = false,
-                            items = items,
-                            updates = updatesCount,
+                            items = grouped.items,
+                            updates = grouped.updatesCount,
+                            availableRepos = grouped.availableRepos,
+                            selectedRepoUrl = grouped.effectiveSelectedRepoUrl,
                         )
                     }
                 }
         }
-
-        viewModelScope.launchIO { findAvailableExtensions() }
 
         basePreferences.extensionInstaller.changes()
             .onEach { mutableState.update { state -> state.copy(installer = it) } }
             .launchIn(viewModelScope)
     }
 
+    fun ensureCatalogLoaded() {
+        if (catalogLoadStarted.compareAndSet(false, true)) {
+            findAvailableExtensions()
+        }
+    }
+
     fun searchQueryPredicate(query: String): (Extension) -> Boolean {
-        val subqueries = query.split(",")
-            .map { it.trim() }
-            .filterNot { it.isBlank() }
-
-        if (subqueries.isEmpty()) return { true }
-
+        val terms = SourceSearchMatcher.splitTerms(query)
+        if (terms.isEmpty()) return { true }
         return { extension ->
-            subqueries.any { subquery ->
-                if (extension.name.contains(subquery, ignoreCase = true)) return@any true
-
-                val idQuery = subquery.toLongOrNull()
-                when (extension) {
-                    is Extension.Installed -> extension.sources.any { source ->
-                        source.name.contains(subquery, ignoreCase = true) ||
-                            (source as? HttpSource)?.getHomeUrl()?.contains(subquery, ignoreCase = true) == true ||
-                            (idQuery != null && runCatching { source.id == idQuery }.getOrDefault(false))
-                    }
-
-                    is Extension.Available -> extension.sources.any {
-                        it.name.contains(subquery, ignoreCase = true) ||
-                            it.baseUrl.contains(subquery, ignoreCase = true) ||
-                            (idQuery != null && it.id == idQuery)
-                    }
-
-                    else -> false
-                }
-            }
+            ExtensionSearchHelper.matches(extension, ExtensionSearchHelper.buildKey(extension), terms)
         }
     }
 
@@ -139,6 +107,17 @@ class ExtensionsViewModel(
         mutableState.update {
             it.copy(searchQuery = query)
         }
+    }
+
+    fun selectRepo(indexUrl: String?) {
+        mutableState.update { current ->
+            val next = if (indexUrl != null && current.selectedRepoUrl == indexUrl) null else indexUrl
+            current.copy(selectedRepoUrl = next)
+        }
+    }
+
+    fun toggleGroupByRepo() {
+        mutableState.update { it.copy(groupByRepo = !it.groupByRepo) }
     }
 
     fun updateAllExtensions() {
@@ -169,11 +148,13 @@ class ExtensionsViewModel(
     }
 
     private fun addDownloadState(extension: Extension, installStep: InstallStep) {
-        currentDownloads.update { it + Pair(extension.pkgName, installStep) }
+        val key = ExtensionSearchHelper.downloadStateKey(extension)
+        currentDownloads.update { it + Pair(key, installStep) }
     }
 
     private fun removeDownloadState(extension: Extension) {
-        currentDownloads.update { it - extension.pkgName }
+        val key = ExtensionSearchHelper.downloadStateKey(extension)
+        currentDownloads.update { it - key }
     }
 
     private suspend fun Flow<InstallStep>.collectToInstallUpdate(extension: Extension) =
@@ -188,6 +169,7 @@ class ExtensionsViewModel(
     }
 
     fun findAvailableExtensions() {
+        catalogLoadStarted.set(true)
         viewModelScope.launchIO {
             mutableState.update { it.copy(isRefreshing = true) }
 
@@ -214,6 +196,9 @@ class ExtensionsViewModel(
         val updates: Int = 0,
         val installer: BasePreferences.ExtensionInstaller? = null,
         val searchQuery: String? = null,
+        val availableRepos: List<RepoFilterOption> = emptyList(),
+        val selectedRepoUrl: String? = null,
+        val groupByRepo: Boolean = false,
     ) {
         val isEmpty = items.isEmpty()
     }

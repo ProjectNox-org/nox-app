@@ -4,6 +4,12 @@ import eu.kanade.translation.model.normalizeTranslationText
 import eu.kanade.translation.recognizer.TextRecognizerLanguage
 import eu.kanade.translation.translator.ComicTranslationContext
 import eu.kanade.translation.translator.TextTranslatorLanguage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -35,9 +41,18 @@ object TranslationCache {
     private const val RECORD_VERSION = "y12"
     private const val SEPARATOR = "\u001F"
     private const val MAX_ENTRIES_PER_SCOPE = 4000
+    private const val FLUSH_DEBOUNCE_MS = 2_000L
 
     private val cache = ConcurrentHashMap<String, LinkedHashMap<String, CachedTranslation>>()
+    private val dirtyScopes = ConcurrentHashMap.newKeySet<String>()
     private val scopeIndexLock = Any()
+    private val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var lastPreferenceStore: PreferenceStore? = null
+
+    @Volatile
+    private var flushJob: Job? = null
 
     fun get(
         context: ComicTranslationContext,
@@ -88,8 +103,8 @@ object TranslationCache {
                 val oldest = memory.keys.firstOrNull() ?: break
                 memory.remove(oldest)
             }
-            persist(scope.first, memory, preferenceStore)
         }
+        markDirty(scope.first, preferenceStore)
     }
 
     fun remove(
@@ -104,10 +119,11 @@ object TranslationCache {
         if (sourceKey.isEmpty()) return
 
         val memory = memoryFor(scope.first, preferenceStore)
-        synchronized(memory) {
-            if (memory.remove(sourceKey) != null) {
-                persist(scope.first, memory, preferenceStore)
-            }
+        val removed = synchronized(memory) {
+            memory.remove(sourceKey) != null
+        }
+        if (removed) {
+            markDirty(scope.first, preferenceStore)
         }
     }
 
@@ -181,9 +197,43 @@ object TranslationCache {
                         memory[entry.source] = CachedTranslation(entry.target, currentRevision)
                     }
                     trimToLimit(memory)
-                    persist(key, memory, preferenceStore)
                 }
+                markDirty(key, preferenceStore)
             }
+    }
+
+    fun flush(preferenceStore: PreferenceStore? = null) {
+        val targetStore = preferenceStore ?: lastPreferenceStore ?: runCatching { Injekt.get<PreferenceStore>() }.getOrNull() ?: return
+        flushJob?.cancel()
+        flushJob = null
+        val snapshot = dirtyScopes.toList()
+        if (snapshot.isEmpty()) return
+        for (scopeKey in snapshot) {
+            dirtyScopes.remove(scopeKey)
+            val memory = cache[scopeKey] ?: continue
+            synchronized(memory) {
+                persist(scopeKey, memory, targetStore)
+            }
+        }
+    }
+
+    private fun markDirty(scopeKey: String, preferenceStore: PreferenceStore) {
+        lastPreferenceStore = preferenceStore
+        dirtyScopes.add(scopeKey)
+        flushJob?.cancel()
+        flushJob = flushScope.launch {
+            delay(FLUSH_DEBOUNCE_MS)
+            flush(preferenceStore)
+        }
+    }
+
+    fun clearForContext(
+        context: ComicTranslationContext,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ) {
+        val mangaKey = TranslationMemory.normalizeMangaKey(context.mangaTitle)
+        if (mangaKey.isEmpty()) return
+        clearManga(mangaKey, preferenceStore)
     }
 
     private fun clearManga(mangaKey: String, preferenceStore: PreferenceStore) {
@@ -198,6 +248,7 @@ object TranslationCache {
         }
         scopesToClear.forEach { scope ->
             val key = scopeKey(scope)
+            dirtyScopes.remove(key)
             cache.remove(key)
             preferenceStore.getStringSet(preferenceKey(key)).set(emptySet())
         }

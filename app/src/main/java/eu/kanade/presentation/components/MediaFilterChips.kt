@@ -22,10 +22,10 @@ fun MediaFilterChips(
     modifier: Modifier = Modifier,
 ) {
     val filters = listOf(
-        "ALL" to "Todos",
+        "ALL" to stringResource(MR.strings.all),
         "MANGA" to stringResource(MR.strings.browse_media_manga),
         "ANIME" to stringResource(MR.strings.browse_media_anime),
-        "NOVEL" to "Novels",
+        "NOVEL" to stringResource(MR.strings.browse_media_novel),
     )
     SingleChoiceSegmentedButtonRow(
         modifier = modifier

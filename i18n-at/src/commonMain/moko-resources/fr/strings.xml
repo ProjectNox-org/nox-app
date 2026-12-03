@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_category_translations">Traductions</string>
+    <string name="pref_translation_summary">Traduction automatique</string>
+    <string name="pref_group_setup">Langues</string>
+    <string name="pref_group_engine">Moteur de traduction</string>
+    <string name="pref_group_ocr">OCR et Reconnaissance</string>
+    <string name="pref_group_advanced">Avancé et Performance</string>
+    <string name="novels">Romans</string>
+    <string name="ext_repo_all">Tous</string>
+    <string name="ext_group_by_repo">Par dépôt</string>
+    <string name="pref_translation_hub_manga_title">Traduction de Mangas</string>
+    <string name="pref_translation_hub_manga_summary">OCR, bulles, inpainting, langues, auto-traduction après téléchargement</string>
+    <string name="pref_translation_hub_novel_title">Traduction de Romans</string>
+    <string name="pref_translation_hub_novel_summary">Moteur indépendant, langues, HTML préservé, glossaire, file par lots et hors ligne</string>
+    <string name="pref_manga_translation_title">Traduction de Mangas</string>
+    <string name="pref_novel_translation_title">Traduction de Romans</string>
+    <string name="pref_group_layout_inpaint">Mise en page et Inpainting</string>
+    <string name="pref_group_download_auto_translate">Traduction auto des téléchargements</string>
+    <string name="pref_group_offline_fallback">Hors ligne et Secours</string>
+    <string name="pref_novel_group_general">Général et Lecteur</string>
+    <string name="pref_novel_group_formatting">Format HTML et Glossaire</string>
+    <string name="pref_novel_group_batch">File par lots et Concurrence</string>
+    <string name="language_auto">Détection auto</string>
+    <string name="dialog_select_ocr_title">Choisir le moteur OCR</string>
+    <string name="dialog_select_translator_title">Choisir le traducteur</string>
+    <string name="dialog_action_close">Fermer</string>
+    <string name="dialog_action_details">Détails</string>
+    <string name="common_yes">Oui</string>
+    <string name="common_no">Non</string>
+</resources>

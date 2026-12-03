@@ -54,5 +54,6 @@ include(":ppocr-sdk")
 include(":source-api")
 include(":source-local")
 include(":telemetry")
+include(":flagkit")
 
 include(":dbnet-native")

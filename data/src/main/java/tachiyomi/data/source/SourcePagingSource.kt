@@ -4,8 +4,10 @@ import androidx.paging.PagingState
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
+import logcat.LogPriority
 import mihon.domain.manga.model.toDomainManga
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.repository.SourcePagingSource
@@ -64,6 +66,7 @@ abstract class BaseSourcePagingSource(
 
     override suspend fun load(params: LoadParams<Long>): LoadResult<Long, Manga> {
         val page = params.key ?: 1
+        val t0 = System.nanoTime()
 
         return try {
             val mangasPage = withIOContext {
@@ -71,11 +74,18 @@ abstract class BaseSourcePagingSource(
                     .takeIf { it.mangas.isNotEmpty() }
                     ?: throw NoResultsException()
             }
+            val tFetchMs = (System.nanoTime() - t0) / 1_000_000L
 
+            val tDbStart = System.nanoTime()
             val manga = mangasPage.mangas
                 .map { it.toDomainManga(source.id) }
                 .filter { seenManga.add(it.url) }
                 .let { networkToLocalManga(it) }
+            val tDbMs = (System.nanoTime() - tDbStart) / 1_000_000L
+            val tTotalMs = (System.nanoTime() - t0) / 1_000_000L
+            logcat(LogPriority.INFO) {
+                "[NoxPerf][SourcePaging] source=${source.id} (${source.name}) page=$page count=${manga.size} hasNext=${mangasPage.hasNextPage} fetch=${tFetchMs}ms db=${tDbMs}ms total=${tTotalMs}ms"
+            }
 
             LoadResult.Page(
                 data = manga,
@@ -83,6 +93,10 @@ abstract class BaseSourcePagingSource(
                 nextKey = if (mangasPage.hasNextPage) page + 1 else null,
             )
         } catch (e: Throwable) {
+            val tTotalMs = (System.nanoTime() - t0) / 1_000_000L
+            logcat(LogPriority.INFO) {
+                "[NoxPerf][SourcePaging] source=${source.id} (${source.name}) page=$page error=${e::class.simpleName} total=${tTotalMs}ms"
+            }
             LoadResult.Error(e)
         }
     }

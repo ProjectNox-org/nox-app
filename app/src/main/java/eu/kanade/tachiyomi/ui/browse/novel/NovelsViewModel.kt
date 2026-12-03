@@ -1,60 +1,132 @@
 package eu.kanade.tachiyomi.ui.browse.novel
 
+import android.app.Application
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.novel.NovelExtensionManager
 import eu.kanade.tachiyomi.extension.novel.model.NovelExtension
 import eu.kanade.tachiyomi.extension.novel.model.NovelPlugin
+import eu.kanade.tachiyomi.ui.browse.source.SourceSearchMatcher
 import eu.kanade.tachiyomi.util.system.LocaleHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import mihon.domain.extension.model.RepoFilterOption
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.time.Duration.Companion.milliseconds
 
 class NovelsViewModel(
     private val manager: NovelExtensionManager = Injekt.get(),
     private val preferences: SourcePreferences = Injekt.get(),
+    private val appContext: Context = Injekt.get<Application>(),
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow<String?>(null)
     val searchQuery = _searchQuery.asStateFlow()
+
+    private val _selectedRepoUrl = MutableStateFlow<String?>(null)
+    private val _groupByRepo = MutableStateFlow(false)
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
     init {
         viewModelScope.launch {
-            combine(
-                _searchQuery,
-                manager.installedExtensions,
-                manager.availableExtensions,
-                preferences.enabledNovelLanguages.changes(),
-                manager.isRefreshing,
-            ) { query, installed, available, enabledLanguages, isRefreshing ->
-                val filteredInstalled = installed.filter {
-                    query.isNullOrBlank() || it.plugin.name.contains(query, ignoreCase = true)
+            val installedIndexedFlow = manager.installedExtensions.map { list ->
+                list.map {
+                    it to SourceSearchMatcher.buildNormalizedBlob(
+                        it.plugin.name,
+                        it.plugin.id,
+                        it.plugin.lang,
+                        it.plugin.resolvedRepoName,
+                    )
                 }
-                val filteredAvailable = available.filter {
-                    (query.isNullOrBlank() || it.plugin.name.contains(query, ignoreCase = true)) &&
-                        matchesLanguage(it.plugin.lang, enabledLanguages)
+            }
+            val availableIndexedFlow = manager.availableExtensions.map { list ->
+                list.map {
+                    it to SourceSearchMatcher.buildNormalizedBlob(
+                        it.plugin.name,
+                        it.plugin.id,
+                        it.plugin.lang,
+                        it.plugin.resolvedRepoName,
+                    )
+                }
+            }
+            val filterOptionsFlow = combine(_selectedRepoUrl, _groupByRepo) { repoUrl, groupByRepo ->
+                repoUrl to groupByRepo
+            }
+            val baseFlow = combine(
+                _searchQuery.debounce(150.milliseconds).map { SourceSearchMatcher.splitTerms(it) },
+                installedIndexedFlow,
+                availableIndexedFlow,
+                preferences.enabledNovelLanguages.changes(),
+                filterOptionsFlow,
+            ) { terms, installedIndexed, availableIndexed, enabledLanguages, (selectedRepoUrl, groupByRepo) ->
+                val repoOptions = collectNovelRepoOptions(
+                    installed = installedIndexed.map { it.first },
+                    available = availableIndexed.map { it.first },
+                )
+                val effectiveSelectedRepo = selectedRepoUrl?.takeIf { url ->
+                    repoOptions.any { it.indexUrl == url }
+                }
+
+                val filteredInstalled = installedIndexed.mapNotNull { (ext, blob) ->
+                    val repoMatches = effectiveSelectedRepo == null ||
+                        ext.plugin.repoUrl == effectiveSelectedRepo ||
+                        ext.updateRepoUrl == effectiveSelectedRepo
+                    ext.takeIf { repoMatches && SourceSearchMatcher.matchesPreNormalized(blob, terms) }
+                }
+                val filteredAvailable = availableIndexed.mapNotNull { (ext, blob) ->
+                    val repoMatches = effectiveSelectedRepo == null || ext.plugin.repoUrl == effectiveSelectedRepo
+                    ext.takeIf {
+                        repoMatches &&
+                            SourceSearchMatcher.matchesPreNormalized(blob, terms) &&
+                            matchesLanguage(ext.plugin.lang, enabledLanguages)
+                    }
                 }
                 val updates = filteredInstalled.filter { it.hasUpdate }
                 val nonUpdates = filteredInstalled.filter { !it.hasUpdate }
+                val availableSections = buildNovelAvailableSections(
+                    available = filteredAvailable,
+                    groupByRepo = groupByRepo,
+                    langDisplayName = { rawLang ->
+                        val code = LocaleHelper.mapNovelLangToCode(rawLang)
+                        if (code.isNotBlank()) {
+                            LocaleHelper.getSourceDisplayName(code, appContext)
+                        } else {
+                            rawLang
+                        }
+                    },
+                )
                 State(
                     isLoading = false,
-                    isRefreshing = isRefreshing,
                     isEmpty = filteredInstalled.isEmpty() && filteredAvailable.isEmpty(),
                     updates = updates,
                     installed = nonUpdates,
                     available = filteredAvailable,
+                    availableSections = availableSections,
+                    availableRepos = repoOptions,
+                    selectedRepoUrl = effectiveSelectedRepo,
+                    groupByRepo = groupByRepo,
                 )
-            }.collect { newState ->
-                _state.value = newState
             }
+            combine(baseFlow, manager.isRefreshing, manager.lastSyncError) { base, isRefreshing, syncError ->
+                base.copy(isRefreshing = isRefreshing, syncError = syncError)
+            }
+                .flowOn(Dispatchers.Default)
+                .collect { newState ->
+                    _state.value = newState
+                }
         }
     }
 
@@ -79,6 +151,16 @@ class NovelsViewModel(
         _searchQuery.value = query
     }
 
+    fun selectRepo(indexUrl: String?) {
+        _selectedRepoUrl.update { current ->
+            if (indexUrl != null && current == indexUrl) null else indexUrl
+        }
+    }
+
+    fun toggleGroupByRepo() {
+        _groupByRepo.update { !it }
+    }
+
     fun refresh() {
         manager.refreshAvailablePlugins()
     }
@@ -89,14 +171,18 @@ class NovelsViewModel(
         }
     }
 
-    fun updateExtension(plugin: NovelPlugin) {
-        manager.installPlugin(plugin) {
+    fun updateExtension(extension: NovelExtension.Installed) {
+        manager.updatePlugin(extension) {
             // Callback when update finishes
         }
     }
 
     fun uninstallExtension(pluginId: String) {
         manager.uninstallPlugin(pluginId)
+    }
+
+    fun dismissSyncError() {
+        manager.clearSyncError()
     }
 
     data class State(
@@ -106,5 +192,64 @@ class NovelsViewModel(
         val updates: List<NovelExtension.Installed> = emptyList(),
         val installed: List<NovelExtension.Installed> = emptyList(),
         val available: List<NovelExtension.Available> = emptyList(),
+        val availableSections: List<Pair<String, List<NovelExtension.Available>>> = emptyList(),
+        val availableRepos: List<RepoFilterOption> = emptyList(),
+        val selectedRepoUrl: String? = null,
+        val groupByRepo: Boolean = false,
+        val syncError: String? = null,
     )
+}
+
+internal fun collectNovelRepoOptions(
+    installed: List<NovelExtension.Installed>,
+    available: List<NovelExtension.Available>,
+): List<RepoFilterOption> {
+    val seen = LinkedHashMap<String, RepoFilterOption>()
+    val allPlugins = installed.map { it.plugin } + available.map { it.plugin }
+    for (plugin in allPlugins) {
+        val url = plugin.repoUrl?.takeIf { it.isNotBlank() } ?: continue
+        val label = plugin.resolvedRepoName?.takeIf { it.isNotBlank() } ?: url
+        seen.putIfAbsent(url, RepoFilterOption(indexUrl = url, displayName = label))
+    }
+    return seen.values.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName })
+}
+
+internal fun buildNovelAvailableSections(
+    available: List<NovelExtension.Available>,
+    groupByRepo: Boolean,
+    langDisplayName: (String) -> String,
+): List<Pair<String, List<NovelExtension.Available>>> {
+    if (available.isEmpty()) return emptyList()
+    return if (groupByRepo) {
+        available
+            .groupBy {
+                val repoLabel = it.plugin.resolvedRepoName.orEmpty()
+                val langCode = LocaleHelper.mapNovelLangToCode(it.plugin.lang).ifBlank { it.plugin.lang }
+                repoLabel to langCode
+            }
+            .entries
+            .sortedWith(
+                compareBy<Map.Entry<Pair<String, String>, List<NovelExtension.Available>>, String>(String.CASE_INSENSITIVE_ORDER) {
+                    it.key.first
+                }.thenBy(LocaleHelper.comparator) { it.key.second },
+            )
+            .map { (key, list) ->
+                val (repoLabel, langCode) = key
+                val langLabel = langDisplayName(langCode).ifBlank { langCode }
+                val header = when {
+                    repoLabel.isNotBlank() && langLabel.isNotBlank() -> "$repoLabel · $langLabel"
+                    repoLabel.isNotBlank() -> repoLabel
+                    else -> langLabel
+                }
+                header to list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.plugin.name })
+            }
+    } else {
+        available
+            .groupBy { LocaleHelper.mapNovelLangToCode(it.plugin.lang).ifBlank { it.plugin.lang } }
+            .toSortedMap(LocaleHelper.comparator)
+            .map { (langCode, list) ->
+                langDisplayName(langCode).ifBlank { langCode } to
+                    list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.plugin.name })
+            }
+    }
 }

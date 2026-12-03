@@ -24,7 +24,6 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Scale
-import coil3.size.Size
 import eu.kanade.presentation.util.rememberResourceBitmapPainter
 import eu.kanade.tachiyomi.R
 
@@ -50,7 +49,6 @@ enum class MangaCover(val ratio: Float) {
             remember(data) {
                 ImageRequest.Builder(context)
                     .data(data)
-                    .size(Size.ORIGINAL)
                     .scale(Scale.FIT)
                     .crossfade(false)
                     .build()
@@ -60,7 +58,7 @@ enum class MangaCover(val ratio: Float) {
         }
         AsyncImage(
             model = model,
-            placeholder = ColorPainter(CoverPlaceholderColor),
+            placeholder = CoverPlaceholderPainter,
             error = rememberResourceBitmapPainter(id = R.drawable.cover_error),
             contentDescription = contentDescription,
             onSuccess = if (isPanorama) {
@@ -113,3 +111,4 @@ enum class MangaCover(val ratio: Float) {
 }
 
 private val CoverPlaceholderColor = Color(0x1F888888)
+private val CoverPlaceholderPainter = ColorPainter(CoverPlaceholderColor)

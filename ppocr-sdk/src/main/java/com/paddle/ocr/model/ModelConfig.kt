@@ -33,7 +33,16 @@ data class ModelConfig(
                 throw OCRError.ConfigParseFailed(assetPath, t)
             }
             val characterDict = try {
-                extractCharacterDict(content, assetPath)
+                if (assetPath.endsWith(".txt", ignoreCase = true) || !content.contains("PostProcess:")) {
+                    content.replace("\r\n", "\n").replace('\r', '\n')
+                        .lines()
+                        .filter { it.isNotEmpty() }
+                        .also {
+                            if (it.isEmpty()) throw OCRError.ConfigParseFailed("Empty dict file in $assetPath")
+                        }
+                } else {
+                    extractCharacterDict(content, assetPath)
+                }
             } catch (e: OCRError.ConfigParseFailed) {
                 throw e
             } catch (t: Throwable) {

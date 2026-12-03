@@ -69,4 +69,5 @@
     <string name="label_anime_extensions">アニメの拡張機能</string>
     <string name="label_migration_manga">漫画を移行</string>
     <string name="label_migration_anime">アニメを移行</string>
+    <string name="pref_player_settings_summary">内蔵プレイヤー、ジェスチャー、デコーダー、字幕</string>
 </resources>

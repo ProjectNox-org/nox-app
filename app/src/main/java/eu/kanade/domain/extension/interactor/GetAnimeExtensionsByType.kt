@@ -4,8 +4,10 @@ import eu.kanade.domain.extension.model.Extensions
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 
 class GetAnimeExtensionsByType(
     private val preferences: SourcePreferences,
@@ -34,8 +36,12 @@ class GetAnimeExtensionsByType(
 
             val available = _available
                 .filter { extension ->
-                    _installed.none { it.pkgName == extension.pkgName } &&
-                        _untrusted.none { it.pkgName == extension.pkgName } &&
+                    !isExtensionInstalledOrUntrustedForStore(
+                        available = extension,
+                        installedList = _installed,
+                        untrustedList = _untrusted,
+                        allAvailable = _available,
+                    ) &&
                         (showNsfwSources || !extension.isNsfw) &&
                         isAnimeExtension(extension)
                 }
@@ -59,24 +65,6 @@ class GetAnimeExtensionsByType(
                 .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
             Extensions(updates, installed, available, untrusted)
-        }
-    }
-
-    private fun isAnimeExtension(extension: Extension): Boolean {
-        if (extension.isAnime) return true
-        if (extension.pkgName.contains("animeextension") ||
-            extension.pkgName.startsWith("eu.kanade.tachiyomi.animeextension")
-        ) {
-            return true
-        }
-        if (extension is Extension.Installed &&
-            extension.sources.any {
-                it is eu.kanade.tachiyomi.animesource.AnimeSource ||
-                    it.javaClass.name.contains("anime", ignoreCase = true)
-            }
-        ) {
-            return true
-        }
-        return false
+        }.flowOn(Dispatchers.Default)
     }
 }

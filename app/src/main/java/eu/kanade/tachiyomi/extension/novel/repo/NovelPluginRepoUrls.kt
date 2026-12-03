@@ -6,18 +6,19 @@ package eu.kanade.tachiyomi.extension.novel.repo
 internal fun resolveNovelPluginRepoIndexUrls(baseUrl: String): List<String> {
     val normalized = baseUrl.trim().trimEnd('/')
     if (normalized.isEmpty()) return emptyList()
+    val pathPart = normalized.substringBefore('?').substringBefore('#')
 
     return if (
-        normalized.endsWith(".json", ignoreCase = true) ||
-        normalized.endsWith(".pb", ignoreCase = true)
+        pathPart.endsWith(".json", ignoreCase = true) ||
+        pathPart.endsWith(".pb", ignoreCase = true)
     ) {
         listOf(normalized)
     } else {
         listOf(
+            "$normalized/index.pb",
             "$normalized/plugins.min.json",
             "$normalized/plugins.json",
             "$normalized/index.json",
-            "$normalized/index.pb",
             "$normalized/index.min.json",
         )
     }

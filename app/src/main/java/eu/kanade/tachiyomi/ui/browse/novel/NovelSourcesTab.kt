@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.browse.novel
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.runtime.Composable
@@ -19,13 +20,16 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
-fun novelSourcesTab(): TabContent {
+fun novelSourcesTab(
+    sourcesViewModel: NovelSourcesViewModel? = null,
+): TabContent {
     val navigator = LocalNavigator.currentOrThrow
-    val viewModel = viewModel<NovelSourcesViewModel>()
+    val viewModel = sourcesViewModel ?: viewModel<NovelSourcesViewModel>()
     val state by viewModel.state.collectAsState()
 
     return TabContent(
         titleRes = MR.strings.label_sources,
+        searchEnabled = false,
         actions = listOf(
             AppBar.Action(
                 title = stringResource(MR.strings.action_global_search),
@@ -34,6 +38,10 @@ fun novelSourcesTab(): TabContent {
             ),
         ),
         content = { contentPadding, _ ->
+            BackHandler(enabled = !state.searchQuery.isNullOrBlank()) {
+                viewModel.search(null)
+            }
+
             SourcesScreen(
                 state = state,
                 contentPadding = contentPadding,
@@ -42,6 +50,7 @@ fun novelSourcesTab(): TabContent {
                 },
                 onClickPin = viewModel::togglePin,
                 onLongClickItem = viewModel::showSourceDialog,
+                onChangeSearchQuery = viewModel::search,
             )
 
             state.dialog?.let { dialog ->

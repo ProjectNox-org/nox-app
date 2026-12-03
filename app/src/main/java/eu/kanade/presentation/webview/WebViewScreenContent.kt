@@ -102,7 +102,15 @@ fun WebViewScreenContent(
     var isActive by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
-        onDispose { isActive = false }
+        onDispose {
+            isActive = false
+            windowStack.items.forEach { window ->
+                window.webView?.let { webView ->
+                    runCatching { webView.destroy() }
+                    window.webView = null
+                }
+            }
+        }
     }
 
     val webClient = remember {

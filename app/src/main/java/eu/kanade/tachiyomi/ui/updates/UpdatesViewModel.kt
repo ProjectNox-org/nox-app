@@ -97,9 +97,21 @@ class UpdatesViewModel(
                 ) { downloaded, downloading -> downloaded to downloading },
             ) { _, _, _, _, _ -> Unit }
 
+            val allMembershipsFlow = combine(
+                mergeGroupRepository.getLibraryMembershipsAsFlow(tachiyomi.domain.merge.model.ContentType.MANGA),
+                mergeGroupRepository.getLibraryMembershipsAsFlow(tachiyomi.domain.merge.model.ContentType.ANIME),
+                mergeGroupRepository.getLibraryMembershipsAsFlow(tachiyomi.domain.merge.model.ContentType.NOVEL),
+            ) { mangaMap, animeMap, novelMap ->
+                HashMap<Long, Long>(mangaMap.size + animeMap.size + novelMap.size).apply {
+                    putAll(mangaMap)
+                    putAll(animeMap)
+                    putAll(novelMap)
+                }
+            }
+
             val mergeStateFlow = combine(
                 libraryPreferences.seriesMergingEnabled.changes(),
-                mergeGroupRepository.getLibraryMembershipsAsFlow(tachiyomi.domain.merge.model.ContentType.MANGA),
+                allMembershipsFlow,
             ) { enabled, memberships -> enabled to memberships }
 
             combine(
@@ -302,13 +314,28 @@ class UpdatesViewModel(
                         state to (activeDownload?.progress ?: 0)
                     }
                 }
+                val resolvedSourceName = resolveSourceName(update.sourceId, source)
                 UpdatesItem(
                     update = update,
+                    sourceName = resolvedSourceName,
                     downloadStateProvider = { downloadState },
                     downloadProgressProvider = { downloadProgress },
                     selected = update.chapterId in selectedChapterIds,
                 )
             }
+    }
+
+    private fun resolveSourceName(
+        sourceId: Long,
+        source: eu.kanade.tachiyomi.source.Source?,
+    ): String {
+        if (sourceId == eu.kanade.tachiyomi.source.TelegramSource.ID) return "Telegram"
+        val loadedName = source?.name?.trim().orEmpty()
+        if (loadedName.isNotBlank()) return loadedName
+        return runCatching { sourceManager.getOrStub(sourceId).name.trim() }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: "Fonte #$sourceId"
     }
 
     fun updateLibrary(): Boolean {
@@ -726,6 +753,7 @@ private fun TriState.toBooleanOrNull(): Boolean? {
 @Immutable
 data class UpdatesItem(
     val update: UpdatesWithRelations,
+    val sourceName: String = "",
     val downloadStateProvider: () -> Download.State,
     val downloadProgressProvider: () -> Int,
     val selected: Boolean = false,

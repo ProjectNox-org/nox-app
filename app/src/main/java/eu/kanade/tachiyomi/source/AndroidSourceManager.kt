@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.source
 import android.content.Context
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.extension.ExtensionManager
-import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -12,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -42,7 +42,33 @@ class AndroidSourceManager(
 
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 
-    private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap<Long, Source>())
+    private val fastMetaPrefs by lazy {
+        context.getSharedPreferences(FAST_META_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    private val fastMetaCache = ConcurrentHashMap<Long, FastSourceMeta>()
+
+    // Native sources live as singletons and are seeded synchronously with zero blocking I/O.
+    private val nativeLocalSource = LocalSource(
+        context,
+        Injekt.get(),
+        Injekt.get(),
+    )
+    private val nativeLocalAnimeSource = LocalAnimeSource(
+        context,
+        Injekt.get(),
+        Injekt.get(),
+    )
+    private val nativeTelegramSource = TelegramSource(context)
+
+    private fun newNativeSourcesMap(): ConcurrentHashMap<Long, Source> = ConcurrentHashMap<Long, Source>(8).apply {
+        put(LocalSource.ID, nativeLocalSource)
+        put(LocalAnimeSource.ID, nativeLocalAnimeSource)
+        put(TelegramSource.ID, nativeTelegramSource)
+    }
+
+    private val sourcesMapFlow = MutableStateFlow(newNativeSourcesMap())
+    private val temporaryDebugSources = ConcurrentHashMap<Long, Source>()
 
     private val stubSourcesMap = ConcurrentHashMap<Long, StubSource>()
 
@@ -50,51 +76,7 @@ class AndroidSourceManager(
 
     init {
         scope.launch {
-            kotlinx.coroutines.flow.combine(
-                extensionManager.installedExtensionsFlow,
-                novelExtensionManager.installedExtensions,
-            ) { mangaExtensions, novelExtensions ->
-                val mutableMap = ConcurrentHashMap<Long, Source>(
-                    mapOf(
-                        LocalSource.ID to LocalSource(
-                            context,
-                            Injekt.get(),
-                            Injekt.get(),
-                        ),
-                        LocalAnimeSource.ID to LocalAnimeSource(
-                            context,
-                            Injekt.get(),
-                            Injekt.get(),
-                        ),
-                        eu.kanade.tachiyomi.source.TelegramSource.ID to
-                            eu.kanade.tachiyomi.source.TelegramSource(context),
-                    ),
-                )
-                mangaExtensions.forEach { extension ->
-                    extension.sources.forEach {
-                        try {
-                            mutableMap[it.id] = it
-                            registerStubSource(StubSource.from(it))
-                        } catch (e: Throwable) {
-                            logcat(LogPriority.ERROR, e) { "Failed to register source ${it.name}" }
-                        }
-                    }
-                }
-                novelExtensions.forEach { extension ->
-                    extension.sources.forEach {
-                        try {
-                            mutableMap[it.id] = it
-                            registerStubSource(StubSource.from(it))
-                        } catch (e: Throwable) {
-                            logcat(LogPriority.ERROR, e) { "Failed to register novel source ${it.name}" }
-                        }
-                    }
-                }
-                mutableMap
-            }.collectLatest { mutableMap ->
-                sourcesMapFlow.value = mutableMap
-                _isInitialized.value = true
-            }
+            loadFastMetaCache()
         }
 
         scope.launch {
@@ -105,14 +87,133 @@ class AndroidSourceManager(
                     stubSourcesMap.putAll(incoming)
                 }
         }
+
+        scope.launch {
+            extensionManager.isInitialized.collectLatest { initialized ->
+                if (initialized) {
+                    _isInitialized.value = true
+                }
+            }
+        }
+
+        scope.launch {
+            combine(
+                extensionManager.installedExtensionsFlow,
+                novelExtensionManager.installedExtensions,
+            ) { mangaExtensions, novelExtensions ->
+                val mutableMap = newNativeSourcesMap()
+                val updatedFastMeta = HashMap<Long, FastSourceMeta>(64)
+
+                mangaExtensions.forEach { extension ->
+                    extension.sources.forEach {
+                        try {
+                            mutableMap[it.id] = it
+                            val stub = StubSource.from(it)
+                            if (stubSourcesMap[it.id] != stub) {
+                                registerStubSource(stub)
+                            }
+                            val bucket = if (it is eu.kanade.tachiyomi.animesource.AnimeSource) "Anime" else "Manga"
+                            updatedFastMeta[it.id] = FastSourceMeta(bucket, it.lang, it.name)
+                        } catch (e: Throwable) {
+                            logcat(LogPriority.ERROR, e) { "Failed to register source ${it.name}" }
+                        }
+                    }
+                }
+                novelExtensions.forEach { extension ->
+                    extension.sources.forEach {
+                        try {
+                            mutableMap[it.id] = it
+                            val stub = StubSource.from(it)
+                            if (stubSourcesMap[it.id] != stub) {
+                                registerStubSource(stub)
+                            }
+                            updatedFastMeta[it.id] = FastSourceMeta("Novel", it.lang, it.name)
+                        } catch (e: Throwable) {
+                            logcat(LogPriority.ERROR, e) { "Failed to register novel source ${it.name}" }
+                        }
+                    }
+                }
+                mutableMap to updatedFastMeta
+            }.collectLatest { (mutableMap, updatedFastMeta) ->
+                mutableMap.putAll(temporaryDebugSources)
+                sourcesMapFlow.value = mutableMap
+                if (extensionManager.isInitialized.value) {
+                    _isInitialized.value = true
+                }
+                if (updatedFastMeta.isNotEmpty()) {
+                    persistFastMetaChanges(updatedFastMeta)
+                }
+            }
+        }
     }
 
+    private fun loadFastMetaCache() {
+        runCatching {
+            fastMetaPrefs.all.forEach { (key, value) ->
+                val id = key.toLongOrNull() ?: return@forEach
+                val raw = value as? String ?: return@forEach
+                val parts = raw.split("|", limit = 3)
+                if (parts.size == 3) {
+                    fastMetaCache[id] = FastSourceMeta(parts[0], parts[1], parts[2])
+                }
+            }
+        }
+    }
+
+    private fun persistFastMetaChanges(updated: Map<Long, FastSourceMeta>) {
+        runCatching {
+            val editor = fastMetaPrefs.edit()
+            var dirty = false
+            updated.forEach { (id, meta) ->
+                if (fastMetaCache[id] != meta) {
+                    fastMetaCache[id] = meta
+                    editor.putString(id.toString(), "${meta.bucket}|${meta.lang}|${meta.name}")
+                    dirty = true
+                }
+            }
+            if (dirty) editor.apply()
+        }
+    }
+
+    override fun getFastSourceBucket(sourceKey: Long): String? {
+        return when (sourceKey) {
+            LocalSource.ID, TelegramSource.ID -> "Manga"
+            LocalAnimeSource.ID -> "Anime"
+            else -> fastMetaCache[sourceKey]?.bucket
+        }
+    }
+
+    override fun getFastSourceLang(sourceKey: Long): String? = fastMetaCache[sourceKey]?.lang
+
+    override fun getFastSourceName(sourceKey: Long): String? = fastMetaCache[sourceKey]?.name
+
     override fun get(sourceKey: Long): Source? {
-        return sourcesMapFlow.value[sourceKey]
+        return temporaryDebugSources[sourceKey] ?: sourcesMapFlow.value[sourceKey]
+    }
+
+    internal fun registerTemporaryDebugSource(source: Source) {
+        temporaryDebugSources[source.id] = source
+        sourcesMapFlow.value = (sourcesMapFlow.value + (source.id to source)).let { merged ->
+            ConcurrentHashMap<Long, Source>(merged.size).apply { putAll(merged) }
+        }
+    }
+
+    internal fun unregisterTemporaryDebugSource(sourceId: Long) {
+        temporaryDebugSources.remove(sourceId)
+        val remaining = sourcesMapFlow.value.filterKeys { it != sourceId }
+        sourcesMapFlow.value = ConcurrentHashMap<Long, Source>(remaining.size).apply { putAll(remaining) }
     }
 
     override fun getOrStub(sourceKey: Long): Source {
-        return sourcesMapFlow.value[sourceKey] ?: stubSourcesMap.getOrPut(sourceKey) {
+        temporaryDebugSources[sourceKey]?.let { return it }
+        sourcesMapFlow.value[sourceKey]?.let { return it }
+        stubSourcesMap[sourceKey]?.let { return it }
+        fastMetaCache[sourceKey]?.let { meta ->
+            val quickStub = StubSource(id = sourceKey, lang = meta.lang, name = meta.name)
+            stubSourcesMap.putIfAbsent(sourceKey, quickStub)
+            return quickStub
+        }
+        return stubSourcesMap.getOrPut(sourceKey) {
             runBlocking { createStubSource(sourceKey) }
         }
     }
@@ -122,7 +223,7 @@ class AndroidSourceManager(
     override fun getOnlineSources() = sourcesMapFlow.value.values.filter {
         it.id != LocalSource.ID &&
             it.id != LocalAnimeSource.ID &&
-            it.id != eu.kanade.tachiyomi.source.TelegramSource.ID
+            it.id != TelegramSource.ID
     }
 
     override fun getStubSources(): List<StubSource> {
@@ -154,5 +255,15 @@ class AndroidSourceManager(
             return it
         }
         return StubSource(id = id, lang = "", name = "")
+    }
+
+    private data class FastSourceMeta(
+        val bucket: String,
+        val lang: String,
+        val name: String,
+    )
+
+    companion object {
+        private const val FAST_META_PREFS_NAME = "source_fast_meta_v1"
     }
 }

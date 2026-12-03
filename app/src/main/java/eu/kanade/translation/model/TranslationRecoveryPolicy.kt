@@ -58,7 +58,8 @@ internal object TranslationRecoveryPolicy {
         val words = block.text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
 
         if (words.isEmpty() || words.all { it in soundEffects } ||
-            words.any { word -> word.length >= 4 && word.toSet().size <= 2 }
+            words.any { word -> word.length >= 4 && word.toSet().size <= 2 } ||
+            (compact.length >= 3 && compact.toSet().size == 1 && compact.first() in '\u4E00'..'\u9FFF')
         ) {
             return false
         }

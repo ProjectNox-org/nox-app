@@ -37,9 +37,14 @@ class ReaderPreferences(
 
     val showPageNumber: Preference<Boolean> = preferenceStore.getBoolean("pref_show_page_number_key", true)
 
+    val seekbarPosition: Preference<SeekbarPosition> = preferenceStore.getEnum(
+        "pref_reader_seekbar_position",
+        SeekbarPosition.VERTICAL_RIGHT,
+    )
+
     val verticalNavigator: Preference<Set<ReadingMode>> = preferenceStore.getEnumSet(
         "pref_vertical_navigator",
-        emptySet(),
+        ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.toSet(),
     )
 
     val verticalNavigatorOnLeft: Preference<Boolean> = preferenceStore.getBoolean(
@@ -49,7 +54,7 @@ class ReaderPreferences(
 
     val verticalNavigatorHeight: Preference<Int> = preferenceStore.getInt(
         "pref_vertical_navigator_height",
-        65,
+        100,
     )
 
     val showReadingMode: Preference<Boolean> = preferenceStore.getBoolean("pref_show_reading_mode", true)
@@ -201,6 +206,11 @@ class ReaderPreferences(
     )
 
     // endregion
+
+    enum class SeekbarPosition(val stringRes: StringResource) {
+        VERTICAL_RIGHT(MR.strings.pref_seekbar_vertical_right),
+        HORIZONTAL_BOTTOM(MR.strings.pref_seekbar_horizontal_bottom),
+    }
 
     enum class FlashColor {
         BLACK,

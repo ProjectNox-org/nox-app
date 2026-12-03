@@ -174,6 +174,10 @@ class ExperimentalDbnetOcrEngine internal constructor(
         prepare()
     }
 
+    override suspend fun releaseRescueCaches() {
+        existing.releaseRescueCaches()
+    }
+
     override suspend fun release() {
         try {
             client?.close()

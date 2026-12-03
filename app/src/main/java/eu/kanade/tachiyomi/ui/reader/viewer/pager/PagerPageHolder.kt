@@ -21,6 +21,7 @@ import eu.kanade.translation.presentation.PagerTranslationsView
 import eu.kanade.translation.presentation.WebtoonTranslationsView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -101,6 +102,7 @@ class PagerPageHolder(
         super.onDetachedFromWindow()
         loadJob?.cancel()
         loadJob = null
+        scope.cancel()
     }
 
     private fun initProgressIndicator() {
