@@ -1,49 +1,42 @@
-Looking to report an issue/bug or make a feature request? Please refer to the [README file](https://github.com/mihonapp/mihon#issues-feature-requests-and-contributing).
+Looking to report an issue or request a source/extension? For extension requests, use [ProjectNox-org/project-nox-requests](https://github.com/ProjectNox-org/project-nox-requests); for app issues, open an issue in [ProjectNox-org/project-nox-app](https://github.com/ProjectNox-org/project-nox-app/issues).
 
 ---
 
-Thanks for your interest in contributing to Mihon!
-
+Thanks for your interest in contributing to **Project Nox App**!
 
 # Code contributions
 
-Pull requests are welcome!
-
-If you're interested in taking on [an open issue](https://github.com/mihonapp/mihon/issues), please comment on it so others are aware.
-You do not need to ask for permission nor an assignment.
+Pull requests in `ProjectNox-org/project-nox-app` are welcome under the terms of [`LICENSE`](LICENSE) (**GNU Affero General Public License v3.0 — `AGPL-3.0-only`**) and [`NOTICE`](NOTICE).
 
 ## Prerequisites
 
-Before you start, please note that the ability to use following technologies is **required** and that existing contributors will not actively teach them to you.
+Before starting, familiarity with the stack is expected:
 
-- Basic [Android development](https://developer.android.com/)
-- [Kotlin](https://kotlinlang.org/)
+- [Android development](https://developer.android.com/) and Gradle Kotlin DSL
+- [Kotlin](https://kotlinlang.org/) & Jetpack Compose
+- C++ / JNI (when working on native modules such as `:dbnet-native` or `:ppocr-sdk`)
 
 ### Tools
 
 - [Android Studio](https://developer.android.com/studio)
-- Emulator or phone with developer options enabled to test changes.
+- JDK 21 and Android SDK matching `gradle/libs.versions.toml`
+- Android device or emulator with Developer Options enabled to verify changes
 
-## Getting help
+# Licensing compliance
 
-- Join [the Discord server](https://discord.gg/mihon) for online help and to ask questions while developing.
-
-# Translations
-
-Translations are done externally via Weblate. See [our website](https://mihon.app/docs/contribute#translation) for more details.
-
+- New contributions submitted to this repository are licensed under **`AGPL-3.0-only`** ([`LICENSE`](LICENSE)).
+- Upstream components retain their original copyright notices and licenses (`Apache-2.0` in [`LICENSE-APACHE`](LICENSE-APACHE), `GPL-3.0-only`, `LGPL-3.0-only`, `MIT`, `BSD-3-Clause`, and `OFL-1.1` in [`LICENSES/`](LICENSES/) and [`NOTICE`](NOTICE)). Never strip or alter existing upstream copyright/license headers.
 
 # Forks
 
-Forks are allowed so long as they abide by [the project's LICENSE](https://github.com/mihonapp/mihon/blob/main/LICENSE).
+Forks are allowed so long as they comply with [`LICENSE`](LICENSE) (`AGPL-3.0-only`), [`LICENSE-APACHE`](LICENSE-APACHE), and [`NOTICE`](NOTICE) (including preserving copyright notices and Corresponding Source obligations under AGPLv3 Sections 4, 5, 6, and 13).
 
-When creating a fork, remember to:
+Under AGPLv3 Section 7(e) and Apache-2.0 Section 6, when distributing or building a fork, remember to:
 
-- To avoid confusion with the main app:
-    - Change the app name
-    - Change the app icon
-    - Change or disable the [app update checker](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/data/updater/AppUpdateChecker.kt)
-- To avoid installation conflicts:
-    - Change the `applicationId` in [`build.gradle.kts`](https://github.com/mihonapp/mihon/blob/main/app/build.gradle.kts)
-- To avoid having your data polluting the main app's analytics and crash report services:
-    - If you want to use Firebase analytics, replace [`google-services.json`](https://github.com/mihonapp/mihon/blob/main/app/src/standard/google-services.json) with your own
+- Avoid trademark or brand confusion with Project Nox:
+  - Change the application name, branding, and app icon.
+  - Point or disable the [app update checker](app/src/main/java/eu/kanade/tachiyomi/data/updater/AppUpdateChecker.kt) so it does not query `ProjectNox-org/project-nox-app` or impersonate official builds.
+- Avoid Android package/install conflicts:
+  - Change `applicationId` in [`app/build.gradle.kts`](app/build.gradle.kts).
+- Keep telemetry disabled or use your own configuration:
+  - By default Project Nox builds with `Config.includeTelemetry = false` (`telemetry/src/foss`). If enabling telemetry in a custom flavor, supply your own configuration instead of third-party credentials.

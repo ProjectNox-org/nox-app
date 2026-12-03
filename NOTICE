@@ -1,36 +1,152 @@
-Project Nox (org.projectnox.app)
+Project Nox App
 Copyright (C) 2026 Project Nox Contributors & Awerkori
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+================================================================================
+1. LICENCIAMENTO PRINCIPAL DO REPOSITÓRIO / PRIMARY REPOSITORY LICENSING
+================================================================================
 
---------------------------------------------------------------------------------
-UPSTREAM ATTRIBUTION & LICENSE PRESERVATION
---------------------------------------------------------------------------------
+Expressão SPDX de referência / Reference SPDX expression:
+(AGPL-3.0-only AND Apache-2.0 AND GPL-3.0-only AND GPL-3.0-or-later AND LGPL-3.0-only AND MIT AND BSD-3-Clause AND BSL-1.0 AND OFL-1.1)
 
-This project is a derivative fork of Yomotsu (https://github.com/kiritsuguxs/yomotsu),
-which itself builds upon the following open-source projects and libraries:
+A partir de 2026-12-03 (data da padronização institucional de licenciamento na
+organização ProjectNox-org), as contribuições próprias do Project Nox e o
+trabalho combinado distribuído neste repositório adotam como licença principal
+a GNU Affero General Public License v3.0 (SPDX: AGPL-3.0-only), cujo texto
+integral encontra-se em `LICENSE`.
 
-- Yomotsu (https://github.com/kiritsuguxs/yomotsu) — Apache License 2.0
-  Source base, OCR/AI bubble translation integration, Novel reader/TTS/EPUB,
-  Telegram Cloud integration, and user profile system.
+Starting on 2026-12-03 (institutional license standardization within
+ProjectNox-org), Project Nox's own contributions and the combined work
+distributed in this repository adopt the GNU Affero General Public License v3.0
+(SPDX: AGPL-3.0-only) as the primary license. See `LICENSE` for the full text.
 
-- Mihon / Tachiyomi (https://github.com/mihonapp/mihon) — Apache License 2.0
-  Core Android reader architecture, extension loader, backup format (.tachibk),
-  library, database schema, and updater foundation.
+Vigência prospectiva / Prospective scope:
+Releases e APKs históricos publicados até a versão `v0.3.0 — BETA` (incluindo
+`0.2.12` e anteriores) permanecem integralmente regidos pelos termos originais
+da Apache License 2.0 (`LICENSE-APACHE`) sob os quais foram originalmente
+distribuídos, sem alteração retroativa de tags, assinaturas ou binários.
 
-- Anikku / Aniyomi (https://github.com/aniyomiorg/aniyomi) — Apache License 2.0
-  Anime player integration, anime extensions architecture, and Protobuf v2
-  extension store definitions.
+Historical releases and APKs published up to `v0.3.0 — BETA` (including
+`0.2.12` and earlier) remain governed by the original Apache License 2.0 terms
+(`LICENSE-APACHE`) under which they were distributed, with no retroactive
+changes to tags, signatures, or published binaries.
 
-- Third-party components & SDKs preserved with original notices:
-  - MPV Android (mpv-android/mpv-android)
-  - FFmpegKit (arthenica/ffmpeg-kit)
-  - DBNet / PaddleOCR native inference & ONNX Runtime notices (see dbnet-native/src/main/assets/dbnet-licenses/NOTICE.txt and ppocr-sdk/MODELS.md)
-  - OpenCV, Google ML Kit, TDLib, NanoHTTPD, Google Cast, SQLDelight, QuickJS, AboutLibraries
-  - Fonts in app/src/main/assets/licenses/fonts/
+================================================================================
+2. DIFERENCIAÇÃO DE COMPONENTES E COMPATIBILIDADE / COMPONENT BREAKDOWN
+================================================================================
 
-All original copyright notices, third-party licenses, and contributor credits are
-preserved intact. Future architectural or licensing decisions regarding Project Nox
-modifications will respect Apache-2.0 compatibility requirements.
+2.1. Código-fonte próprio do Project Nox (`AGPL-3.0-only`)
+- Todas as funcionalidades originais, integrações de tradução de mangás e novels,
+  refinamentos de interface, pipeline de OCR/diagramação, cliente Discord/Telegram,
+  automações e contribuições autorais dos colaboradores do Project Nox neste
+  repositório são licenciadas sob `AGPL-3.0-only` (`LICENSE`).
+
+2.2. Código herdado e bibliotecas sob Apache License 2.0 (`LICENSE-APACHE`)
+O Project Nox App incorpora código e preserva integralmente os avisos de
+copyright e atribuições dos seguintes projetos base e componentes Apache-2.0
+(combinados licitamente à AGPL-3.0-only segundo a compatibilidade oficial FSF
+`Apache-2.0 -> AGPL-3.0`, mantendo intactos seus cabeçalhos originais):
+
+- Yomotsu (https://github.com/kiritsuguxs/yomotsu) — Apache-2.0
+  Base unificada de mangás, animes e light novels.
+- Mihon / Tachiyomi (https://github.com/mihonapp/mihon) — Apache-2.0
+  Arquitetura base de leitura e ecossistema de extensões de mangá.
+- Anikku / Aniyomi (https://github.com/aniyomiorg/aniyomi) — Apache-2.0
+  Arquitetura de reprodução de vídeo e extensões de anime.
+- Yōkai, Komikku e Tadami — componentes de interface, temas e recursos
+  adaptados conforme suas licenças Apache-2.0 originais.
+- Padrão de plugins LNReader — compatibilidade de ecossistema de light novels.
+- `:ppocr-sdk` (PaddleOCR Android SDK, upstream `2661c7c0ef5c613e8f93c6e93b2e052399f0f854`),
+  modelos ONNX offline (`PP-OCRv5`, `PP-OCRv6`, `ogkalu/manga-ocr-mobile`),
+  OpenCV Android, QuickJS, `:flagkit` (Apache-2.0/MIT) e demais bibliotecas Maven
+  Apache-2.0 listadas em `aboutlibraries`.
+
+2.3. Componentes sob GPL-3.0-only, GPL-3.0-or-later e LGPL-3.0 (Seção 13)
+Estes componentes mantêm estritamente suas licenças originais e avisos de
+copyright, sem re-licenciamento indevido por parte do Project Nox, sendo
+combinados em código-fonte com o trabalho principal nos termos explícitos da
+Seção 13 da GNU GPLv3 e da GNU AGPLv3:
+
+- `:dbnet-native` e algoritmos de detecção/pós-processamento DBNet
+  (`DbnetPixels.kt`, `DbnetPostprocessor.kt`, `DbnetGeometry.kt`,
+  `DbnetLineGrouping.kt`, `TextDetection.kt`) derivados de
+  `PineappleTwilight/houri-engine` (commit `85351aa`): `GPL-3.0-only`
+  (`LICENSES/GPL-3.0-only.txt` e `dbnet-native/src/main/assets/dbnet-licenses/NOTICE.txt`).
+- `ffmpeg-kit` / `libavcodec` (`--enable-gpl --enable-version3`): `GPL-3.0-or-later`.
+- `mpv-android-lib`: wrapper Java/Kotlin sob `MIT` e binário `libmpv.so` (`LGPL-2.1+`
+  vinculado a componentes GPL do FFmpeg).
+- `EdgeTtsClient.kt`: `LGPL-3.0-only` (`LICENSES/LGPL-3.0-only.txt`).
+
+2.4. Bibliotecas permissivas e fontes tipográficas
+- `MIT` (`LICENSES/MIT.txt`): Voyager, Jsoup, Shizuku, Injekt,
+  `onnxruntime-android` e demais dependências MIT listadas em `aboutlibraries`.
+- `BSD-3-Clause`: `ncnn` (`LICENSES/BSD-3-Clause-ncnn.txt`), `glslang`
+  (`dbnet-native/src/main/assets/dbnet-licenses/glslang-LICENSE.txt`),
+  NanoHTTPD, `smart-exception`, `glance-protobuf`.
+- `BSL-1.0`: TDLib (cliente Telegram nativo).
+- `OFL-1.1` (SIL Open Font License 1.1): fontes tipográficas em
+  `app/src/main/assets/licenses/fonts/` (`balsamiq-sans`, `bubble-sans`,
+  `comic-spice`).
+
+================================================================================
+3. DEPENDÊNCIAS EXTERNAS DO GOOGLE & PERMISSÃO DA SEÇÃO 7 / SECTION 7 PERMISSION
+================================================================================
+
+3.1. Ausência de binários proprietários no repositório Git
+Este repositório de código-fonte NÃO contém binários proprietários do Google.
+As dependências abaixo são declaradas apenas em `app/build.gradle.kts` para
+resolução em repositórios Maven externos em tempo de compilação:
+- `com.google.mlkit:text-recognition*` e `com.google.mlkit:translate`
+  (Google ML Kit Terms of Service).
+- `com.google.android.gms:play-services-cast*`, `play-services-base`,
+  `play-services-tasks`, `play-services-flags` e `com.google.android.odml:image`
+  (Android Software Development Kit License — ASDKL).
+- Telemetria opcional Firebase (`telemetry/src/firebase/`): desabilitada por
+  padrão (`Config.includeTelemetry = false` / `telemetry/src/foss`).
+
+3.2. Permissão Adicional nos termos da Seção 7 da GNU AGPL-3.0
+(Concedida EXCLUSIVAMENTE pelos titulares do código-fonte original do Project Nox):
+
+    Additional permission under GNU AGPL version 3 section 7:
+
+    If you modify this Program, or any covered work, by linking or combining
+    it with Google ML Kit (`com.google.mlkit:*`) or Google Play Services /
+    Google Cast (`com.google.android.gms:play-services-cast*` and supporting
+    Play Services runtime artifacts) (or a modified version of those libraries),
+    containing parts covered by the terms of the Google ML Kit Terms of Service
+    or the Android Software Development Kit License, the licensors of Project
+    Nox's original AGPL-3.0-only contributions grant you additional permission
+    to convey the resulting work solely with respect to Project Nox's own
+    copyrightable contributions.
+
+IMPORTANTE / IMPORTANT:
+Esta Permissão Adicional da Seção 7 aplica-se EXCLUSIVAMENTE às contribuições
+autorais próprias do Project Nox e NÃO altera nem substitui as licenças de
+componentes de terceiros sobre os quais o Project Nox não detém titularidade
+exclusiva (especialmente código de terceiros sob `GPL-3.0-only`, como `:dbnet-native`
+/ `houri-engine`, e `GPL-3.0-or-later`, como `ffmpeg-kit`).
+
+Consequentemente, para quaisquer NOVAS compilações ou distribuições binárias
+oficiais pós-`0.3.0 BETA`, builds que incorporem SDKs proprietários externos
+do Google deverão ser separados em flavors/módulos compatíveis (por exemplo,
+flavor `foss` 100% livre vs. flavor `standard` sem acoplamento binário com
+componentes de terceiros estritamente sob `GPL-3.0-only` / `GPL-3.0-or-later`).
+
+================================================================================
+4. REDE E MARCAS / NETWORK INTERACTION & TRADEMARKS
+================================================================================
+
+- Seção 13 (GNU AGPL-3.0): quem operar uma versão modificada deste programa em
+  rede permitindo interação remota de usuários deve disponibilizar aos usuários
+  o Código-Fonte Correspondente (Corresponding Source) conforme a Seção 13.
+- Seção 7(e) (GNU AGPL-3.0) e Seção 6 (Apache-2.0): estas licenças de código
+  aberto não concedem direitos sobre marcas registradas, nomes comerciais ou
+  identidade visual de "Project Nox", "Nox", "Awerkori", "Yomotsu", "Mihon",
+  "Tachiyomi", "Aniyomi", "Anikku" ou terceiros.
+- O Project Nox App é software livre para organização e reprodução local de
+  fontes configuradas pelo próprio usuário e não hospeda nem distribui mídia.
+
+Licensed under the GNU Affero General Public License, Version 3.0 (AGPL-3.0-only),
+preserving Apache License 2.0, GPL-3.0-only, GPL-3.0-or-later, LGPL-3.0-only,
+MIT, BSD-3-Clause, BSL-1.0, and SIL OFL 1.1 notices for upstream and third-party
+components. Downstream modifications must preserve all copyright, patent,
+license, and attribution notices intact.

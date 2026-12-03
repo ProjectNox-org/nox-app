@@ -178,16 +178,23 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 
 ### Licenciamento e informações legais
 
-- **Licença:** o Project Nox App é distribuído sob a **Apache License 2.0** (`Apache-2.0`), preservando integralmente os avisos de copyright e licenças originais dos projetos base e bibliotecas incorporadas. Consulte [`LICENSE`](LICENSE) e [`NOTICE`](NOTICE).
+- **Licença principal:** o código-fonte próprio do Project Nox App e o trabalho combinado distribuído neste repositório adotam a **GNU Affero General Public License v3.0** (`AGPL-3.0-only`, [`LICENSE`](LICENSE)), mantendo compatibilidade integral com os componentes herdados sob **Apache License 2.0** ([`LICENSE-APACHE`](LICENSE-APACHE)), **GPL-3.0-only / GPL-3.0-or-later / LGPL-3.0-only**, **MIT**, **BSD-3-Clause**, **BSL-1.0** e **SIL OFL 1.1** ([`LICENSES/`](LICENSES/) e [`NOTICE`](NOTICE)).
+- **Vigência:** a padronização para `AGPL-3.0-only` vale prospectivamente para o código-fonte do repositório a partir de `2026-12-03`; as builds históricas publicadas até a versão `v0.3.0 — BETA` permanecem integralmente sob os termos da Apache-2.0 com que foram distribuídas.
+- **Dependências externas de compilação:** SDKs proprietários externos declarados via Gradle (`Google ML Kit` e `Google Play Services / Cast`) não integram o código-fonte deste repositório; consulte a **Permissão Adicional da Seção 7** e as regras de separação de flavors para futuras compilações em [`NOTICE`](NOTICE).
+- **Interação em rede (AGPLv3, Seção 13):** quem operar uma versão modificada acessível pela rede com interação remota de usuários deve disponibilizar o Código-Fonte Correspondente (*Corresponding Source*).
 - **Conteúdo de terceiros:** o aplicativo não hospeda, distribui nem armazena obras protegidas por direitos autorais; toda conexão a fontes externas depende exclusivamente de extensões ou endereços configurados pelo usuário.
-- **Marca:** a licença de software não autoriza o uso dos nomes ou marcas "Project Nox", "Nox", "Yomotsu", "Mihon", "Aniyomi" ou de terceiros para sugerir endosso oficial.
+- **Marca (AGPLv3, Seção 7(e) / Apache-2.0, Seção 6):** as licenças de software não autorizam o uso dos nomes ou marcas "Project Nox", "Nox", "Awerkori", "Yomotsu", "Mihon", "Aniyomi" ou de terceiros para sugerir endosso oficial.
 - **Gratuidade:** a distribuição oficial do aplicativo e dos catálogos do Project Nox é 100% gratuita.
 
 ```text
-Copyright (C) 2026 Project Nox Contributors
+Copyright (C) 2026 Project Nox Contributors & Awerkori
+Copyright (C) 2026 Yomotsu Contributors
 Copyright (C) 2024 The Mihon Open Source Project
 Copyright (C) 2024 The Aniyomi Open Source Project
-Copyright (C) 2026 Yomotsu Contributors
+
+Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only) for Project Nox
+contributions and combined work, preserving Apache-2.0, GPL-3.0-only, LGPL-3.0-only, MIT,
+BSD-3-Clause, BSL-1.0, and OFL-1.1 notices for upstream and third-party components.
 ```
 
 ---
@@ -349,14 +356,21 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 
 ### Licensing and legal notice
 
-- **License:** Project Nox App is distributed under the **Apache License 2.0** (`Apache-2.0`), preserving all original copyrights and license notices from upstream bases and third-party libraries. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+- **Primary license:** Project Nox App's original contributions and the combined work distributed in this repository are licensed under the **GNU Affero General Public License v3.0** (`AGPL-3.0-only`, [`LICENSE`](LICENSE)), preserving compatibility and full upstream notices for **Apache License 2.0** ([`LICENSE-APACHE`](LICENSE-APACHE)), **GPL-3.0-only / GPL-3.0-or-later / LGPL-3.0-only**, **MIT**, **BSD-3-Clause**, **BSL-1.0**, and **SIL OFL 1.1** components ([`LICENSES/`](LICENSES/) and [`NOTICE`](NOTICE)).
+- **Effective scope:** the standardization to `AGPL-3.0-only` applies prospectively to this source repository starting `2026-12-03`; previously published releases up to `v0.3.0 — BETA` remain governed by the original Apache-2.0 terms under which they were distributed.
+- **External build-time dependencies:** proprietary external SDKs declared in Gradle (`Google ML Kit` and `Google Play Services / Cast`) are not stored in this Git repository; see the **AGPLv3 Section 7 Additional Permission** and future binary flavor guidelines in [`NOTICE`](NOTICE).
+- **Network interaction (AGPLv3 Section 13):** operators running a modified version accessible over a network with remote user interaction must provide the Corresponding Source.
 - **Third-party content:** this application does not host, distribute, or store copyrighted media; connections to external sites depend strictly on extensions or URLs added by the user.
-- **Trademarks:** software licenses do not grant permission to use the names or trademarks "Project Nox", "Nox", "Yomotsu", "Mihon", "Aniyomi", or third-party marks to imply official endorsement.
+- **Trademarks (AGPLv3 Section 7(e) / Apache-2.0 Section 6):** software licenses do not grant permission to use the names or trademarks "Project Nox", "Nox", "Awerkori", "Yomotsu", "Mihon", "Aniyomi", or third-party marks to imply official endorsement.
 - **Free distribution:** official builds and Project Nox catalogs are distributed 100% free of charge.
 
 ```text
-Copyright (C) 2026 Project Nox Contributors
+Copyright (C) 2026 Project Nox Contributors & Awerkori
+Copyright (C) 2026 Yomotsu Contributors
 Copyright (C) 2024 The Mihon Open Source Project
 Copyright (C) 2024 The Aniyomi Open Source Project
-Copyright (C) 2026 Yomotsu Contributors
+
+Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only) for Project Nox
+contributions and combined work, preserving Apache-2.0, GPL-3.0-only, LGPL-3.0-only, MIT,
+BSD-3-Clause, BSL-1.0, and OFL-1.1 notices for upstream and third-party components.
 ```
