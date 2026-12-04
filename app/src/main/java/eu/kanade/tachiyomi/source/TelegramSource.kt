@@ -516,6 +516,7 @@ class TelegramSource(
                 val isNestedArchive = subPathFilter != null &&
                     (subPathFilter.endsWith(".cbz", true) || subPathFilter.endsWith(".zip", true))
                 if (isNestedArchive) {
+                    if (!TelegramDocumentClassifier.isSafeArchiveEntryPath(subPathFilter)) return@use
                     val nestedEntry = zip.getEntry(subPathFilter) ?: return@use
                     zip.getInputStream(nestedEntry).use { innerStream ->
                         extractPagesFromZipStream(innerStream, extractDir, chapterKeyDigest, pages)
@@ -550,9 +551,10 @@ class TelegramSource(
                 }
 
                 entries.forEachIndexed { i, entry ->
-                    val leafName = entry.name.substringAfterLast('/').replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                    val extractedFile = File(extractDir, "%04d_%s".format(i, leafName))
-                    if (!extractedFile.canonicalPath.startsWith(extractDir.canonicalPath)) return@forEachIndexed
+                    val rawLeaf = entry.name.replace('\\', '/').substringAfterLast('/')
+                    val extractedFile = runCatching {
+                        TelegramDocumentClassifier.resolveSafeExtractFile(extractDir, "%04d_%s".format(i, rawLeaf))
+                    }.getOrNull() ?: return@forEachIndexed
                     val isValidImage = zip.getInputStream(entry).use { input ->
                         copyCheckedImageStream(input, extractedFile)
                     }
@@ -586,9 +588,11 @@ class TelegramSource(
                     TelegramDocumentClassifier.isSafeArchiveEntryPath(name) &&
                     name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
                 ) {
-                    val leafName = name.substringAfterLast('/').replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                    val tempFile = File(extractDir, leafName)
-                    if (tempFile.canonicalPath.startsWith(extractDir.canonicalPath)) {
+                    val rawLeaf = name.replace('\\', '/').substringAfterLast('/')
+                    val tempFile = runCatching {
+                        TelegramDocumentClassifier.resolveSafeExtractFile(extractDir, rawLeaf)
+                    }.getOrNull()
+                    if (tempFile != null) {
                         val valid = copyCheckedImageStream(zis, tempFile)
                         if (valid) {
                             totalBytes += tempFile.length()
@@ -609,7 +613,9 @@ class TelegramSource(
         tempInnerFiles
             .sortedWith { a, b -> a.name.compareToCaseInsensitiveNaturalOrder(b.name) }
             .forEachIndexed { idx, file ->
-                val ordered = File(extractDir, "%04d_%s".format(idx, file.name))
+                val ordered = runCatching {
+                    TelegramDocumentClassifier.resolveSafeExtractFile(extractDir, "%04d_%s".format(idx, file.name))
+                }.getOrNull() ?: return@forEachIndexed
                 if (ordered != file) file.renameTo(ordered)
                 pages.add(Page(idx, "", "http://telegram-cache/$chapterKeyDigest/${ordered.name}"))
             }

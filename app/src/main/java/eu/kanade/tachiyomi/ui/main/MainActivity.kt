@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -97,8 +98,11 @@ import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.system.getParcelableExtraCompat
 import eu.kanade.tachiyomi.util.system.isBenchmarkBuildType
 import eu.kanade.tachiyomi.util.system.isNavigationBarNeedsScrim
+import eu.kanade.tachiyomi.util.system.openInBrowser
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.updaterEnabled
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import kotlinx.coroutines.channels.awaitClose
@@ -619,6 +623,24 @@ class MainActivity : BaseActivity() {
                 navigator.popUntilRoot()
                 HomeScreen.Tab.More(toDownloads = true)
             }
+            INTENT_OPEN_URL -> {
+                val url = intent.getStringExtra(INTENT_OPEN_URL_VALUE)
+                if (isSafeHttpUrl(url)) {
+                    openInBrowser(url!!, forceDefaultBrowser = false)
+                }
+                null
+            }
+            INTENT_OPEN_ERROR_LOG -> {
+                val uri = intent.getParcelableExtraCompat<Uri>(INTENT_ERROR_LOG_URI)
+                openInternalContentUri(uri, "text/plain")
+                null
+            }
+            INTENT_OPEN_VIEW_URI -> {
+                val uri = intent.getParcelableExtraCompat<Uri>(INTENT_VIEW_URI)
+                val mimeType = intent.getStringExtra(INTENT_VIEW_MIME)
+                openInternalContentUri(uri, mimeType)
+                null
+            }
             "org.projectnox.nox.RUN_OCR_BENCHMARK" -> {
                 val corpusDir = intent.getStringExtra("corpus_dir")
                 val authenticDir = intent.getStringExtra("authentic_dir")
@@ -896,10 +918,47 @@ class MainActivity : BaseActivity() {
         } catch (_: Throwable) {}
     }
 
+    private fun openInternalContentUri(uri: Uri?, mimeType: String?) {
+        if (!isAllowedInternalContentUri(uri?.scheme, uri?.authority, applicationContext.packageName)) {
+            return
+        }
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType ?: "*/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            startActivity(Intent.createChooser(viewIntent, null))
+        }.onFailure { err ->
+            toast(err.message)
+            logcat(LogPriority.ERROR, err) { "Failed to open notification URI" }
+        }
+    }
+
     companion object {
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"
+        const val INTENT_OPEN_URL = "eu.kanade.tachiyomi.OPEN_URL"
+        const val INTENT_OPEN_URL_VALUE = "url"
+        const val INTENT_OPEN_ERROR_LOG = "eu.kanade.tachiyomi.OPEN_ERROR_LOG"
+        const val INTENT_ERROR_LOG_URI = "error_log_uri"
+        const val INTENT_OPEN_VIEW_URI = "eu.kanade.tachiyomi.OPEN_VIEW_URI"
+        const val INTENT_VIEW_URI = "view_uri"
+        const val INTENT_VIEW_MIME = "view_mime"
+
+        internal fun isSafeHttpUrl(rawUrl: String?): Boolean {
+            if (rawUrl.isNullOrBlank()) return false
+            val scheme = rawUrl.substringBefore(':', "").lowercase()
+            return (scheme == "http" || scheme == "https") && rawUrl.contains("://")
+        }
+
+        internal fun isAllowedInternalContentUri(
+            scheme: String?,
+            authority: String?,
+            packageName: String,
+        ): Boolean {
+            return scheme == "content" && authority == "$packageName.provider"
+        }
     }
 }
 

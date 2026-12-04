@@ -6,6 +6,7 @@ import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import java.text.Normalizer
 import java.util.Locale
 import java.util.zip.ZipFile
@@ -480,10 +481,44 @@ object TelegramDocumentClassifier {
 
     fun isSafeArchiveEntryPath(entryName: String): Boolean {
         if (entryName.isBlank()) return false
-        val normalized = entryName.replace('\\', '/')
-        if (normalized.startsWith("/")) return false
-        val parts = normalized.split('/')
-        return parts.none { it == ".." || it.contains('\u0000') }
+        if (entryName.contains('\u0000') || entryName.contains('\\')) return false
+        if (entryName.startsWith("/")) return false
+        val firstSegment = entryName.substringBefore('/')
+        if (firstSegment.contains(':')) return false
+        val parts = entryName.split('/')
+        return parts.any { it.isNotBlank() } && parts.none { it == ".." || it == "." }
+    }
+
+    /**
+     * Resolves an archive leaf name strictly inside [extractDir], neutralizing traversal
+     * sequences, directory-prefix collisions, and symbolic link escapes.
+     */
+    fun resolveSafeExtractFile(extractDir: File, rawFileName: String): File {
+        if (Files.isSymbolicLink(extractDir.toPath())) {
+            throw SecurityException("Symbolic link extraction directory is not allowed")
+        }
+        val leaf = rawFileName
+            .replace('\\', '/')
+            .substringAfterLast('/')
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        if (leaf.isBlank() || leaf == "." || leaf == ".." || rawFileName.contains('\u0000')) {
+            throw SecurityException("Unsafe archive entry name")
+        }
+        val canonicalBase = extractDir.canonicalFile
+        val basePath = canonicalBase.toPath().normalize()
+        val candidate = File(canonicalBase, leaf)
+        val candidatePath = candidate.toPath().normalize()
+        val canonicalTarget = candidate.canonicalFile
+        val basePrefix = canonicalBase.canonicalPath + File.separator
+        if (!candidatePath.startsWith(basePath) ||
+            candidatePath == basePath ||
+            !canonicalTarget.canonicalPath.startsWith(basePrefix) ||
+            Files.isSymbolicLink(candidate.toPath()) ||
+            Files.isSymbolicLink(canonicalTarget.toPath())
+        ) {
+            throw SecurityException("Archive entry escapes extraction directory")
+        }
+        return canonicalTarget
     }
 
     /**
