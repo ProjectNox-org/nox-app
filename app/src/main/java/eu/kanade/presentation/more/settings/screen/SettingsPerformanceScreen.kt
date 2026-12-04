@@ -54,7 +54,6 @@ object SettingsPerformanceScreen : SearchableSettings {
                     when (selected) {
                         PerformanceProfile.MAX_PERFORMANCE -> {
                             uiPreferences.backgroundAnimationMode.set(BackgroundAnimationMode.DISABLED)
-                            uiPreferences.backgroundAnimationsEnabled.set(false)
                         }
                         PerformanceProfile.BALANCED -> {
                             uiPreferences.backgroundAnimationMode.set(BackgroundAnimationMode.REDUCED)
@@ -71,7 +70,6 @@ object SettingsPerformanceScreen : SearchableSettings {
                                 BackgroundAnimationMode.REDUCED
                             }
                             uiPreferences.backgroundAnimationMode.set(mode)
-                            uiPreferences.backgroundAnimationsEnabled.set(mode != BackgroundAnimationMode.DISABLED)
                         }
                         PerformanceProfile.CUSTOM -> Unit
                     }

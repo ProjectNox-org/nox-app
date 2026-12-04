@@ -135,7 +135,7 @@ object SettingsAppearanceScreen : SearchableSettings {
             scope.launch {
                 val previewPath = withContext(Dispatchers.IO) {
                     runCatching {
-                        val maxBytes = 16L * 1024L * 1024L
+                        val maxBytes = 24L * 1024L * 1024L
                         val destDir = File(context.filesDir, "backgrounds").apply { mkdirs() }
                         val previewFile = File(destDir, "preview_${System.currentTimeMillis()}.gif")
                         context.contentResolver.openInputStream(uri)?.use { input ->
@@ -181,7 +181,7 @@ object SettingsAppearanceScreen : SearchableSettings {
             scope.launch {
                 val previewPath = withContext(Dispatchers.IO) {
                     runCatching {
-                        val maxBytes = 16L * 1024L * 1024L
+                        val maxBytes = 24L * 1024L * 1024L
                         val destDir = File(context.filesDir, "backgrounds").apply { mkdirs() }
                         val previewFile = File(destDir, "preview_${System.currentTimeMillis()}.png")
                         context.contentResolver.openInputStream(uri)?.use { input ->
@@ -354,9 +354,10 @@ object SettingsAppearanceScreen : SearchableSettings {
         val powerManager = remember(context) {
             context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         }
-        val pausedBySystem = backgroundAnimationsEnabled &&
+        val isCustomGifSelected = backgroundStyle == AppBackgroundStyle.CUSTOM_GIF
+        val pausedBySystem = backgroundAnimationsEnabled && !isCustomGifSelected &&
             (powerManager?.isPowerSaveMode == true || !ValueAnimator.areAnimatorsEnabled())
-        val pausedByProfile = backgroundAnimationsEnabled && !pausedBySystem &&
+        val pausedByProfile = backgroundAnimationsEnabled && !pausedBySystem && !isCustomGifSelected &&
             DevicePerformanceTier.resolveAnimationMode(
                 profile = performanceProfile,
                 customMode = backgroundAnimMode,

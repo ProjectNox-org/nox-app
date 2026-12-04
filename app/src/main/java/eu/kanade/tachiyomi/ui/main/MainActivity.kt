@@ -903,9 +903,9 @@ class MainActivity : BaseActivity() {
     }
 }
 
-// Splash screen
-private const val SPLASH_MIN_DURATION = 150 // ms
-private const val SPLASH_MAX_DURATION = 4000 // ms
+// Splash screen: never hold an artificial minimum delay; dismiss as soon as the first frame is ready.
+private const val SPLASH_MIN_DURATION = 0 // ms
+private const val SPLASH_MAX_DURATION = 3000 // ms
 private const val SPLASH_EXIT_ANIM_DURATION = 220L // ms
 
 internal fun shouldPromptInitialOnlineConsent(

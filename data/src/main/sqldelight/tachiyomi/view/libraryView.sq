@@ -19,6 +19,9 @@ LEFT JOIN (
         coalesce(max(chapters.date_fetch), 0) AS fetchedAt,
         sum(chapters.bookmark) AS bookmarkCount
     FROM chapters
+    INNER JOIN mangas FM
+    ON chapters.manga_id = FM._id
+    AND FM.favorite = 1
     LEFT JOIN excluded_scanlators
     ON chapters.manga_id = excluded_scanlators.manga_id
     AND chapters.scanlator = excluded_scanlators.scanlator
@@ -29,9 +32,12 @@ LEFT JOIN (
 ) AS C
 ON M._id = C.manga_id
 LEFT JOIN (
-    SELECT manga_id, group_concat(category_id) AS categories
+    SELECT mangas_categories.manga_id, group_concat(mangas_categories.category_id) AS categories
     FROM mangas_categories
-    GROUP BY manga_id
+    INNER JOIN mangas FM2
+    ON mangas_categories.manga_id = FM2._id
+    AND FM2.favorite = 1
+    GROUP BY mangas_categories.manga_id
 ) AS MC
 ON MC.manga_id = M._id
 WHERE M.favorite = 1;

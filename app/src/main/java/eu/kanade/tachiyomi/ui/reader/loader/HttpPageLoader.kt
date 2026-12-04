@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
+import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
@@ -17,6 +19,9 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.manga.repository.MangaRepository
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.ConcurrentHashMap
@@ -49,7 +54,12 @@ internal class HttpPageLoader(
             if (e is CancellationException) {
                 throw e
             }
-            source.getPageList(chapter.chapter)
+            try {
+                source.getPageList(chapter.chapter)
+            } catch (npe: NullPointerException) {
+                val recovered = tryRecoverChapterWithMemo() ?: throw npe
+                source.getPageList(recovered)
+            }
         }
         return pages.mapIndexed { index, page ->
             // Don't trust sources and use our own indexing
@@ -61,6 +71,31 @@ internal class HttpPageLoader(
             .also {
                 it.loadByRollingChunked(0, 1, 1)
             }
+    }
+
+    private suspend fun tryRecoverChapterWithMemo(): SChapter? {
+        val domainChapter = chapter.chapter.toDomainChapter() ?: return null
+        val mangaRepo = Injekt.get<MangaRepository>()
+        val chapterRepo = Injekt.get<ChapterRepository>()
+        val manga = mangaRepo.getMangaById(domainChapter.mangaId)
+        val remoteChapters = runCatching {
+            source.getMangaUpdate(
+                manga = manga.toSManga(),
+                chapters = emptyList(),
+                fetchDetails = false,
+                fetchChapters = true,
+            ).chapters
+        }.getOrNull() ?: return null
+        val matched = remoteChapters.firstOrNull { it.url == domainChapter.url && it.memo.isNotEmpty() }
+            ?: remoteChapters.firstOrNull {
+                it.memo.isNotEmpty() &&
+                    (it.chapter_number >= 0f && it.chapter_number.toDouble() == domainChapter.chapterNumber)
+            }
+            ?: remoteChapters.firstOrNull { it.name == domainChapter.name && it.memo.isNotEmpty() }
+            ?: return null
+        chapterRepo.update(ChapterUpdate(id = domainChapter.id, memo = matched.memo))
+        chapter.chapter.memo = matched.memo
+        return chapter.chapter
     }
 
     /**

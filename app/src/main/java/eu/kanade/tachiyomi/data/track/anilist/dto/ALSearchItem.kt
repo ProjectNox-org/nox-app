@@ -8,7 +8,7 @@ data class ALSearchItem(
     val title: ALItemTitle,
     val coverImage: ItemCover,
     val description: String?,
-    val format: String,
+    val format: String? = null,
     val status: String?,
     val startDate: ALFuzzyDate,
     val chapters: Long? = null,
@@ -22,14 +22,14 @@ data class ALSearchItem(
         title = title.userPreferred,
         imageUrl = coverImage.large,
         description = description,
-        format = if (format != "MANGA") {
-            format.replace("_", "-")
-        } else {
-            when (countryOfOrigin) {
+        format = when (val resolvedFormat = format) {
+            null -> "Manga"
+            "MANGA" -> when (countryOfOrigin) {
                 "KR" -> "Manhwa"
                 "CN", "TW" -> "Manhua"
                 else -> "Manga"
             }
+            else -> resolvedFormat.replace("_", "-")
         },
         publishingStatus = status ?: "",
         startDateFuzzy = startDate.toEpochMilli(),

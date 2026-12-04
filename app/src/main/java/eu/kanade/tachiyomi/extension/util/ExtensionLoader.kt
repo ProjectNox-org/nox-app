@@ -46,10 +46,17 @@ internal object ExtensionLoader {
     private val preferences: SourcePreferences by injectLazy()
     private val trustExtension: TrustExtension by injectLazy()
     private val storeRepository: ExtensionStoreRepository by injectLazy()
+    private val app: android.app.Application by injectLazy()
     private val loadNsfwSource: Boolean
         get() = preferences.showNsfwSource.get()
 
-    private val extensionLoadDispatcher = Dispatchers.IO.limitedParallelism(4)
+    private val extensionLoadDispatcher by lazy {
+        val parallelism = if (eu.kanade.domain.ui.model.DevicePerformanceTier.isEntryLevelDevice(app)) 2 else 4
+        Dispatchers.IO.limitedParallelism(parallelism)
+    }
+
+    private data class CachedArchiveKey(val path: String, val length: Long, val lastModified: Long)
+    private val privateArchiveInfoCache = java.util.concurrent.ConcurrentHashMap<CachedArchiveKey, PackageInfo>()
 
     private const val EXTENSION_FEATURE = "tachiyomi.extension"
     private const val ANIME_EXTENSION_FEATURE = "tachiyomi.animeextension"
@@ -223,25 +230,40 @@ internal object ExtensionLoader {
             .filter { isPackageAnExtension(it) }
             .map { ExtensionInfo(packageInfo = it, isShared = true) }
 
-        val privateExtPkgs = try {
+        val privateExtFiles = try {
             getPrivateExtensionDir(context)
                 .listFiles()
                 ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
-                ?.mapNotNull {
-                    // Just in case, since Android 14+ requires them to be read-only
-                    if (it.canWrite()) {
-                        it.setReadOnly()
-                    }
-
-                    val path = it.absolutePath
-                    getPackageArchiveInfoCompat(pkgManager, path)
-                }
-                ?.filter { isPackageAnExtension(it) }
-                ?.map { ExtensionInfo(packageInfo = it, isShared = false) }
                 .orEmpty()
         } catch (e: Throwable) {
-            logcat(LogPriority.ERROR, e) { "Failed to get private extension packages" }
+            logcat(LogPriority.ERROR, e) { "Failed to list private extension packages" }
             emptyList()
+        }
+
+        val privateExtPkgs = if (privateExtFiles.isEmpty()) {
+            emptyList()
+        } else {
+            withContext(extensionLoadDispatcher) {
+                coroutineScope {
+                    privateExtFiles.map { file ->
+                        async {
+                            runCatching {
+                                // Just in case, since Android 14+ requires them to be read-only
+                                if (file.canWrite()) {
+                                    file.setReadOnly()
+                                }
+                                val key = CachedArchiveKey(file.absolutePath, file.length(), file.lastModified())
+                                val pkgInfo = privateArchiveInfoCache[key]
+                                    ?: getPackageArchiveInfoCompat(pkgManager, file.absolutePath)?.also {
+                                        privateArchiveInfoCache[key] = it
+                                    }
+                                pkgInfo?.takeIf { isPackageAnExtension(it) }
+                                    ?.let { ExtensionInfo(packageInfo = it, isShared = false) }
+                            }.getOrNull()
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+            }
         }
 
         val privateByPkg = privateExtPkgs.associateBy { it.packageInfo.packageName }
@@ -527,11 +549,8 @@ internal object ExtensionLoader {
                 else -> "all"
             }
 
-            val icon = try {
-                appInfo.loadIcon(pkgManager)
-            } catch (e: Throwable) {
-                null
-            }
+            // Icons are loaded lazily by BrowseIcons with LruCache; eager APK icon decoding stalls startup with 100+ extensions.
+            val icon: android.graphics.drawable.Drawable? = null
 
             val extension = Extension.Installed(
                 name = extName,

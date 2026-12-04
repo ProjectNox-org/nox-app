@@ -59,6 +59,34 @@ object DevicePerformanceTier {
         }
     }
 
+    /**
+     * Resolves whether an explicitly user-selected custom GIF should animate.
+     * Device tier classification (`AUTO`) or `MAX_PERFORMANCE` must never silently
+     * freeze an explicit custom GIF into a static image; only explicit user actions
+     * (disabling animations or choosing `CUSTOM` + `DISABLED`) stop it.
+     */
+    fun shouldAnimateCustomGif(
+        profile: PerformanceProfile,
+        customMode: BackgroundAnimationMode,
+        animationsEnabled: Boolean,
+    ): Boolean {
+        if (!animationsEnabled) return false
+        return !(profile == PerformanceProfile.CUSTOM && customMode == BackgroundAnimationMode.DISABLED)
+    }
+
+    fun customGifMaxDimensionPx(
+        profile: PerformanceProfile,
+        customMode: BackgroundAnimationMode,
+        context: Context,
+    ): Int {
+        return when {
+            profile == PerformanceProfile.VISUAL_QUALITY -> 1080
+            profile == PerformanceProfile.CUSTOM && customMode == BackgroundAnimationMode.FULL -> 1080
+            isEntryLevelDevice(context) || profile == PerformanceProfile.MAX_PERFORMANCE -> 720
+            else -> 900
+        }
+    }
+
     fun shouldUseReducedImageCache(profile: PerformanceProfile, customReduced: Boolean, context: Context): Boolean {
         return when (profile) {
             PerformanceProfile.AUTO -> isEntryLevelDevice(context)

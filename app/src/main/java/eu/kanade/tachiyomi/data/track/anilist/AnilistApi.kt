@@ -11,7 +11,7 @@ import eu.kanade.tachiyomi.data.track.anilist.dto.ALUserListMangaQueryResult
 import eu.kanade.tachiyomi.data.track.anilist.dto.ALUserViewerData
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.POST
-import eu.kanade.tachiyomi.network.awaitSuccess
+import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.interceptor.rateLimit
 import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
@@ -22,11 +22,18 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import logcat.LogPriority
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
+import java.io.IOException
 import tachiyomi.domain.merge.model.ContentType
 import uy.kohesive.injekt.injectLazy
 import kotlin.time.Duration.Companion.minutes
@@ -57,19 +64,13 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
                 put("query", query)
                 putJsonObject("variables") {
                     put("mangaId", track.remote_id)
-                    put("progress", track.last_chapter_read.toInt())
+                    put("progress", track.last_chapter_read.toInt().coerceAtLeast(0))
                     put("status", track.toApiStatus())
                     put("private", track.private)
                 }
             }
             with(json) {
-                authClient.newCall(
-                    POST(
-                        API_URL,
-                        body = payload.toString().toRequestBody(jsonMime),
-                    ),
-                )
-                    .awaitSuccess()
+                executeGraphQL("AddManga", payload)
                     .parseAs<ALAddMangaResult>()
                     .let {
                         track.library_id = it.data.entry.id
@@ -101,16 +102,15 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
                 put("query", query)
                 putJsonObject("variables") {
                     put("listId", track.library_id)
-                    put("progress", track.last_chapter_read.toInt())
+                    put("progress", track.last_chapter_read.toInt().coerceAtLeast(0))
                     put("status", track.toApiStatus())
-                    put("score", track.score.toInt())
+                    put("score", track.score.toInt().coerceIn(0, 100))
                     put("startedAt", createDate(track.started_reading_date))
                     put("completedAt", createDate(track.finished_reading_date))
                     put("private", track.private)
                 }
             }
-            authClient.newCall(POST(API_URL, body = payload.toString().toRequestBody(jsonMime)))
-                .awaitSuccess()
+            executeGraphQL("UpdateManga", payload).close()
             track
         }
     }
@@ -131,8 +131,7 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
                     put("listId", track.libraryId)
                 }
             }
-            authClient.newCall(POST(API_URL, body = payload.toString().toRequestBody(jsonMime)))
-                .awaitSuccess()
+            executeGraphQL("DeleteManga", payload).close()
         }
     }
 
@@ -193,13 +192,7 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
                 }
             }
             with(json) {
-                authClient.newCall(
-                    POST(
-                        API_URL,
-                        body = payload.toString().toRequestBody(jsonMime),
-                    ),
-                )
-                    .awaitSuccess()
+                executeGraphQL("Search", payload)
                     .parseAs<ALSearchResult>()
                     .data.page.media
                     .map { it.toALManga().toTrack() }
@@ -211,9 +204,9 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
         return withIOContext {
             val mediaType = if (track.tracking_url.contains("/anime", ignoreCase = true)) "ANIME" else "MANGA"
             val query = $$"""
-            |query ($id: Int!, $manga_id: Int!) {
+            |query ($id: Int!, $manga_id: Int!, $type: MediaType!) {
                 |Page {
-                    |mediaList(userId: $id, type: $mediaType, mediaId: $manga_id) {
+                    |mediaList(userId: $id, type: $type, mediaId: $manga_id) {
                         |id
                         |status
                         |scoreRaw: score(format: POINT_100)
@@ -240,6 +233,7 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
                             |format
                             |status
                             |chapters
+                            |episodes
                             |description
                             |startDate {
                                 |year
@@ -270,16 +264,11 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
                 putJsonObject("variables") {
                     put("id", userid)
                     put("manga_id", track.remote_id)
+                    put("type", mediaType)
                 }
             }
             with(json) {
-                authClient.newCall(
-                    POST(
-                        API_URL,
-                        body = payload.toString().toRequestBody(jsonMime),
-                    ),
-                )
-                    .awaitSuccess()
+                executeGraphQL("FindLibMedia", payload)
                     .parseAs<ALUserListMangaQueryResult>()
                     .data.page.mediaList
                     .map { it.toALUserManga() }
@@ -315,17 +304,46 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
                 put("query", query)
             }
             with(json) {
-                authClient.newCall(
-                    POST(
-                        API_URL,
-                        body = payload.toString().toRequestBody(jsonMime),
-                    ),
-                )
-                    .awaitSuccess()
+                executeGraphQL("Viewer", payload)
                     .parseAs<ALCurrentUserResult>()
                     .data.viewer
             }
         }
+    }
+
+    private suspend fun executeGraphQL(operation: String, payload: JsonObject): Response {
+        val response = authClient.newCall(
+            POST(
+                API_URL,
+                body = payload.toString().toRequestBody(jsonMime),
+            ),
+        ).await()
+        if (!response.isSuccessful) {
+            val code = response.code
+            val rawBody = runCatching { response.body.string() }.getOrDefault("")
+            response.close()
+            val errorMessage = extractSanitizedGraphQLError(rawBody)
+            logcat(LogPriority.ERROR) {
+                "AniList $operation failed with HTTP $code: $errorMessage"
+            }
+            throw IOException("HTTP error $code: $errorMessage")
+        }
+        return response
+    }
+
+    internal fun extractSanitizedGraphQLError(rawBody: String): String {
+        val trimmed = rawBody.trim()
+        if (trimmed.isEmpty()) return "Empty error response"
+        val parsed = runCatching {
+            val obj = json.parseToJsonElement(trimmed).jsonObject
+            obj["errors"]?.jsonArray
+                ?.mapNotNull { it.jsonObject["message"]?.jsonPrimitive?.content }
+                ?.joinToString("; ")
+        }.getOrNull()
+        val candidate = (parsed ?: trimmed)
+            .replace(Regex("""Bearer\s+[A-Za-z0-9\-._~+/]+=*""", RegexOption.IGNORE_CASE), "Bearer [REDACTED]")
+            .replace(Regex("""token["']?\s*[:=]\s*["']?[A-Za-z0-9\-._~+/=]+""", RegexOption.IGNORE_CASE), "token=[REDACTED]")
+        return candidate.take(300)
     }
 
     private fun createDate(dateValue: Long): JsonObject {

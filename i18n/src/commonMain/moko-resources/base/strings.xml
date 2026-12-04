@@ -2147,4 +2147,17 @@
     <string name="action_see_more">See more</string>
     <string name="action_move_up">Mover para cima</string>
     <string name="action_move_down">Mover para baixo</string>
+    <string name="pref_import_other_formats">Import from other formats</string>
+    <string name="pref_import_other_formats_summ">Convert and import backups from Tachimanga, Aidoku, Paperback, Mangayomi, Kotatsu, and LNReader</string>
+    <string name="import_other_formats_title">Import from other formats</string>
+    <string name="import_detected_format">Detected format: %1$s</string>
+    <string name="import_manual_format">Format override</string>
+    <string name="import_scenario_a_tachibk">This file appears to be a native Tachiyomi/Mihon/Tadami/Aniyomi backup (.tachibk). You can restore it directly via Restore backup or convert it here.</string>
+    <string name="import_open_in_restore">Open in Restore backup</string>
+    <string name="import_scenario_b_external">This file is an external backup (%1$s), not a native .tachibk backup.</string>
+    <string name="import_open_in_other_formats">Open in Import from other formats</string>
+    <string name="import_preview_summary">Manga: %1$d · Anime: %2$d · Novels: %3$d · Chapters/Episodes: %4$d · Categories: %5$d</string>
+    <string name="import_action_start">Convert &amp; Import</string>
+    <string name="import_in_progress">Converting and importing…</string>
+    <string name="import_result_summary">Imported %1$d entries across %2$d categories in %3$d ms (warnings/errors: %4$d).</string>
 </resources>

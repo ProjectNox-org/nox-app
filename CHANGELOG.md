@@ -3,6 +3,134 @@
 Este arquivo documenta as mudanças relevantes de cada versão do **Project Nox App**.
 O workflow oficial de lançamento utiliza automaticamente a seção da versão publicada.
 
+## 0.3.1
+
+### 🇧🇷 Português (Brasil)
+
+> **BETA (`0.3.1` — `versionCode 21`):** consolidação de correções da comunidade após a estreia da BETA `0.3.0`, com foco prioritário em **desempenho e fluidez**, compatibilidade universal de backups, estabilidade de navegação (*Predictive Back*) e correções em rastreadores e planos de fundo animados. O aplicativo permanece oficialmente em fase **BETA** — faça sempre um **backup local antes de atualizar**.
+
+#### Download recomendado
+<!-- DOWNLOAD_ASSETS_TABLE -->
+- **Qual escolher?** Se tiver dúvida sobre a arquitetura do seu aparelho, baixe o APK **Universal**.
+- **Como atualizar:** caso já utilize a versão `0.3.0 BETA` oficial, basta instalar o novo APK por cima sem precisar desinstalar (seus dados, biblioteca, categorias, histórico e configurações são preservados).
+- **Verificação de integridade (SHA-256):** confira os hashes em [`SHA256SUMS.txt`](https://github.com/ProjectNox-org/project-nox-app/releases/download/v0.3.1/SHA256SUMS.txt).
+
+#### ⚡ Desempenho, fluidez e responsividade (Prioridade Suprema)
+- **Otimização geral da interface e fluidez:** eliminação de trabalho bloqueante e leituras síncronas na thread principal durante a abertura e rolagem de telas, otimização do loop de desenho de partículas e fundos e remoção de atraso artificial de *splash* na inicialização.
+- **Carregamento otimizado de extensões:** removida a decodificação síncrona imediata de ícones durante o scan de extensões, adicionada leitura paralela controlada para pacotes privados com cache em memória, remoção de `runBlocking` no fluxo de status/fontes e gravação em lote em transação única de fontes stub — melhorando a responsividade em instalações com bibliotecas grandes e dezenas ou centenas de extensões.
+- **Banco de dados SQLite e memória:** habilitado modo **WAL** (`synchronous = NORMAL`), adicionados novos índices de consulta (`idx_mangas_source_url`, `idx_history_chapter_id`, `idx_excluded_scanlators_manga_scan`), otimizada a `libraryView` para agregar capítulos e categorias apenas de obras marcadas como favoritas, e ampliada a liberação proativa de caches em `onTrimMemory`.
+- **Resultados medidos em ambiente controlado (emulador Android 15):**
+  - **Jank durante a rolagem da biblioteca:** de `13,49%` para `1,34%` (redução relativa de aproximadamente **`90,1%`** nos frames com jank).
+  - **P99 durante a rolagem:** de `113 ms` para `48 ms`.
+  - **Consumo PSS de memória da biblioteca:** redução de aproximadamente **`26,3%`** em cenários comparados com quantidades diferentes de obras.
+  - *Nota:* os números acima referem-se exclusivamente a medições controladas em emulador Android 15, podendo variar conforme aparelho e biblioteca, não constituindo garantia universal; as medições disponíveis não registraram redução de tempo de *cold start*.
+
+#### 🎞️ Correção dos GIFs personalizados
+- **Reprodução animada restaurada:** corrigido o comportamento que mantinha GIFs escolhidos pelo usuário congelados no primeiro frame sob perfis automáticos de desempenho (`AUTO`) ou de desempenho máximo (`MAX_PERFORMANCE`), bem como a sobrescrita de preferência que desligava animações de fundo ao trocar de perfil.
+- **Decodificação eficiente e persistência:** adoção de `ImageDecoder` / `AnimatedImageDrawable` fora da thread principal com redimensionamento limitado por perfil, pausa automática em segundo plano, preservação da animação após reiniciar o app e respeito integral caso o usuário desative animações manualmente.
+
+#### 📊 Monitoramentos, AniList e Shikimori
+- **Correção do erro HTTP 400 ao vincular no AniList:** ajustada a query GraphQL `findLibManga` (declaração correta de `$type: MediaType!` e inclusão de `episodes`), permitindo vincular mangás, animes e novels sem rejeição da API.
+- **Sessão, remoção e formatos de mídia:** corrigido tratamento de expiração de token (`AnilistInterceptor`), remoção correta de entradas usando `libraryId`, tolerância a `format` nulo e suporte a `TV-SHORT`, além de mensagens de erro da API mais claras com mascaramento de tokens em logs.
+- **Correção adicional no Shikimori:** consulta de monitoramentos de animes corrigida para consultar `animes` em vez de `mangas`.
+- *Observação:* as consultas/mutations foram validadas em testes automatizados e reprodução direta contra a API pública do AniList (`400 → 200`); testes completos com conta pessoal OAuth autenticada em aparelho não integraram a suíte automatizada local.
+
+#### 🔄 Compatibilidade nativa de backups
+- **Restauração nativa de backups do Tadami:** criado decodificador Protobuf tolerante em nível de *wire* (`TachibkWireDecoder`), resolvendo conflitos de tipo de campo (`f110`) e restaurando blocos de mangás, animes, light novels, categorias (com distinção por tipo de mídia), progresso e histórico sem exigir o modo de compatibilidade *Tachiyomi/Mihon* nos formatos nativos agora suportados.
+- **Tratamento seguro de dados e fontes indisponíveis:** fontes externas ou não instaladas são preservadas como referências identificadas sem interromper a restauração; campos sem correspondência direta no aplicativo podem não ser preservados integralmente.
+
+#### 🧩 Correção de extensões após restauração
+- **Fim das falhas por metadados ausentes após restauração:** corrigida a `NullPointerException` que afetava determinadas obras e capítulos (como o conflito identificado na extensão *Leitor de Mangás*) quando restaurados a partir de backups de compatibilidade sem o mapa interno `memo`.
+- **Recuperação automática generalizada:** ao atualizar a obra ou carregar páginas de capítulo, o aplicativo agora detecta a ausência de `memo`, busca e reidrata automaticamente os metadados diretamente da fonte e os persiste no banco mesmo em entradas já marcadas como favoritas — beneficiando também outras extensões que dependem desse mecanismo.
+
+#### ✨ Novo sistema nativo de importação de outros formatos
+- **Módulo offline local e modular:** agora é possível migrar bibliotecas diretamente pelo aplicativo, sem ferramentas externas ou envio de arquivos para servidores.
+- **Diferença entre os fluxos em Configurações → Dados e armazenamento:**
+  - **Restaurar backup:** destinado aos backups nativos e diretamente compatíveis (Project Nox, Mihon e demais forks compatíveis).
+  - **Importar de outros formatos:** destinado a backups de outros aplicativos que passam por detecção e conversão local antes da importação.
+- **Formatos e famílias validados nesta rodada:**
+  - Tachiyomi, Mihon e forks compatíveis — `.tachibk`
+  - Tachimanga — `.tmb`
+  - Aidoku — `.aib`
+  - Paperback — `.pas4`
+  - Mangayomi — `.backup`
+  - Kotatsu e Usagi — `.zip` / JSON
+  - LNReader — `.zip` / JSON
+- **Recursos incluídos:** detecção automática por assinatura do arquivo, prévia numérica antes de gravar, encaminhamento inteligente nos dois sentidos entre *Restaurar backup* e *Importar de outros formatos*, resolução aprimorada de fontes, prevenção de duplicatas e seleção manual de formato como alternativa em caso de dúvida. A compatibilidade cobre os formatos validados nesta rodada e não garante suporte irrestrito a todas as versões históricas de aplicativos terceiros.
+
+#### 🛡️ Estabilidade, navegação e segurança
+- **Correção de crash no *Predictive Back*:** atualizado e alinhado o conjunto `androidx.navigationevent` para a versão `1.2.0`, eliminando o erro fatal `IllegalStateException: This input is not added to any dispatcher.` em gestos de retorno.
+- **Prevenção de colisão em transições rápidas:** isoladas as chaves de `SaveableStateHolder` durante transições sobrepostas de telas e abas (`Navigator.kt` e `HomeScreen.kt`), evitando colisões de chave ao alternar ou reabrir configurações rapidamente por gestos nos cinco layouts disponíveis (**Nox**, **Yōkai**, **Tadami**, **Komikku** e **Mihon**).
+- **Validação em estresse controlado (emulador Android 15):** **600 ciclos de navegação** e **900 eventos *Predictive Back*** executados nos cinco layouts com **zero crashes** *(a validação específica em aparelhos físicos Android 16 depende de verificação direta em hardware real)*.
+- **Proteções e qualidade:** limites rígidos contra bombas de descompressão (até 256 MB / 5.000 entradas por ZIP), bloqueio explícito a *ZIP Slip* e *path traversal*, tratamento seguro de arquivos corrompidos ou incompatíveis e **641 testes unitários aprovados** sem falhas ou testes ignorados.
+
+#### Compatibilidade
+- Mantidos `applicationId` oficial (`org.projectnox.nox`), certificado de distribuição oficial, R8, `shrinkResources` e fallbacks automáticos dos motores OCR (`libyomotsu_dbnet.so` exclusivo para `arm64-v8a`, alternando automaticamente para `ML_KIT` / `PADDLE_OCR` nas demais arquiteturas).
+
+---
+
+### 🇺🇸 English
+
+> **BETA (`0.3.1` — `versionCode 21`):** community-reported fixes and major performance upgrades following `0.3.0 BETA`, focusing on **overall speed and responsiveness**, universal backup compatibility, navigation stability (*Predictive Back*), and tracker/background-GIF fixes. The app remains officially in **BETA** — always keep a **local backup before updating**.
+
+#### Recommended download
+<!-- DOWNLOAD_ASSETS_TABLE -->
+- **Which build to pick?** If you are unsure which CPU architecture your device uses, download the **Universal** APK.
+- **How to update:** if you are already running the official `0.3.0 BETA`, simply install this APK over your existing installation without uninstalling (your library, categories, history, and preferences remain intact).
+- **Integrity verification (SHA-256):** verify checksums in [`SHA256SUMS.txt`](https://github.com/ProjectNox-org/project-nox-app/releases/download/v0.3.1/SHA256SUMS.txt).
+
+#### ⚡ Performance, fluidity, and responsiveness (Top Priority)
+- **General UI smoothness & startup cleanup:** eliminated blocking synchronous work on the main thread during navigation and scrolling, optimized per-particle background drawing calculations, and removed the artificial splash delay at launch.
+- **Optimized extension loading:** stopped eager synchronous icon decoding while scanning installed extensions, added bounded parallel loading with in-memory archive caching for private `.ext` packages, removed `runBlocking` calls in extension/source lookup paths, and batched stub source persistence into single SQLite transactions — noticeably improving responsiveness with large libraries and 100+ extensions.
+- **SQLite database & memory management:** enabled **WAL** journal mode (`synchronous = NORMAL`), added targeted lookup/join indexes (`idx_mangas_source_url`, `idx_history_chapter_id`, `idx_excluded_scanlators_manga_scan`), restricted `libraryView` chapter and category aggregations to favorited entries (`favorite = 1`), and expanded cache trimming under `onTrimMemory`.
+- **Controlled test measurements (Android 15 emulator):**
+  - **Library scroll jank:** reduced from `13.49%` to `1.34%` (roughly **`90.1%`** fewer janky frames).
+  - **Scroll P99 frame time:** reduced from `113 ms` to `48 ms`.
+  - **Library memory (PSS):** reduced by roughly **`26.3%`** across measured library workloads with different entry counts.
+  - *Note:* measurements above were recorded in a controlled Android 15 emulator environment rather than across all hardware tiers and should not be read as universal device guarantees; available measurements did not show a reduction in cold-start time.
+
+#### 🎞️ Custom GIF background fix
+- **Animated playback restored:** fixed an issue that left user-selected GIF backgrounds frozen on the first frame under `AUTO` or `MAX_PERFORMANCE` performance profiles, as well as preference overwrites that disabled background animations when switching profiles.
+- **Resource-aware decoding & persistence:** switched to off-main-thread `ImageDecoder` / `AnimatedImageDrawable` decoding with profile-scaled bounds, automatic pause when leaving screen/foreground, preserved animation after app restarts, and strict respect when users manually disable animations.
+
+#### 📊 Trackers, AniList, and Shikimori
+- **Fixed AniList HTTP 400 binding error:** updated the `findLibManga` GraphQL query to properly declare `$type: MediaType!` and select `episodes`, enabling manga, anime, and light novel tracking without API rejection.
+- **Auth session, deletion & media types:** hardened token expiry handling in `AnilistInterceptor`, fixed tracking entry deletion (`libraryId`), added tolerance for `null` media `format` and `TV-SHORT` entries, and sanitized API error messages without leaking auth tokens.
+- **Additional Shikimori fix:** anime tracking lookups now query `animes` rather than only `mangas`.
+- *Note:* query fixes were verified in automated unit tests and direct public AniList GraphQL API checks (`400 → 200`); full end-to-end authenticated OAuth checks against personal user accounts were not part of automated local testing.
+
+#### 🔄 Native backup compatibility
+- **Native Tadami backup support:** implemented a wire-tolerant Protobuf decoder (`TachibkWireDecoder`), resolving field wire-type conflicts (`f110`) and restoring manga, anime, light novel, category (separated by media type), progress, and history blocks without requiring Tadami's *Tachiyomi/Mihon Compatibility* export toggle for newly supported native formats.
+- **Unavailable sources & restored fields:** missing/uninstalled sources are preserved safely via stub resolution without aborting restore; fields without an equivalent in the app may not be preserved in full.
+
+#### 🧩 Post-restore extension fix
+- **Fixed NullPointerExceptions on restored entries:** resolved crashes affecting restored favorites and chapters (such as the conflict reported with the *Leitor de Mangás* extension) caused by empty `memo` metadata on compatibility backups.
+- **Generalized automatic recovery:** during remote updates and chapter page loading, the app now detects empty `memo` metadata on affected sources, automatically searches and matches the entry/chapters from the source, and persists the recovered metadata even for already-favorited entries — protecting other extensions relying on similar metadata maps as well.
+
+#### ✨ New native backup importer ("Import from other formats")
+- **Modular offline converter built into the app:** migrate libraries directly offline without third-party conversion scripts or servers.
+- **Clear separation under Settings → Data and storage:**
+  - **Restore backup:** for native and directly compatible backups (Project Nox, Mihon, and compatible forks).
+  - **Import from other formats:** for external app backups requiring detection and conversion prior to import.
+- **Validated formats and families in this release:**
+  - Tachiyomi, Mihon & compatible forks — `.tachibk`
+  - Tachimanga — `.tmb`
+  - Aidoku — `.aib`
+  - Paperback — `.pas4`
+  - Mangayomi — `.backup`
+  - Kotatsu & Usagi — `.zip` / JSON
+  - LNReader — `.zip` / JSON
+- **Included capabilities:** binary-signature auto-detection, pre-import summary preview, smart two-way routing prompts between *Restore backup* and *Import from other formats*, deterministic source resolution, duplicate entry prevention, and manual format override chips. Support covers formats validated in this release and does not promise full compatibility with every historical version of every third-party app.
+
+#### 🛡️ Stability, navigation, and security
+- **Fixed *Predictive Back* dispatcher crash:** upgraded and aligned `androidx.navigationevent` dependencies to `1.2.0`, eliminating `IllegalStateException: This input is not added to any dispatcher.` during back gesture callbacks.
+- **Prevented rapid-transition state key collisions:** isolated `SaveableStateHolder` keys across overlapping screen and tab transitions (`Navigator.kt` and `HomeScreen.kt`), preventing crashes when rapidly navigating or reopening settings via gesture back across all five layouts (**Nox**, **Yōkai**, **Tadami**, **Komikku**, and **Mihon**).
+- **Controlled stress verification (Android 15 emulator):** **600 navigation cycles** and **900 *Predictive Back* events** passed across all five layouts with **zero crashes** *(physical Android 16 device verification requires real-hardware testing)*.
+- **Security hardening & automated checks:** strict decompression-bomb limits (256 MB / 5,000 ZIP entries / 64 MB per entry), *ZIP Slip* and path traversal rejection, safe handling of corrupted or unknown inputs, and **641 passing unit tests** with zero failures or skipped tests.
+
+#### Compatibility
+- Preserves the official `applicationId` (`org.projectnox.nox`), official distribution signing certificate, R8 shrinking, resource shrinking, and existing OCR engine fallbacks (`libyomotsu_dbnet.so` packaged exclusively for `arm64-v8a`, automatically falling back to `ML_KIT` / `PADDLE_OCR` on other ABIs).
+
 ## 0.3.0
 
 ### 🇧🇷 Português (Brasil)

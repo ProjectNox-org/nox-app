@@ -90,7 +90,7 @@ jobs:
             fi
             expected=$((expected + 1))
           done
-          cp data/src/main/sqldelight/18.db /tmp/committed_18.db
+          cp data/src/main/sqldelight/19.db /tmp/committed_19.db
           ./gradlew :data:generateDebugDatabaseSchema
           python3 -c '
           import sqlite3, sys
@@ -99,7 +99,7 @@ jobs:
               rows = [r[0] for r in con.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name, sql")]
               con.close()
               return rows
-          a, b = schema("/tmp/committed_18.db"), schema("data/src/main/sqldelight/18.db")
+          a, b = schema("/tmp/committed_19.db"), schema("data/src/main/sqldelight/19.db")
           if a != b:
               print("O schema atual difere do snapshot .db. Gere/commit o snapshot e a migração correspondente.", file=sys.stderr)
               sys.exit(1)

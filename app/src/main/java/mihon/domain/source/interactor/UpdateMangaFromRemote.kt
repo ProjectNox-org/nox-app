@@ -6,8 +6,11 @@ import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.serialization.json.JsonObject
 import logcat.LogPriority
 import mihon.domain.source.models.RemoteMangaUpdate
 import tachiyomi.core.common.util.lang.withIOContext
@@ -59,29 +62,82 @@ class UpdateMangaFromRemote(
         return try {
             val chapters = chapterRepository.getChapterByMangaId(manga.id)
                 .sortedBy { it.sourceOrder }
+            var activeManga = manga
             val update = withIOContext {
-                source.getMangaUpdate(
-                    manga = manga.toSManga(),
-                    chapters = chapters.map(Chapter::toSChapter),
-                    fetchDetails = fetchDetails,
-                    fetchChapters = fetchChapters,
-                )
+                try {
+                    source.getMangaUpdate(
+                        manga = activeManga.toSManga(),
+                        chapters = chapters.map(Chapter::toSChapter),
+                        fetchDetails = fetchDetails,
+                        fetchChapters = fetchChapters,
+                    )
+                } catch (npe: NullPointerException) {
+                    val recovered = tryRecoverMissingMemo(source, activeManga) ?: throw npe
+                    activeManga = recovered
+                    source.getMangaUpdate(
+                        manga = activeManga.toSManga(),
+                        chapters = chapters.map(Chapter::toSChapter),
+                        fetchDetails = fetchDetails,
+                        fetchChapters = fetchChapters,
+                    )
+                }
             }
-            awaitUpdateFromSource(manga, update.manga, manualFetch)
+            awaitUpdateFromSource(activeManga, update.manga, manualFetch)
             val newChapters = syncChaptersWithSource.await(
                 rawSourceChapters = update.chapters,
-                manga = manga,
+                manga = activeManga,
                 source = source,
                 manualFetch = manualFetch,
                 fetchWindow = fetchWindow,
             )
-            val updatedManga = mangaRepository.getMangaById(manga.id)
+            val updatedManga = mangaRepository.getMangaById(activeManga.id)
 
             Result.success(RemoteMangaUpdate(manga = updatedManga, newChapters = newChapters))
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             Result.failure(e)
         }
+    }
+
+    private suspend fun tryRecoverMissingMemo(source: Source, manga: Manga): Manga? {
+        if (manga.memo.isNotEmpty() || source !is CatalogueSource) return null
+        val recoveredMemo = recoverMemoFromCatalogueSearch(source, manga) ?: return null
+        if (recoveredMemo.isEmpty()) return null
+        mangaRepository.update(MangaUpdate(id = manga.id, memo = recoveredMemo))
+        return manga.copy(memo = recoveredMemo)
+    }
+
+    internal suspend fun recoverMemoFromCatalogueSearch(
+        source: CatalogueSource,
+        manga: Manga,
+    ): JsonObject? {
+        val cleanTitle = manga.title.trim()
+        if (cleanTitle.isEmpty()) return null
+        val page = runCatching { source.getSearchManga(1, cleanTitle, FilterList()) }.getOrNull()
+            ?: return null
+        val candidates = page.mangas.filter { it.memo.isNotEmpty() }
+        if (candidates.isEmpty()) return null
+
+        val targetUrl = manga.url.trim().trimEnd('/')
+        val targetSlug = targetUrl.substringAfterLast('/')
+        val exactUrl = candidates.firstOrNull { it.url.trim().trimEnd('/') == targetUrl }
+        if (exactUrl != null) return exactUrl.memo
+
+        val slugMatch = candidates.firstOrNull {
+            targetSlug.isNotEmpty() && it.url.trim().trimEnd('/').substringAfterLast('/') == targetSlug
+        }
+        if (slugMatch != null) return slugMatch.memo
+
+        val normalizedTitle = normalizeTitleForMemoMatch(cleanTitle)
+        return candidates.firstOrNull {
+            normalizeTitleForMemoMatch(runCatching { it.title }.getOrDefault("")) == normalizedTitle
+        }?.memo
+    }
+
+    private fun normalizeTitleForMemoMatch(title: String): String {
+        return title.lowercase()
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .trim()
     }
 
     private suspend fun awaitUpdateFromSource(
@@ -133,7 +189,7 @@ class UpdateMangaFromRemote(
                 status = remoteManga.status.toLong(),
                 updateStrategy = remoteManga.update_strategy,
                 initialized = true,
-                memo = remoteManga.memo,
+                memo = remoteManga.memo.takeIf { it.isNotEmpty() } ?: localManga.memo,
             ),
         )
         if (success && title != null) {

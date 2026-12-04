@@ -6,7 +6,9 @@ import eu.kanade.domain.merge.ReconcileMergedChapters
 import eu.kanade.tachiyomi.data.animedownload.AnimeDownloadCache
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.universal.UniversalRestoreSummary
 import eu.kanade.tachiyomi.data.backup.models.BackupEntryMediaType
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -73,27 +75,16 @@ class BackupRestorer(
      */
     private var sourceMapping: Map<Long, String> = emptyMap()
 
+    private var onProgressCallback: ((Int, Int, String) -> Unit)? = null
+
     suspend fun restore(uri: Uri, options: RestoreOptions) {
         val startTime = System.currentTimeMillis()
+        val backup = BackupDecoder(context).decode(uri)
+        restoreFromBackup(backup, options)
 
-        restoreFromFile(uri, options)
-
-        // Invalidate download cache to ensure UI reflects any restored downloads
-        if (options.libraryEntries) {
-            try {
-                Injekt.get<DownloadCache>().invalidateCache()
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Failed to invalidate download cache after restore" }
-            }
-            try {
-                Injekt.get<AnimeDownloadCache>().invalidateCache()
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Failed to invalidate anime download cache after restore" }
-            }
-        }
+        finalizeCaches()
 
         val time = System.currentTimeMillis() - startTime
-
         val logFile = writeErrorLog()
 
         notifier.showRestoreComplete(
@@ -105,9 +96,48 @@ class BackupRestorer(
         )
     }
 
-    private suspend fun restoreFromFile(uri: Uri, options: RestoreOptions) {
-        val backup = BackupDecoder(context).decode(uri)
+    suspend fun restore(
+        backup: Backup,
+        options: RestoreOptions,
+        onProgress: ((Int, Int, String) -> Unit)? = null,
+    ): UniversalRestoreSummary {
+        val startTime = System.currentTimeMillis()
+        onProgressCallback = onProgress
+        restoreFromBackup(backup, options)
+        finalizeCaches()
+        val time = System.currentTimeMillis() - startTime
+        val logFile = writeErrorLog()
+        notifier.showRestoreComplete(
+            time,
+            errors.size,
+            logFile.parent,
+            logFile.name,
+            isSync,
+        )
+        return UniversalRestoreSummary(
+            restoredEntries = if (options.libraryEntries) backup.backupManga.size else 0,
+            categoriesCount = if (options.categories) backup.backupCategories.size else 0,
+            errorsCount = errors.size,
+            durationMs = time,
+            logFilePath = logFile.takeIf { it.exists() && it.length() > 0 }?.absolutePath,
+        )
+    }
 
+    private fun finalizeCaches() {
+        // Invalidate download cache to ensure UI reflects any restored downloads
+        try {
+            Injekt.get<DownloadCache>().invalidateCache()
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Failed to invalidate download cache after restore" }
+        }
+        try {
+            Injekt.get<AnimeDownloadCache>().invalidateCache()
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Failed to invalidate anime download cache after restore" }
+        }
+    }
+
+    private suspend fun restoreFromBackup(backup: Backup, options: RestoreOptions) {
         // Store source mapping for error messages
         val backupMaps = backup.backupSources
         sourceMapping = backupMaps.associate { it.sourceId to it.name }
@@ -152,11 +182,11 @@ class BackupRestorer(
         }
 
         if (options.libraryEntries) {
-            // Restore writes with is_syncing=1 so the version/last-modified triggers stay quiet.
-            // Clear the flag so later user edits are tracked again.
+            // Persist media types before clearing is_syncing so library observers see the
+            // updated ContentType map immediately upon resetIsSyncing().
+            restoreEntryMediaTypes(backup.backupEntryMediaTypes)
             database.mangasQueries.resetIsSyncing()
             database.chaptersQueries.resetIsSyncing()
-            restoreEntryMediaTypes(backup.backupEntryMediaTypes)
         }
 
         if (options.libraryEntries && backup.backupMergeGroups.isNotEmpty()) {
@@ -281,7 +311,9 @@ class BackupRestorer(
                     }
                 }
 
-                notifier.showRestoreProgress(chunk.last().title, restoreProgress.load(), restoreAmount, isSync)
+                val loaded = restoreProgress.load()
+                onProgressCallback?.invoke(loaded, restoreAmount.coerceAtLeast(1), chunk.last().title)
+                notifier.showRestoreProgress(chunk.last().title, loaded, restoreAmount, isSync)
             }
     }
 

@@ -101,7 +101,9 @@ internal class ThemeStep : OnboardingStep {
                                     PerformanceProfile.CUSTOM -> uiPreferences.backgroundAnimationMode.get()
                                 }
                                 uiPreferences.backgroundAnimationMode.set(mode)
-                                uiPreferences.backgroundAnimationsEnabled.set(mode != BackgroundAnimationMode.DISABLED)
+                                if (option == PerformanceProfile.CUSTOM) {
+                                    uiPreferences.backgroundAnimationsEnabled.set(mode != BackgroundAnimationMode.DISABLED)
+                                }
                             },
                             label = { Text(stringResource(labelRes)) },
                         )

@@ -141,12 +141,17 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             return
         }
 
-        // Start IO warmup strictly AFTER PreferenceModule, AppModule, and DomainModule are registered
+        // Start IO warmup strictly AFTER PreferenceModule, AppModule, and DomainModule are registered.
+        // Keep cold-start path focused on DB + HTTP client; defer heavy extension/download scans so
+        // the first Library frame renders without IO/classloading contention.
         val warmupScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
         warmupScope.launch { runCatching { Injekt.get<tachiyomi.data.Database>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup Database failed" } } }
         warmupScope.launch { runCatching { Injekt.get<NetworkHelper>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup NetworkHelper failed" } } }
-        warmupScope.launch { runCatching { Injekt.get<tachiyomi.domain.source.service.SourceManager>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup SourceManager failed" } } }
-        warmupScope.launch { runCatching { Injekt.get<eu.kanade.tachiyomi.data.download.DownloadManager>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup DownloadManager failed" } } }
+        warmupScope.launch {
+            kotlinx.coroutines.delay(450L)
+            runCatching { Injekt.get<tachiyomi.domain.source.service.SourceManager>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup SourceManager failed" } }
+            runCatching { Injekt.get<eu.kanade.tachiyomi.data.download.DownloadManager>() }.onFailure { logcat(LogPriority.WARN, it) { "Warmup DownloadManager failed" } }
+        }
 
         setupNotificationChannels()
 
@@ -194,7 +199,13 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             .launchIn(scope)
 
         basePreferences.hardwareBitmapThreshold.let { preference ->
-            if (!preference.isSet()) preference.set(GLUtil.DEVICE_TEXTURE_LIMIT)
+            if (!preference.isSet()) {
+                warmupScope.launch(Dispatchers.Default) {
+                    runCatching {
+                        if (!preference.isSet()) preference.set(GLUtil.DEVICE_TEXTURE_LIMIT)
+                    }
+                }
+            }
         }
 
         basePreferences.hardwareBitmapThreshold.changes()
@@ -367,6 +378,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         super.onTrimMemory(level)
         if (eu.kanade.translation.detection.DbnetProcess.isWorker(this)) return
         eu.kanade.translation.TranslationManager.trimMemoryIfInitialized(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.clear() }
+            runCatching { Injekt.get<eu.kanade.tachiyomi.extension.ExtensionManager>().clearTransientCaches() }
+        } else if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            runCatching {
+                val memCache = coil3.SingletonImageLoader.get(this).memoryCache ?: return@runCatching
+                memCache.trimToSize(memCache.size / 2)
+            }
+        }
     }
 
     private fun setupNotificationChannels() {

@@ -1,0 +1,49 @@
+CREATE INDEX IF NOT EXISTS idx_mangas_source_url ON mangas(source, url);
+CREATE INDEX IF NOT EXISTS idx_history_chapter_id ON history(chapter_id);
+CREATE INDEX IF NOT EXISTS idx_mangas_categories_manga_id ON mangas_categories(manga_id);
+CREATE INDEX IF NOT EXISTS idx_excluded_scanlators_manga_scan ON excluded_scanlators(manga_id, scanlator);
+
+DROP VIEW IF EXISTS libraryView;
+CREATE VIEW libraryView AS
+SELECT
+    M.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.readCount, 0) AS readCount,
+    coalesce(C.latestUpload, 0) AS latestUpload,
+    coalesce(C.fetchedAt, 0) AS chapterFetchedAt,
+    coalesce(C.lastRead, 0) AS lastRead,
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    coalesce(MC.categories, '0') AS categories
+FROM mangas M
+LEFT JOIN (
+    SELECT
+        chapters.manga_id,
+        count(*) AS total,
+        sum(read) AS readCount,
+        coalesce(max(chapters.date_upload), 0) AS latestUpload,
+        coalesce(max(history.last_read), 0) AS lastRead,
+        coalesce(max(chapters.date_fetch), 0) AS fetchedAt,
+        sum(chapters.bookmark) AS bookmarkCount
+    FROM chapters
+    INNER JOIN mangas FM
+    ON chapters.manga_id = FM._id
+    AND FM.favorite = 1
+    LEFT JOIN excluded_scanlators
+    ON chapters.manga_id = excluded_scanlators.manga_id
+    AND chapters.scanlator = excluded_scanlators.scanlator
+    LEFT JOIN history
+    ON chapters._id = history.chapter_id
+    WHERE excluded_scanlators.scanlator IS NULL
+    GROUP BY chapters.manga_id
+) AS C
+ON M._id = C.manga_id
+LEFT JOIN (
+    SELECT mangas_categories.manga_id, group_concat(mangas_categories.category_id) AS categories
+    FROM mangas_categories
+    INNER JOIN mangas FM2
+    ON mangas_categories.manga_id = FM2._id
+    AND FM2.favorite = 1
+    GROUP BY mangas_categories.manga_id
+) AS MC
+ON MC.manga_id = M._id
+WHERE M.favorite = 1;
