@@ -147,16 +147,20 @@ class ShikimoriApi(
 
     suspend fun findLibManga(track: Track, isRefresh: Boolean = false): Track? {
         return withIOContext {
+            val isAnime = track.tracking_url.contains("/animes/", ignoreCase = true)
+            val rootField = if (isAnime) "animes" else "mangas"
+            val totalField = if (isAnime) "chapters: episodes" else "chapters"
+            val rateProgressField = if (isAnime) "chapters: episodes" else "chapters"
             val query = $$"""
                 |query($id: String) {
-                    |mangas(ids: $id, limit: 1) {
+                    |$$rootField(ids: $id, limit: 1) {
                         |id
                         |url
                         |name
-                        |chapters
+                        |$$totalField
                         |userRate {
                             |id
-                            |chapters
+                            |$$rateProgressField
                             |status
                             |score
                         |}
@@ -171,7 +175,7 @@ class ShikimoriApi(
                 }
             }
             with(json) {
-                val listResult = authClient.newCall(
+                val data = authClient.newCall(
                     POST(
                         GRAPHQL_API_URL,
                         body = payload.toString().toRequestBody(jsonMime),
@@ -179,8 +183,12 @@ class ShikimoriApi(
                 )
                     .awaitSuccess()
                     .parseAs<SMUserListResult>()
-                    .data.mangas
-                    .firstOrNull()
+                    .data
+                val listResult = if (isAnime) {
+                    data.animes.firstOrNull()
+                } else {
+                    data.mangas.firstOrNull()
+                }
 
                 // Shikimori has no user list query that allows query by ID, so we go via the "mangas" query & include
                 // userRate data which will be null if the title is not in the user's list.

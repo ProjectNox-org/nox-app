@@ -27,13 +27,7 @@ class BackupDecoder(
             ?: throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
 
         return inputStream.use { stream ->
-            val source = stream.source().buffer()
-
-            val isGzip = runCatching {
-                source.peek().apply { require(2) }.readShort().toInt() == 0x1f8b
-            }.getOrDefault(false)
-            val bytes = (if (isGzip) source.gzip().buffer() else source)
-                .use { it.readByteArray() }
+            val bytes = readBoundedBackupBytes(stream)
 
             // JSON backups (Mihon/Aniyomi forks and older Nox exports) start with `{`.
             val jsonLike = bytes.firstNonWhitespaceByte() == '{'.code.toByte()
@@ -45,9 +39,19 @@ class BackupDecoder(
                 }.onSuccess { return@use requireKnownBackup(it) }
             }
 
+            val wireDecoder = TachibkWireDecoder(parser)
             val backup = try {
-                parser.decodeFromByteArray(Backup.serializer(), bytes)
-            } catch (_: SerializationException) {
+                val requiresExtended = runCatching { wireDecoder.needsExtendedDecode(bytes) }.getOrDefault(false)
+                if (requiresExtended) {
+                    wireDecoder.decode(bytes)
+                } else {
+                    try {
+                        parser.decodeFromByteArray(Backup.serializer(), bytes)
+                    } catch (_: SerializationException) {
+                        wireDecoder.decode(bytes)
+                    }
+                }
+            } catch (_: Exception) {
                 if (jsonLike) {
                     throw IOException(context.stringResource(MR.strings.invalid_backup_file_json))
                 }
@@ -55,6 +59,27 @@ class BackupDecoder(
             }
             return@use requireKnownBackup(backup)
         }
+    }
+
+    private fun readBoundedBackupBytes(inputStream: java.io.InputStream): ByteArray {
+        val source = inputStream.source().buffer()
+        val isGzip = runCatching {
+            source.peek().apply { require(2) }.readShort().toInt() == 0x1f8b
+        }.getOrDefault(false)
+        val payloadSource = (if (isGzip) source.gzip() else source).buffer()
+        val out = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = payloadSource.read(chunk)
+            if (read <= 0) break
+            total += read
+            if (total > MAX_DECOMPRESSED_BACKUP_BYTES) {
+                throw IOException("Backup exceeds maximum allowed decompressed size ($MAX_DECOMPRESSED_BACKUP_BYTES bytes)")
+            }
+            out.write(chunk, 0, read)
+        }
+        return out.toByteArray()
     }
 
     private fun ByteArray.firstNonWhitespaceByte(): Byte? = firstOrNull { byte ->
@@ -90,6 +115,7 @@ class BackupDecoder(
     }
 
     companion object {
+        private const val MAX_DECOMPRESSED_BACKUP_BYTES = 256L * 1024L * 1024L
         private const val MAGIC_JSON_SIGNATURE1 = 0x7b7d // `{}`
         private const val MAGIC_JSON_SIGNATURE2 = 0x7b22 // `{"`
         private const val MAGIC_JSON_SIGNATURE3 = 0x7b0a // `{\n`

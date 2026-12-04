@@ -84,6 +84,8 @@ class ExtensionManager(
     private val sourceIconBitmapCache = LruCache<Long, ImageBitmap>(128)
     private val missingSourceIconIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     private val availableRefreshMutex = kotlinx.coroutines.sync.Mutex()
+    @Volatile
+    private var cachedConfiguredStores: List<ExtensionStore> = emptyList()
 
     private val installedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Installed>())
     val installedExtensionsFlow = installedExtensionMapFlow.mapExtensions(scope)
@@ -104,6 +106,13 @@ class ExtensionManager(
                     flow.collect { missingSourceIconIds.clear() }
                 }
             }
+        scope.launch {
+            runCatching {
+                extensionStoreRepository.getAllAsFlow().collect { stores ->
+                    cachedConfiguredStores = stores
+                }
+            }
+        }
         ExtensionInstallReceiver(InstallationListener()).register(context)
     }
 
@@ -180,6 +189,7 @@ class ExtensionManager(
      * Loads and registers the installed extensions.
      */
     private suspend fun initExtensions() {
+        cachedConfiguredStores = runCatching { extensionStoreRepository.getAll() }.getOrDefault(emptyList())
         val extensions = try {
             ExtensionLoader.loadExtensions(context)
         } catch (e: Throwable) {
@@ -265,15 +275,16 @@ class ExtensionManager(
      *
      * @param availableExtensions The list of extensions given by the [api].
      */
-    private fun updatedInstalledExtensionsStatuses(availableExtensions: List<Extension.Available>) {
+    private suspend fun updatedInstalledExtensionsStatuses(availableExtensions: List<Extension.Available>) {
         if (availableExtensions.isEmpty()) {
             preferences.extensionUpdatesCount.set(0)
             return
         }
 
-        val configuredStores = runCatching {
-            runBlocking { extensionStoreRepository.getAll() }
-        }.getOrDefault(emptyList())
+        val configuredStores = cachedConfiguredStores.ifEmpty {
+            runCatching { extensionStoreRepository.getAll() }.getOrDefault(emptyList())
+                .also { cachedConfiguredStores = it }
+        }
         val availableByPkg = availableExtensions.groupBy { it.pkgName }
         val installedExtensionsMap = installedExtensionMapFlow.value.toMutableMap()
         var changed = false
@@ -529,9 +540,7 @@ class ExtensionManager(
      * Extension method to set the update field of an installed extension.
      */
     private fun Extension.Installed.withUpdateCheck(): Extension.Installed {
-        val configuredStores = runCatching {
-            runBlocking { extensionStoreRepository.getAll() }
-        }.getOrDefault(emptyList())
+        val configuredStores = cachedConfiguredStores
         val candidates = availableExtensionMapFlow.value.values.filter { it.pkgName == pkgName }
         return reconcileInstalledExtension(
             extension = this,
@@ -553,6 +562,11 @@ class ExtensionManager(
             )
             ?: return false
         return hasExtensionUpdate(this, availableExt, isAnimeExt)
+    }
+
+    fun clearTransientCaches() {
+        iconMap.clear()
+        sourceIconBitmapCache.evictAll()
     }
 
     private fun updatePendingUpdatesCount() {

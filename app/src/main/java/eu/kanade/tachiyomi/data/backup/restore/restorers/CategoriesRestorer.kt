@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup.restore.restorers
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import tachiyomi.data.Database
 import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.service.LibraryPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -17,13 +18,16 @@ class CategoriesRestorer(
         if (backupCategories.isNotEmpty()) {
             val dbCategories = getCategories.await()
             val dbCategoriesByName = dbCategories.associateBy { it.name }
+            val dbCategoriesByNameAndType = dbCategories.associateBy { it.name to it.mediaType }
             var nextOrder = dbCategories.maxOfOrNull { it.order }?.plus(1) ?: 0
 
             val categories = database.transactionWithResult {
                 backupCategories
                     .sortedBy { it.order }
                     .map {
-                        val dbCategory = dbCategoriesByName[it.name]
+                        val targetMediaType = it.toCategory(0L).mediaType
+                        val dbCategory = dbCategoriesByNameAndType[it.name to targetMediaType]
+                            ?: if (targetMediaType == Category.MediaType.MANGA) dbCategoriesByName[it.name] else null
                         if (dbCategory != null) return@map dbCategory
                         val order = nextOrder++
                         database.categoriesQueries

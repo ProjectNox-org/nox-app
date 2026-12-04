@@ -125,6 +125,7 @@ class AndroidSourceManager(
             ) { mangaExtensions, novelExtensions ->
                 val mutableMap = newNativeSourcesMap()
                 val updatedFastMeta = HashMap<Long, FastSourceMeta>(64)
+                val stubsToRegister = ArrayList<StubSource>(64)
 
                 mangaExtensions.forEach { extension ->
                     extension.sources.forEach {
@@ -132,7 +133,7 @@ class AndroidSourceManager(
                             mutableMap[it.id] = it
                             val stub = StubSource.from(it)
                             if (stubSourcesMap[it.id] != stub) {
-                                registerStubSource(stub)
+                                stubsToRegister.add(stub)
                             }
                             val bucket = if (it is eu.kanade.tachiyomi.animesource.AnimeSource) "Anime" else "Manga"
                             updatedFastMeta[it.id] = FastSourceMeta(bucket, it.lang, it.name)
@@ -147,13 +148,16 @@ class AndroidSourceManager(
                             mutableMap[it.id] = it
                             val stub = StubSource.from(it)
                             if (stubSourcesMap[it.id] != stub) {
-                                registerStubSource(stub)
+                                stubsToRegister.add(stub)
                             }
                             updatedFastMeta[it.id] = FastSourceMeta("Novel", it.lang, it.name)
                         } catch (e: Throwable) {
                             logcat(LogPriority.ERROR, e) { "Failed to register novel source ${it.name}" }
                         }
                     }
+                }
+                if (stubsToRegister.isNotEmpty()) {
+                    registerStubSourcesBatch(stubsToRegister)
                 }
                 mutableMap to updatedFastMeta
             }.collectLatest { (mutableMap, updatedFastMeta) ->
@@ -236,7 +240,15 @@ class AndroidSourceManager(
             return quickStub
         }
         return stubSourcesMap.getOrPut(sourceKey) {
-            runBlocking { createStubSource(sourceKey) }
+            val fallback = extensionManager.getSourceData(sourceKey)
+                ?: StubSource(id = sourceKey, lang = "", name = "")
+            scope.launch {
+                val resolved = createStubSource(sourceKey)
+                if (resolved.name.isNotBlank() || resolved.lang.isNotBlank()) {
+                    stubSourcesMap[sourceKey] = resolved
+                }
+            }
+            fallback
         }
     }
 
@@ -251,6 +263,24 @@ class AndroidSourceManager(
     override fun getStubSources(): List<StubSource> {
         val onlineSourceIds = getOnlineSources().map { it.id }
         return stubSourcesMap.values.filterNot { it.id in onlineSourceIds }
+    }
+
+    private fun registerStubSourcesBatch(sources: List<StubSource>) {
+        scope.launch {
+            try {
+                val changed = sources.filter { stubSourcesMap[it.id] != it }
+                if (changed.isEmpty()) return@launch
+                changed.forEach { stub ->
+                    val old = stubSourcesMap.put(stub.id, stub)
+                    if (old != null && old != stub) {
+                        runCatching { downloadManager.renameSource(old, stub) }
+                    }
+                }
+                sourceRepository.upsertStubSources(changed)
+            } catch (e: Throwable) {
+                logcat(LogPriority.ERROR, e) { "Failed to batch register ${sources.size} stub sources" }
+            }
+        }
     }
 
     private fun registerStubSource(source: StubSource) {

@@ -17,7 +17,10 @@ class AnilistInterceptor(val anilist: Anilist, private var token: String?) : Int
      */
     private var oauth: ALOAuth? = null
         set(value) {
-            field = value?.copy(expires = value.expires * 1000 - 60 * 1000)
+            field = value?.let {
+                val expiresMs = if (it.expires in 1L..9_999_999_999L) it.expires * 1000L else it.expires
+                it.copy(expires = (expiresMs - 60_000L).coerceAtLeast(0L))
+            }
         }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -29,15 +32,10 @@ class AnilistInterceptor(val anilist: Anilist, private var token: String?) : Int
         if (oauth == null) {
             oauth = anilist.loadOAuth()
         }
-        // Refresh access token if null or expired.
-        if (oauth!!.isExpired()) {
+        val currentOauth = oauth ?: throw IOException("No authentication token")
+        if (currentOauth.isExpired()) {
             anilist.logout()
             throw IOException("Token expired")
-        }
-
-        // Throw on null auth.
-        if (oauth == null) {
-            throw IOException("No authentication token")
         }
 
         // Add the authorization header to the original request.

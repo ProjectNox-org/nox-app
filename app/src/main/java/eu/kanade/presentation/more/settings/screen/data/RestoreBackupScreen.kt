@@ -33,6 +33,8 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
+import eu.kanade.tachiyomi.data.backup.universal.BackupFormatDetector
+import eu.kanade.tachiyomi.data.backup.universal.BackupSourceFormat
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -148,6 +150,18 @@ class RestoreBackupScreen(
                             }
 
                             is InvalidRestore -> {
+                                val extFormat = error.detectedExternalFormat
+                                if (extFormat != null) {
+                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                                        appendLine(
+                                            stringResource(
+                                                MR.strings.import_scenario_b_external,
+                                                extFormat.displayName,
+                                            ),
+                                        )
+                                    }
+                                    appendLine()
+                                }
                                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
                                     appendLine(stringResource(MR.strings.invalid_backup_file))
                                 }
@@ -169,6 +183,14 @@ class RestoreBackupScreen(
 
                     SelectionContainer {
                         Text(text = msg)
+                    }
+                    if (error is InvalidRestore && error.detectedExternalFormat != null && error.uri != null) {
+                        val nav = LocalNavigator.currentOrThrow
+                        androidx.compose.material3.Button(
+                            onClick = { nav.replace(ImportOtherFormatsScreen(error.uri.toString())) },
+                        ) {
+                            Text(stringResource(MR.strings.import_open_in_other_formats))
+                        }
                     }
                 }
             }
@@ -224,8 +246,12 @@ class RestoreBackupViewModel(
         val results = try {
             BackupFileValidator(context).validate(uri)
         } catch (e: Exception) {
+            val detected = runCatching { BackupFormatDetector.detect(context, uri) }.getOrNull()
+            val externalFormat = detected?.format?.takeIf {
+                it != BackupSourceFormat.UNKNOWN && it != BackupSourceFormat.TACHIBK
+            }
             setError(
-                error = InvalidRestore(uri, e.message.toString()),
+                error = InvalidRestore(uri, e.message.toString(), externalFormat),
                 canRestore = false,
             )
             return
@@ -268,4 +294,5 @@ private data class MissingRestoreComponents(
 private data class InvalidRestore(
     val uri: Uri? = null,
     val message: String,
+    val detectedExternalFormat: BackupSourceFormat? = null,
 )

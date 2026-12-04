@@ -27,6 +27,15 @@ class StubSourceRepositoryImpl(
         database.sourcesQueries.upsert(id, lang, name)
     }
 
+    override suspend fun upsertStubSources(sources: List<StubSource>) {
+        if (sources.isEmpty()) return
+        database.transaction {
+            sources.forEach { source ->
+                database.sourcesQueries.upsert(source.id, source.lang, source.name)
+            }
+        }
+    }
+
     private fun mapStubSource(
         id: Long,
         lang: String,

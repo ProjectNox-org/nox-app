@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +100,7 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.UUID
 
 object HomeScreen : Screen() {
 
@@ -144,7 +146,6 @@ object HomeScreen : Screen() {
             tab = LibraryTab,
             key = TabNavigatorKey,
         ) { tabNavigator ->
-            val discordManager = remember { Injekt.get<DiscordRichPresenceManager>() }
             LaunchedEffect(tabNavigator.current, incognitoMode) {
                 val appScreen = when (tabNavigator.current) {
                     LibraryTab -> DiscordAppScreen.LIBRARY
@@ -154,7 +155,10 @@ object HomeScreen : Screen() {
                     MoreTab -> DiscordAppScreen.MORE
                     else -> DiscordAppScreen.LIBRARY
                 }
-                discordManager.updateAppNavigationPresence(appScreen, isIncognito = incognitoMode)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    Injekt.get<DiscordRichPresenceManager>()
+                        .updateAppNavigationPresence(appScreen, isIncognito = incognitoMode)
+                }
             }
             LaunchedEffect(layoutStyle) {
                 if (layoutStyle == AppLayoutStyle.YOKAI &&
@@ -242,6 +246,7 @@ object HomeScreen : Screen() {
                                     )
                                     .consumeWindowInsets(contentPadding),
                             ) {
+                                val tabScopeKey = rememberSaveable { UUID.randomUUID().toString() }
                                 AnimatedContent(
                                     targetState = tabNavigator.current,
                                     transitionSpec = {
@@ -249,8 +254,9 @@ object HomeScreen : Screen() {
                                             materialFadeThroughOut(durationMillis = TabFadeDuration)
                                     },
                                     label = "tabContent",
+                                    contentKey = { it.key },
                                 ) {
-                                    tabNavigator.saveableState(key = "currentTab", it) {
+                                    tabNavigator.saveableState(key = "currentTab:$tabScopeKey", it) {
                                         it.Content()
                                     }
                                 }

@@ -316,12 +316,16 @@ class MangaRestorer(
     ) {
         val dbCategories = getCategories.await()
         val dbCategoriesByName = dbCategories.associateBy { it.name }
+        val dbCategoriesByNameAndType = dbCategories.associateBy { it.name to it.mediaType }
 
         val backupCategoriesByOrder = backupCategories.associateBy { it.order }
 
         val mangaCategoriesToUpdate = categories.mapNotNull { backupCategoryOrder ->
             backupCategoriesByOrder[backupCategoryOrder]?.let { backupCategory ->
-                dbCategoriesByName[backupCategory.name]?.let { dbCategory ->
+                val targetMediaType = backupCategory.toCategory(0L).mediaType
+                val resolved = dbCategoriesByNameAndType[backupCategory.name to targetMediaType]
+                    ?: dbCategoriesByName[backupCategory.name]
+                resolved?.let { dbCategory ->
                     Pair(manga.id, dbCategory.id)
                 }
             }

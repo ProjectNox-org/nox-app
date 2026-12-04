@@ -2,10 +2,14 @@ package eu.kanade.presentation.theme.background
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.PowerManager
+import android.widget.ImageView
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -31,17 +35,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import coil3.SingletonImageLoader
+import coil3.asDrawable
 import coil3.compose.AsyncImage
 import coil3.gif.MovieDrawable
 import coil3.gif.repeatCount
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
@@ -50,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -148,6 +155,20 @@ fun NoxAppBackground(
         isLifecycleResumed &&
         !isPowerSave &&
         ValueAnimator.areAnimatorsEnabled()
+    val shouldAnimateGif = animationsOverride != false &&
+        isLifecycleResumed &&
+        DevicePerformanceTier.shouldAnimateCustomGif(
+            profile = savedProfile,
+            customMode = savedAnimMode,
+            animationsEnabled = userAnimate,
+        )
+    val customGifMaxDimPx = remember(savedProfile, savedAnimMode, context) {
+        DevicePerformanceTier.customGifMaxDimensionPx(
+            profile = savedProfile,
+            customMode = savedAnimMode,
+            context = context,
+        )
+    }
     val isReduced = effectiveMode == BackgroundAnimationMode.REDUCED
 
     Box(
@@ -253,7 +274,8 @@ fun NoxAppBackground(
                     gifPath = uiPreferences.customBackgroundGifPath.collectAsState().value,
                     isDark = isDark,
                     isAmoled = amoled,
-                    animate = shouldAnimate,
+                    animate = shouldAnimateGif,
+                    maxDimensionPx = customGifMaxDimPx,
                 )
             }
         }
@@ -431,15 +453,16 @@ private fun NoxCosmicBackground(
             val tSec = if (animate) timeMillisState.longValue / 1000f else 8.5f
             val w = size.width
             val h = size.height
+            val densityPx = density
             for (p in particles) {
                 val rawY = (p.startYFraction + tSec * p.speedYFractionPerSec) % 1.04f
                 val y = (rawY - 0.02f) * h
-                val swayPx = sin(tSec * p.angularSpeed + p.phase) * p.swayAmplitudeDp.dp.toPx()
+                val swayPx = sin(tSec * p.angularSpeed + p.phase) * (p.swayAmplitudeDp * densityPx)
                 val rawX = ((p.startXFraction + tSec * p.driftXFractionPerSec) % 1f + 1f) % 1f
                 val x = rawX * w + swayPx
                 val twinkle = 0.84f + 0.16f * sin(tSec * p.angularSpeed * 1.8f + p.phase)
                 val alpha = (p.baseAlpha * twinkle).coerceIn(0f, 1f)
-                val rPx = p.radiusDp.dp.toPx()
+                val rPx = p.radiusDp * densityPx
 
                 if (!reduced && p.depthLayer == 2) {
                     drawCircle(
@@ -570,10 +593,11 @@ private fun CustomGifBackground(
     isDark: Boolean,
     isAmoled: Boolean,
     animate: Boolean,
+    maxDimensionPx: Int = 900,
 ) {
     val context = LocalContext.current
     val gifFile = remember(gifPath) {
-        gifPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() in 1L..(16L * 1024L * 1024L) }
+        gifPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() in 1L..(24L * 1024L * 1024L) }
     }
     if (gifFile == null) {
         NoxCosmicBackground(
@@ -584,63 +608,66 @@ private fun CustomGifBackground(
         )
         return
     }
-    if (!animate) {
-        // When animations are paused, freeze on the first decoded frame instead of discarding the custom GIF.
-        val firstFrame by produceState<ImageBitmap?>(initialValue = null, gifFile) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(gifFile.absolutePath, bounds)
-                    var sample = 1
-                    while (bounds.outWidth / sample > 1440 || bounds.outHeight / sample > 1440) {
-                        sample *= 2
-                    }
-                    BitmapFactory.decodeFile(
-                        gifFile.absolutePath,
-                        BitmapFactory.Options().apply { inSampleSize = sample },
-                    )?.asImageBitmap()
-                }.getOrNull()
-            }
+
+    // Decode once per (file, maxDimensionPx) off the main thread and keep the same Drawable across
+    // pause/resume transitions so navigating between screens resumes immediately without re-decoding.
+    val decodedDrawable by produceState<Drawable?>(initialValue = null, gifFile, maxDimensionPx) {
+        value = withContext(Dispatchers.IO) {
+            decodeCustomGifDrawable(context = context, file = gifFile, maxDimensionPx = maxDimensionPx)
         }
-        val frame = firstFrame
-        if (frame != null) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Image(
-                    bitmap = frame,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(if (isDark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.45f)),
-                )
-            }
-        } else {
-            NoxCosmicBackground(
-                isDark = isDark,
-                isAmoled = isAmoled,
-                animate = false,
-                reduced = true,
-            )
-        }
+    }
+
+    val drawable = decodedDrawable
+    if (drawable == null) {
+        NoxCosmicBackground(
+            isDark = isDark,
+            isAmoled = isAmoled,
+            animate = false,
+            reduced = true,
+        )
         return
     }
-    val request = remember(gifFile, context) {
-        ImageRequest.Builder(context)
-            .data(gifFile)
-            .crossfade(false)
-            .allowHardware(false)
-            .repeatCount(MovieDrawable.REPEAT_INFINITE)
-            .memoryCacheKey("gif_${gifFile.name}")
-            .build()
+
+    LaunchedEffect(drawable, animate) {
+        val animatable = drawable as? Animatable ?: return@LaunchedEffect
+        if (animate) {
+            if (!animatable.isRunning) animatable.start()
+        } else {
+            if (animatable.isRunning) animatable.stop()
+        }
     }
+
+    DisposableEffect(drawable) {
+        onDispose {
+            (drawable as? Animatable)?.stop()
+            drawable.callback = null
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        AndroidView(
+            factory = { ctx ->
+                ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setImageDrawable(drawable)
+                    if (animate) (drawable as? Animatable)?.start()
+                }
+            },
+            update = { view ->
+                if (view.drawable !== drawable) {
+                    view.setImageDrawable(drawable)
+                }
+                val animatable = drawable as? Animatable
+                if (animate) {
+                    if (animatable != null && !animatable.isRunning) animatable.start()
+                } else {
+                    if (animatable != null && animatable.isRunning) animatable.stop()
+                }
+            },
+            onRelease = { view ->
+                (view.drawable as? Animatable)?.stop()
+                view.setImageDrawable(null)
+            },
             modifier = Modifier.fillMaxSize(),
         )
         Box(
@@ -649,4 +676,46 @@ private fun CustomGifBackground(
                 .background(if (isDark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.45f)),
         )
     }
+}
+
+private suspend fun decodeCustomGifDrawable(
+    context: Context,
+    file: File,
+    maxDimensionPx: Int,
+): Drawable? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val decoded = runCatching {
+            val source = ImageDecoder.createSource(file)
+            ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width
+                val h = info.size.height
+                if (w > 0 && h > 0 && (w > maxDimensionPx || h > maxDimensionPx)) {
+                    val scale = maxDimensionPx.toFloat() / maxOf(w, h).toFloat()
+                    val targetW = (w * scale).roundToInt().coerceAtLeast(1)
+                    val targetH = (h * scale).roundToInt().coerceAtLeast(1)
+                    decoder.setTargetSize(targetW, targetH)
+                }
+            }
+        }.getOrNull()
+        if (decoded != null) {
+            if (decoded is AnimatedImageDrawable) {
+                decoded.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+            }
+            return decoded
+        }
+    }
+    return runCatching {
+        val loader = SingletonImageLoader.get(context)
+        val req = ImageRequest.Builder(context)
+            .data(file)
+            .size(maxDimensionPx)
+            .crossfade(false)
+            .allowHardware(false)
+            .memoryCachePolicy(CachePolicy.DISABLED)
+            .repeatCount(MovieDrawable.REPEAT_INFINITE)
+            .build()
+        val res = loader.execute(req)
+        res.image?.asDrawable(context.resources)
+    }.getOrNull()
 }

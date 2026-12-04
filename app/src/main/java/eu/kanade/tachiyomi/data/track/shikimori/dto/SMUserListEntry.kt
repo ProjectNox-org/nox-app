@@ -12,7 +12,8 @@ data class SMUserListResult(
 
 @Serializable
 data class SMUserListEntries(
-    val mangas: List<SMUserListManga>,
+    val mangas: List<SMUserListManga> = emptyList(),
+    val animes: List<SMUserListManga> = emptyList(),
 )
 
 @Serializable

@@ -47,6 +47,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import com.hippo.unifile.UniFile
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.data.CreateBackupScreen
+import eu.kanade.presentation.more.settings.screen.data.ImportOtherFormatsScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.more.settings.screen.data.StorageInfo
 import eu.kanade.presentation.more.settings.screen.data.SyncSettingsScreen
@@ -240,6 +241,22 @@ object SettingsDataScreen : SearchableSettings {
             navigator.push(RestoreBackupScreen(it.toString()))
         }
 
+        val chooseUniversalBackup = rememberLauncherForActivityResult(
+            object : ActivityResultContracts.GetContent() {
+                override fun createIntent(context: Context, input: String): Intent {
+                    val intent = super.createIntent(context, input)
+                    return Intent.createChooser(intent, context.stringResource(MR.strings.file_select_backup))
+                }
+            },
+        ) {
+            if (it == null) {
+                context.toast(MR.strings.file_null_uri_error)
+                return@rememberLauncherForActivityResult
+            }
+
+            navigator.push(ImportOtherFormatsScreen(it.toString()))
+        }
+
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_backup),
             preferenceItems = listOf(
@@ -286,6 +303,17 @@ object SettingsDataScreen : SearchableSettings {
                         },
                     )
                 },
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.pref_import_other_formats),
+                    subtitle = stringResource(MR.strings.pref_import_other_formats_summ),
+                    onClick = {
+                        if (!BackupRestoreJob.isRunning(context)) {
+                            chooseUniversalBackup.launch("*/*")
+                        } else {
+                            context.toast(MR.strings.restore_in_progress)
+                        }
+                    },
+                ),
 
                 // Automatic backups
                 Preference.PreferenceItem.ListPreference(

@@ -28,7 +28,7 @@ data class ALManga(
         cover_url = imageUrl
         summary = description?.htmlDecode() ?: ""
         score = averageScore.toDouble()
-        tracking_url = if (format in listOf("TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC")) {
+        tracking_url = if (format in listOf("TV", "TV_SHORT", "TV-SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC")) {
             AnilistApi.animeUrl(remote_id)
         } else {
             AnilistApi.mangaUrl(remote_id)
@@ -71,6 +71,7 @@ data class ALUserManga(
         last_chapter_read = chaptersRead.toDouble()
         library_id = libraryId
         total_chapters = manga.totalChapters
+        tracking_url = manga.toTrack().tracking_url
         private = this@ALUserManga.private
     }
 

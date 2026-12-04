@@ -1612,4 +1612,17 @@
     <string name="pref_category_performance">Rendimiento</string>
     <string name="pref_performance_summary">Perfiles, animaciones, caché y ajuste para dispositivos básicos</string>
     <string name="label_showcase">Perfil / Exhibición</string>
+    <string name="pref_import_other_formats">Importar de otros formatos</string>
+    <string name="pref_import_other_formats_summ">Convierte e importa copias de Tachimanga, Aidoku, Paperback, Mangayomi, Kotatsu y LNReader</string>
+    <string name="import_other_formats_title">Importar de otros formatos</string>
+    <string name="import_detected_format">Formato detectado: %1$s</string>
+    <string name="import_manual_format">Seleccionar formato manualmente</string>
+    <string name="import_scenario_a_tachibk">Este archivo parece ser una copia nativa (.tachibk). Puedes restaurarla en Restaurar copia de seguridad o convertirla aquí.</string>
+    <string name="import_open_in_restore">Abrir en Restaurar copia</string>
+    <string name="import_scenario_b_external">Este archivo es una copia externa (%1$s), no una copia nativa .tachibk.</string>
+    <string name="import_open_in_other_formats">Abrir en Importar de otros formatos</string>
+    <string name="import_preview_summary">Manga: %1$d · Anime: %2$d · Novelas: %3$d · Capítulos/Episodios: %4$d · Categorías: %5$d</string>
+    <string name="import_action_start">Convertir e importar</string>
+    <string name="import_in_progress">Convirtiendo e importando…</string>
+    <string name="import_result_summary">Se importaron %1$d entradas en %2$d categorías en %3$d ms (errores/avisos: %4$d).</string>
 </resources>

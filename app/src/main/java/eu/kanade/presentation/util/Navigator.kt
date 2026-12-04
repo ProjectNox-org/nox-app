@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import cafe.adriel.voyager.core.screen.Screen
@@ -14,6 +15,7 @@ import cafe.adriel.voyager.core.screen.uniqueScreenKey
 import cafe.adriel.voyager.core.stack.StackEvent
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.transitions.ScreenTransitionContent
+import java.util.UUID
 import soup.compose.material.motion.animation.materialSharedAxisX
 import soup.compose.material.motion.animation.rememberSlideDistance
 
@@ -60,13 +62,15 @@ fun ScreenTransition(
     modifier: Modifier = Modifier,
     content: ScreenTransitionContent = { it.Content() },
 ) {
+    val transitionScopeKey = rememberSaveable { UUID.randomUUID().toString() }
     AnimatedContent(
         targetState = navigator.lastItem,
         transitionSpec = transition,
         modifier = modifier,
         label = "transition",
+        contentKey = { it.key },
     ) { screen ->
-        navigator.saveableState("transition", screen) {
+        navigator.saveableState("transition:$transitionScopeKey", screen) {
             content(screen)
         }
     }
